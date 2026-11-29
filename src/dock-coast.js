@@ -6,13 +6,13 @@ const terrainMaterial = color => new THREE.MeshStandardMaterial({
   metalness: 0.04,
 });
 
-function createWater() {
+function createWater(daylight) {
   const geometry = new THREE.PlaneGeometry(460, 330, 180, 132);
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, -3.2, -203);
 
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, daylight },
     vertexShader: `
       uniform float uTime;
       varying vec3 vWorld;
@@ -30,7 +30,7 @@ function createWater() {
       }
     `,
     fragmentShader: `
-      uniform float uTime;
+      uniform float uTime, daylight;
       varying vec3 vWorld;
       float wave(vec2 p) {
         return sin(dot(p, vec2(0.74, 0.68)) * 0.17 + uTime * 0.47) * 0.20
@@ -72,7 +72,10 @@ function createWater() {
         float fog = smoothstep(96.0, 310.0, length(cameraPosition.xz - p));
         vec3 haze = vec3(0.037, 0.055, 0.072);
         color = mix(color, haze, fog * 0.82);
-        gl_FragColor = vec4(color, 1.0);
+        vec3 dayWater = mix(vec3(.040,.116,.147), vec3(.27,.40,.48), sky * .65 + fresnel * .35);
+        dayWater += moon * shimmer * .18 + crest * vec3(.025,.037,.04);
+        dayWater = mix(dayWater, vec3(.36,.48,.55), fog * .92);
+        gl_FragColor = vec4(mix(color, dayWater, daylight), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -185,16 +188,32 @@ function createDistantHarbor(scene) {
   const shipDeck = terrainMaterial('#30383b');
   const shipCargo = new THREE.InstancedMesh(geometry, terrainMaterial('#39403e'), 16);
   const containerTransform = new THREE.Object3D();
-  const ships = [[18, -128, 1], [-65, -207, 1.45]];
+  const ships = [[26, -113, 1.35], [-66, -199, 1.62]];
   let cargoIndex = 0;
   for (const [x, z, scale] of ships) {
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(27 * scale, 1.5 * scale, 5.2 * scale), shipHull);
+    const plan = new THREE.Shape();
+    plan.moveTo(-13, -1.35);
+    plan.lineTo(-9.2, -2.48);
+    plan.lineTo(10, -2.48);
+    plan.lineTo(14.7, 0);
+    plan.lineTo(10, 2.48);
+    plan.lineTo(-9.2, 2.48);
+    plan.lineTo(-13, 1.35);
+    const hull = new THREE.Mesh(new THREE.ExtrudeGeometry(plan, { depth: 1.7, bevelEnabled: false }), shipHull);
+    hull.rotation.x = -Math.PI / 2;
+    hull.scale.setScalar(scale);
     hull.position.set(x, -2.6 + 0.45 * scale, z);
-    hull.scale.z = 0.82;
     scene.add(hull);
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(4.2 * scale, 4.1 * scale, 4.7 * scale), shipDeck);
     bridge.position.set(x + 9.4 * scale, 0.5 * scale, z);
     scene.add(bridge);
+    const glazing = new THREE.Mesh(new THREE.BoxGeometry(4.25 * scale, .48 * scale, 4.74 * scale),
+      terrainMaterial('#3c5660'));
+    glazing.position.copy(bridge.position).y += 1.14 * scale;
+    scene.add(glazing);
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.05 * scale, 1.75 * scale, .9 * scale), shipDeck);
+    chimney.position.set(x + 8.35 * scale, 3.0 * scale, z + .37 * scale);
+    scene.add(chimney);
     for (let row = 0; row < 2; row++) {
       for (let column = 0; column < 4; column++) {
         containerTransform.position.set(x - 7.7 * scale + column * 4.3 * scale,
@@ -216,10 +235,10 @@ function createDistantHarbor(scene) {
   }
 }
 
-export function createHarbor(scene) {
+export function createHarbor(scene, daylight) {
   createBreakwater(scene);
   createDistantHarbor(scene);
-  const { ocean, material } = createWater();
+  const { ocean, material } = createWater(daylight);
   scene.add(ocean);
   return time => { material.uniforms.uTime.value = time; };
 }

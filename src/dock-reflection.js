@@ -1,18 +1,21 @@
 import * as THREE from 'three';
 
 const basins = [[-.8,-1.9,3.3,2.65], [-2.8,-3.5,3.05,3.10], [2.25,-8.55,3.65,2.10], [0.7,-12.55,4.20,2.23],
-  [4.6,-0.7,2.35,1.40], [-6.5,-8.3,1.65,2.32], [-2.5,2.2,2.10,1.15]];
+  [4.6,-0.7,2.35,1.40], [-6.5,-8.3,1.65,2.32], [-2.5,2.2,2.10,1.15], [13.0,-17.5,4.1,2.15], [-13.2,-27.3,3.1,2.45],
+  [-15.5,-8.4,3.7,1.65], [17.4,2.0,3.75,1.9]];
 
 export function isPuddle(x, z) {
-  const noise = 0.07 * Math.sin(x * 7.8 + z * 4.9) + 0.05 * Math.cos(z * 13 - x * 6.2)
+  const noise = 0.07 * Math.sin(x * 7.8 + z * 4.9) + 0.05 * Math.cos(z * 13.5 - x * 6.2)
     + 0.023 * Math.sin(x * 20.3 + z * 19.4);
   return basins.some(([cx, cz, w, h]) => Math.hypot((x-cx)/w, (z-cz)/h) + noise < 0.89);
 }
 
-export function createDockReflection(renderer, scene, ground, viewmodel, quality) {
+export const directViewLayer = 3;
+
+export function createDockReflection(renderer, scene, ground, quality) {
   const mirror = new THREE.PerspectiveCamera();
   const target = new THREE.WebGLRenderTarget(1, 1, {
-    type: THREE.HalfFloatType,
+    type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
   });
@@ -23,12 +26,25 @@ export function createDockReflection(renderer, scene, ground, viewmodel, quality
   const lookAt = new THREE.Vector3();
   const time = { value: 0 };
   let lastRender = -Infinity;
+  let dirty = true;
+  let status = quality.reflection ? 'waiting' : 'off';
+  const reflect = { value: 0 };
+  const lastPosition = new THREE.Vector3();
+  const lastRotation = new THREE.Quaternion();
+  const cameraFrustum = new THREE.Frustum();
+  const cameraProjection = new THREE.Matrix4();
+  const visibilityBounds = basins.map(([x, z, w, h]) => new THREE.Box3(
+    new THREE.Vector3(x - w, height - .1, z - h),
+    new THREE.Vector3(x + w, height + .1, z + h),
+  ));
+  let lastFov = 0;
 
   ground.material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {
       dockMirror: { value: target.texture },
       dockProjection: { value: projection },
       dockTime: time,
+      dockReflectionWeight: reflect,
     });
     shader.vertexShader = 'varying vec3 dockWorld;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -38,7 +54,7 @@ export function createDockReflection(renderer, scene, ground, viewmodel, quality
       'varying vec3 dockWorld;',
       'uniform sampler2D dockMirror;',
       'uniform mat4 dockProjection;',
-      'uniform float dockTime;',
+      'uniform float dockTime, dockReflectionWeight;',
       'vec2 rainHash(vec2 cell){',
       '  return fract(sin(vec2(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3))))*43758.5453);',
       '}',
@@ -85,31 +101,66 @@ export function createDockReflection(renderer, scene, ground, viewmodel, quality
         'normal = normalize(mix(normal, nonPerturbedNormal, damp * 0.96));',
       ].join('\n'))
       .replace('#include <opaque_fragment>', [
-        'if (wet > 0.0) {',
+        'if (wet > 0.0 && dockReflectionWeight > 0.0) {',
         '  vec4 projected = dockProjection * vec4(dockWorld, 1.0);',
         '  vec2 uvMirror = projected.xy / max(projected.w, 0.0001) * 0.5 + 0.5;',
-        '  uvMirror += rainRipples(p) * 0.0044;',
+        '  uvMirror += rainRipples(p) * 0.0018;',
         '  vec2 edge = min(uvMirror, 1.0 - uvMirror);',
         '  float valid = step(0.001, projected.w) * smoothstep(0.0, 0.025, min(edge.x, edge.y));',
-        '  vec3 reflection = textureLod(dockMirror, clamp(uvMirror, 0.001, 0.999), mix(3.1, 0.45, wet)).rgb;',
+        '  vec3 reflection = textureLod(dockMirror, clamp(uvMirror, 0.001, 0.999), mix(3.6, 1.65, wet)).rgb;',
         '  float facing = abs(normalize(cameraPosition - dockWorld).y);',
-        '  float fresnel = 0.18 + 0.80 * pow(1.0 - facing, 2.7);',
-        '  outgoingLight = mix(outgoingLight, reflection, wet * fresnel * valid);',
+        '  float fresnel = 0.025 + 0.34 * pow(1.0 - facing, 5.0);',
+        '  outgoingLight = mix(outgoingLight, reflection, wet * fresnel * valid * dockReflectionWeight);',
         '}',
         '#include <opaque_fragment>',
       ].join('\n'));
   };
 
   function resize(width, height) {
-    const scale = Math.min(.75, quality.mirror / Math.max(width, height, 1));
+    const scale = Math.min(.5, quality.mirror / Math.max(width, height, 1));
     target.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+    invalidate();
+  }
+
+  function invalidate() {
+    dirty = true;
+    reflect.value = 0;
     lastRender = -Infinity;
   }
 
-  function render(camera, now, force = false) {
+  function render(camera, now) {
     time.value = now / 1000;
-    if (!force && now - lastRender < 1000 / quality.mirrorHz) return;
+    if (!quality.reflection) return;
+    camera.updateMatrixWorld();
+    cameraFrustum.setFromProjectionMatrix(cameraProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    if (!visibilityBounds.some(bounds => cameraFrustum.intersectsBox(bounds))) {
+      status = 'hidden';
+      reflect.value = 0;
+      return;
+    }
+    const translation = lastPosition.distanceTo(camera.position);
+    const rotation = lastRotation.angleTo(camera.quaternion);
+    const zoom = Math.abs(lastFov - camera.fov);
+    const moved = translation > .03 || rotation > .008 || zoom > .025;
+    if (now - lastRender < 1000 / quality.mirrorHz) {
+      // A cached sample still describes the last camera pose. Attenuate it during quick turns.
+      reflect.value = 1 - Math.max(THREE.MathUtils.smoothstep(rotation, .016, .096),
+        THREE.MathUtils.smoothstep(translation, .065, .28), THREE.MathUtils.smoothstep(zoom, .35, 4));
+      status = reflect.value < .99 ? 'fading' : 'cached';
+      return;
+    }
+    if (!dirty && !moved) {
+      reflect.value = 1;
+      status = 'cached';
+      return;
+    }
+    status = 'updated';
     lastRender = now;
+    dirty = false;
+    lastPosition.copy(camera.position);
+    lastRotation.copy(camera.quaternion);
+    lastFov = camera.fov;
+    reflect.value = 1;
     camera.getWorldDirection(direction);
     lookAt.copy(camera.position).add(direction);
     lookAt.y = 2 * height - lookAt.y;
@@ -124,22 +175,21 @@ export function createDockReflection(renderer, scene, ground, viewmodel, quality
 
     const priorTarget = renderer.getRenderTarget();
     const priorClip = renderer.clippingPlanes;
-    const priorShadowUpdate = renderer.shadowMap.autoUpdate;
-    const weaponVisible = viewmodel.visible;
-    ground.visible = viewmodel.visible = false;
+    const priorShadowUpdate = renderer.shadowMap.needsUpdate;
+    const groundVisible = ground.visible;
+    ground.visible = false;
     renderer.clippingPlanes = [clip];
-    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
     renderer.setRenderTarget(target);
     try {
       renderer.render(scene, mirror);
     } finally {
       renderer.setRenderTarget(priorTarget);
       renderer.clippingPlanes = priorClip;
-      renderer.shadowMap.autoUpdate = priorShadowUpdate;
-      ground.visible = true;
-      viewmodel.visible = weaponVisible;
+      renderer.shadowMap.needsUpdate = priorShadowUpdate;
+      ground.visible = groundVisible;
     }
   }
 
-  return { resize, render, dispose: () => target.dispose() };
+  return { resize, render, invalidate, get status() { return status; }, dispose: () => target.dispose() };
 }

@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { RangeAudio } from './synth-audio.js';
-import { isPuddle } from './dock-reflection.js';
+import { createDockReflection, directViewLayer, isPuddle } from './dock-reflection.js';
 import { createViewmodel } from './viewmodel.js';
 import { createDock, dockBounds } from './dock-scene.js';
-import { createDockReflection } from './dock-reflection.js';
 import { createTargetFragments } from './target-fragments.js';
 import { createTrainingTarget } from './training-target.js';
+import { createDroneExplosions } from './drone-explosions.js';
 import { createImpacts } from './impacts.js';
+import { createDebrisPhysics } from './debris-physics.js';
 import { selectQuality, createPipeline } from './render-quality.js';
-import './style.css';
+import { loadDockSoldiers } from './dock-soldiers.js';
+import { createMission, weapons } from './mission.js';
+import { createMissionGuide } from './mission-guide.js';
+import { letBrowserPaint } from './loading-frame.js';
 
 const range = document.querySelector('#range');
 const overlay = document.querySelector('#overlay');
@@ -22,15 +26,30 @@ const finalStats = ['score', 'hits', 'shots', 'accuracy']
   .map(name => document.querySelector(`#final-${name}`));
 const timer = document.querySelector('#timer');
 const scoreLabel = document.querySelector('#score');
+const missionHud = document.querySelector('#mission-hud');
+const missionTask = document.querySelector('#mission-task');
+const missionHint = document.querySelector('#mission-hint');
+const waveLabel = document.querySelector('#mission-wave'), clockLabel = document.querySelector('#mission-clock');
+const extractMeter = document.querySelector('#extract-meter'), supplyHint = document.querySelector('#supply-hint');
+const missionFeedback = document.querySelector('#mission-feedback');
+const healthBar = document.querySelector('#health-bar');
+const armorBar = document.querySelector('#armor-bar');
+const healthValue = document.querySelector('#health-value');
+const armorValue = document.querySelector('#armor-value');
+const reloadHint = document.querySelector('#reload-hint');
+const leaveMission = document.querySelector('#leave-mission');
+const damageFx = document.querySelector('#damage');
+const reserveLabel = document.querySelector('#reserve');
 const ammoLabel = document.querySelector('#ammo');
 const hit = document.querySelector('#hit');
 const impactFx = document.querySelector('#impact-fx');
 const roundLength = 60_000;
-const capacity = 30;
-const shotInterval = 100;
-const flashDuration = 50;
+const flashDuration = 42;
+const fixedStep = 1 / 60;
+const switchDuration = 390;
+const stowDuration = 165;
+const debugEnabled = import.meta.env.DEV && new URLSearchParams(location.search).has('debug');
 const crosshair = document.querySelector('#crosshair');
-const reloadDuration = 1250;
 const standingHeight = 1.7;
 const crouchingHeight = 1.08;
 const jumpSpeed = 5.2;
@@ -41,13 +60,17 @@ function showMenu(heading, button, detail = '') {
   action.textContent = button;
   result.textContent = detail;
   result.hidden = !detail;
-  overlay.hidden = false;
 }
 
-async function startGame() {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+export async function startGame(settings, progress) {
+  const selectedMode = settings.get('mode');
+  const selectedDifficulty = settings.get('difficulty');
+  const daylightMode = settings.get('light');
+  const missionTitle = selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
+  await progress(12, '正在初始化 3D 渲染');
+  const renderer = new THREE.WebGLRenderer({ antialias: false });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  const quality = selectQuality(renderer);
+  const quality = selectQuality(renderer, settings);
   renderer.toneMappingExposure = quality.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.info.autoReset = false;
@@ -57,28 +80,56 @@ async function startGame() {
   const canvas = renderer.domElement;
   range.prepend(canvas);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(71, 1, 0.05, 450);
+  const camera = new THREE.PerspectiveCamera(78, 1, 0.01, 450);
   camera.rotation.order = 'YXZ';
   scene.add(camera);
-  const [{ ground, obstacles, surfaces, targetMaterial, rainTime, updateHarbor, environment }, { model: blaster, setVariant, poseReload, sightCenter, dot, flash }] =
-    await Promise.all([createDock(renderer, scene, quality), createViewmodel()]);
+  let completed = 15;
+  function stage(weight, message) {
+    completed += weight;
+    return progress(completed, message);
+  }
+  await progress(completed, '正在读取场景、武器和人物素材');
+  const [dock, viewmodel, soldiers] = await Promise.all([
+    createDock(renderer, scene, quality, daylightMode === 'day',
+      async () => stage(11, '码头纹理已就绪，正在搭建场景'))
+      .then(async value => { await stage(25, '码头场景已就绪'); return value; }),
+    createViewmodel()
+      .then(async value => { await stage(11, '武器和手部已就绪'); return value; }),
+    (selectedMode === 'mission' || debugEnabled ? loadDockSoldiers()
+      : Promise.resolve([]))
+      .then(async value => {
+        if (selectedMode === 'mission' || debugEnabled) await stage(10, '人物资源已就绪');
+        else completed += 10;
+        return value;
+      }),
+  ]);
+  const { ground, obstacles, targetMaterial, rainTime, updateHarbor, disposeEnvironment } = dock;
+  const { model: blaster, setVariant, setWeapon, poseReload, setRigDebug, rig, sightCenter, dot, flash } = viewmodel;
+  await progress(76, '正在组装任务和界面');
 
   const target = createTrainingTarget(targetMaterial);
-  const shootables = surfaces.concat(target.children);
-  const impacts = createImpacts(scene);
-  const fragments = createTargetFragments(scene, target);
-  scene.add(target);
+
+  const transient = new THREE.Group();
+  const advanceDebris = createDebrisPhysics(obstacles, ground.position.y);
+  const impacts = createImpacts(transient, advanceDebris);
+  const explosions = createDroneExplosions(transient, advanceDebris);
+  const fragments = createTargetFragments(transient, target, advanceDebris);
+  transient.add(target, flash.light, ...flash.smoke);
+  transient.traverse(object => object.layers.set(directViewLayer));
+  scene.add(transient);
 
   blaster.traverse(part => part.layers.set(1));
-  camera.add(blaster);
-  scene.add(flash.light, ...flash.smoke);
-  const viewmodelLight = new THREE.PointLight(0xc4dafc, 0.55, 1.1);
+  const weaponView = new THREE.Group();
+  weaponView.add(blaster);
+  camera.add(weaponView);
+  const viewmodelLight = new THREE.PointLight(0xc4dafc, quality.lighting ? .24 : 0, 1.1);
   viewmodelLight.position.set(-0.13, 0.04, -0.27);
   // The mirror camera only sees layer 0.
   viewmodelLight.layers.set(1);
   camera.layers.enable(1);
   camera.add(viewmodelLight);
-  const reflection = createDockReflection(renderer, scene, ground, blaster, quality);
+  camera.layers.enable(directViewLayer);
+  const reflection = createDockReflection(renderer, scene, ground, quality);
   const pipeline = createPipeline(renderer, scene, camera, quality);
   const debug = document.createElement('output');
   debug.className = 'render-stats';
@@ -86,22 +137,98 @@ async function startGame() {
   range.append(debug);
   window.addEventListener('keydown', event => {
     if (event.code === 'F3') { event.preventDefault(); debug.hidden = !debug.hidden; }
-  });
-  let frames = 0, sampledAt = 0;
-  function draw(now) {
-    pipeline.render(now);
-    frames++;
-    if (now - sampledAt >= 1000) {
-      const { calls, triangles } = renderer.info.render;
-      debug.textContent = `${quality.name}   ${Math.round(1000 * frames / (now - sampledAt))} FPS   ${calls} calls   ${triangles} tris`;
-      sampledAt = now;
-      frames = 0;
+    if (debugEnabled && event.code === 'F4' && !event.repeat) {
+      event.preventDefault();
+      rigVisible = !rigVisible;
+      setRigDebug(rigVisible);
+      needsRender = true;
     }
+  });
+  let rigVisible = false;
+  let sampledAt = 0;
+  let scale = quality.scale;
+  let stats = {};
+  const frameSamples = [];
+  function draw(now, frameMs = 0) {
+    pipeline.render();
+    if (frameMs > 0) frameSamples.push(frameMs);
+    if (now - sampledAt < 1000 || frameSamples.length < 2) return;
+    const samples = frameSamples.splice(0).sort((a, b) => a - b);
+    const { calls, triangles } = renderer.info.render;
+    const p50 = samples[Math.floor((samples.length - 1) * .5)];
+    const p95 = samples[Math.floor((samples.length - 1) * .95)];
+    const fps = 1000 * samples.length / samples.reduce((sum, ms) => sum + ms, 0);
+    stats = { calls, triangles, p50, p95, fps, shaders: renderer.info.programs.length,
+      scale: renderer.getPixelRatio(), reflection: reflection.status, gpu: quality.gpu,
+      width: canvas.width, height: canvas.height };
+    if (!debug.hidden) debug.textContent = [
+      quality.name, Math.round(fps) + ' FPS', p50.toFixed(1) + '/' + p95.toFixed(1) + ' ms',
+      calls + ' calls', triangles + ' tris', stats.shaders + ' shaders',
+      'mirror ' + stats.reflection, 'scale ' + stats.scale.toFixed(2),
+      'wrist/elbow ' + (rig.wristError * 100).toFixed(1) + '/' + (rig.elbowError * 100).toFixed(1) + ' cm',
+    ].join('  |  ');
+    sampledAt = now;
+    if (state === 'playing') adjustResolution(p50, p95);
   }
 
   const positions = [[0, 2, -8], [-3.7, 2.5, -11], [4.3, 1.4, -10],
     [-5.4, 1.35, -13], [2.2, 3.1, -14], [-1.7, 2.8, -12], [6, 2.7, -13]];
   const ray = new THREE.Raycaster();
+  const impactRayPoint = new THREE.Vector3();
+  const candidate = new THREE.Vector3();
+  const obstacleRay = new THREE.Ray();
+  const levelForward = new THREE.Vector3();
+  let weaponClearance = 0;
+  const hitNormal = new THREE.Vector3();
+  const hitObject = { userData: { surface: 'ground' } };
+  const boxHit = { object: hitObject, point: impactRayPoint, normal: hitNormal, distance: 0 };
+  const targetSphere = new THREE.Sphere(target.position, .52);
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -ground.position.y);
+  const shotBoxes = obstacles.map(bounds => ({ bounds, surface: bounds.max.y > .9 ? 'metal' : 'soft' }));
+  const targetHitPoint = new THREE.Vector3();
+  const baseObstacleCount = obstacles.length;
+  const baseShotBoxCount = shotBoxes.length;
+  const mission = createMission(scene, obstacles, staticHit, () => {
+    damageFx.getAnimations().forEach(animation => animation.cancel());
+    damageFx.animate([{ opacity: .78 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
+  }, (point, size) => {
+    explosions.burst(point, size);
+    if (point.distanceToSquared(player) < 38 ** 2) playSound('drone-break');
+  }, point => {
+    if (point.distanceToSquared(player) < 29 ** 2) playSound('enemy-rifle');
+  }, refillReserves, () => random(), soldiers, dock.concrete);
+  const guide = createMissionGuide(mission, obstacles);
+  const pelletRay = new THREE.Ray();
+  const cameraRight = new THREE.Vector3(), cameraUp = new THREE.Vector3();
+  const targetContact = { object: { userData: { surface: 'metal' } },
+    point: targetHitPoint, normal: new THREE.Vector3() };
+  function staticHit(shotRay) {
+    let distance = 40;
+    let found = false;
+    if (shotRay.intersectPlane(groundPlane, candidate) && shotRay.origin.distanceToSquared(candidate) < distance ** 2) {
+      distance = shotRay.origin.distanceTo(candidate);
+      found = true;
+      impactRayPoint.copy(candidate);
+      hitNormal.set(0, 1, 0);
+      hitObject.userData.surface = 'ground';
+    }
+    for (const { bounds, surface } of shotBoxes) {
+      if (!shotRay.intersectBox(bounds, candidate)) continue;
+      const squared = shotRay.origin.distanceToSquared(candidate);
+      if (squared >= distance ** 2) continue;
+      distance = Math.sqrt(squared);
+      found = true;
+      impactRayPoint.copy(candidate);
+      hitNormal.set(
+        Math.abs(candidate.x - bounds.min.x) < .001 ? -1 : Number(Math.abs(candidate.x - bounds.max.x) < .001),
+        Math.abs(candidate.y - bounds.min.y) < .001 ? -1 : Number(Math.abs(candidate.y - bounds.max.y) < .001),
+        Math.abs(candidate.z - bounds.min.z) < .001 ? -1 : Number(Math.abs(candidate.z - bounds.max.z) < .001),
+      ).normalize();
+      hitObject.userData.surface = surface;
+    }
+    boxHit.distance = distance;
+    return found ? boxHit : null;
+  }
   const center = new THREE.Vector2();
   const keys = new Set();
   const movement = new THREE.Vector2();
@@ -111,13 +238,36 @@ async function startGame() {
   const wantsToCrouch = () => crouchKeys.some(code => keys.has(code));
   let eyeHeight = standingHeight;
   let jumpHeight = 0;
+  let grounded = true;
   let verticalSpeed = 0;
   let state = 'ready';
+  let activeMode = selectedMode;
+  let activeDifficulty = selectedDifficulty;
   let elapsed = 0;
-  let activeSince = 0;
+  let accumulator = 0;
+  let nextJump = false;
+  let nextReload = false;
+  let nextInteract = false;
+  let nextWeapon = '';
+  let pendingWeapon = '';
+  let queuedWeapon = '';
+  let switchStarted = -Infinity;
+  let sprint = 0;
+  let mouseX = 0;
+  let mouseY = 0;
+  const previousPlayer = new THREE.Vector3();
+  const player = new THREE.Vector3();
+  let simulatedInput = false;
+  let random = Math.random;
+  let worstWristError = 0;
   let score = 0;
   let best = null;
-  let ammo = capacity;
+  let weaponId = 'carbine';
+  let weapon = weapons.carbine;
+  const magazines = { carbine: 30, shotgun: 6 };
+  const reserves = { carbine: 210, shotgun: 42 };
+  let ammo = weapon.capacity;
+  let confirmedHits = 0;
   let shots = 0;
   let lockRequest;
   let lookPitch = 0;
@@ -146,17 +296,62 @@ async function startGame() {
   let audio;
   let sound;
   let footstepDistance = 0;
-  let reloadSoundStarted = 0;
   let reloadSoundsPlayed = 0;
-  let shotsSinceCasing = 0;
-  let nextRoundConfirmed = false;
-  let nextRoundConfirmTimer = 0;
   function playSound(name) {
     if (audio?.state === 'running') sound?.play(name);
   }
 
+  function writeText(element, value) {
+    if (element.textContent !== value) element.textContent = value;
+  }
+
   function updateAmmo() {
-    ammoLabel.textContent = refilledAt ? '…' : String(ammo).padStart(2, '0');
+    writeText(ammoLabel, refilledAt ? '…' : String(ammo).padStart(2, '0'));
+    writeText(reserveLabel, ' / ' + (mission.active ? reserves[weaponId] : weapon.capacity));
+    writeText(ammoLabel.previousElementSibling, mission.active ? weapon.label : '弹匣');
+  }
+
+  function refillReserves() {
+    let received = false;
+    for (const id of Object.keys(weapons)) {
+      const total = Math.min(weapons[id].reserve, reserves[id] + Math.ceil(weapons[id].reserve * .55));
+      received ||= total !== reserves[id];
+      reserves[id] = total;
+    }
+    updateAmmo();
+    return received;
+  }
+
+  function requestWeapon(id, time) {
+    if (!mission.active || !Object.hasOwn(weapons, id)) return;
+    if (time < switchStarted + switchDuration) {
+      queuedWeapon = id;
+      return;
+    }
+    if (id === weaponId) return;
+    pendingWeapon = id;
+    switchStarted = time;
+    refilledAt = reloadProgress = reloadSoundsPlayed = 0;
+    updateAmmo();
+    playSound('weapon-stow');
+  }
+
+  function updateWeaponSwitch(time) {
+    if (pendingWeapon && time + .01 >= switchStarted + stowDuration) {
+      magazines[weaponId] = ammo;
+      weaponId = pendingWeapon;
+      pendingWeapon = '';
+      weapon = weapons[weaponId];
+      ammo = magazines[weaponId];
+      setWeapon(weaponId);
+      updateAmmo();
+      playSound('weapon-ready');
+    }
+    if (time + .01 >= switchStarted + switchDuration && queuedWeapon) {
+      const id = queuedWeapon;
+      queuedWeapon = '';
+      requestWeapon(id, time);
+    }
   }
 
   function updateTarget(time) {
@@ -168,85 +363,155 @@ async function startGame() {
     target.updateMatrixWorld(true);
   }
 
-  function canStandAt(x, z) {
-    return obstacles.every(({ min, max }) =>
+  function canStandAt(x, z, feet = 0, head = standingHeight + .08) {
+    return (!mission.active || !mission.blocksPlayer(x, z))
+      && obstacles.every(({ min, max }) => head <= min.y || feet >= max.y ||
       x <= min.x - playerRadius || x >= max.x + playerRadius ||
       z <= min.z - playerRadius || z >= max.z + playerRadius);
   }
 
-  function reset() {
+  function overlapsFeet(box, x, z) {
+    return x > box.min.x-playerRadius && x < box.max.x+playerRadius
+      && z > box.min.z-playerRadius && z < box.max.z+playerRadius;
+  }
+
+  function supportAt(x, z, highest) {
+    let top = 0;
+    for (const box of obstacles) {
+      if (box.max.y > top && box.max.y <= highest+.0001 && overlapsFeet(box,x,z)) top = box.max.y;
+    }
+    return top;
+  }
+
+  function movePlayerAxis(x, z) {
+    const top = grounded ? supportAt(x,z,jumpHeight+.24) : jumpHeight;
+    const feet = Math.max(jumpHeight,top);
+    if (!canStandAt(x,z,feet,feet+eyeHeight+.09)) return;
+    jumpHeight = feet;
+    camera.position.set(x,eyeHeight+feet,z);
+  }
+
+  function reset(mode = selectedMode, difficulty = selectedDifficulty) {
     clearControls();
-    aim = 0;
+    pendingWeapon = queuedWeapon = '';
+    switchStarted = -Infinity;
+    aim = weaponClearance = 0;
     flash.clearSmoke();
     fragments.clear();
     impacts.clear();
+    explosions.clear();
+    reflection.invalidate();
     lookPitch = recoilPitch = shots = elapsed = score = refilledAt = nextShot = hitUntil = kick = targetIndex = 0;
+    lastImpactTime = -Infinity;
+    impactCombo = 0;
+    shownHit = false;
+    hudSecond = -1;
     stride = strideWeight = reloadProgress = kickVelocity = landing = breath = 0;
     footstepDistance = 0;
-    reloadSoundStarted = reloadSoundsPlayed = shotsSinceCasing = 0;
+    reloadSoundsPlayed = 0;
+    accumulator = sprint = worstWristError = 0;
     turnLag.set(0, 0);
     flashStarted = -Infinity;
     flash.setStrength(0);
     eyeHeight = standingHeight;
     jumpHeight = verticalSpeed = 0;
-    ammo = capacity;
+    grounded = true;
+    activeMode = mode;
+    activeDifficulty = difficulty;
+    mission.reset(mode === 'mission', difficulty);
+    obstacles.length = baseObstacleCount;
+    shotBoxes.length = baseShotBoxCount;
+    if (mission.active) {
+      obstacles.push(...mission.covers.map(cover => cover.bounds));
+      shotBoxes.push(...mission.covers);
+    }
+    missionHud.hidden = !mission.active;
+    guide.reset();
+    const trainingStats = timer.closest('.stats');
+    trainingStats.hidden = mission.active;
+    target.visible = !mission.active;
+    confirmedHits = 0;
+    nextMissionHud = -1;
+    weaponId = 'carbine';
+    weapon = weapons[weaponId];
+    setWeapon(weaponId);
+    for (const id of Object.keys(weapons)) {
+      magazines[id] = weapons[id].capacity;
+      reserves[id] = weapons[id].reserve;
+    }
+    ammo = weapon.capacity;
+    shadowTick = -1;
     camera.position.set(0, standingHeight, 3.3);
+    previousPlayer.copy(camera.position);
+    player.copy(camera.position);
     camera.rotation.set(0, 0, 0);
     timer.textContent = '60';
     scoreLabel.textContent = '00';
     hit.style.opacity = '0';
+    delete hit.dataset.result;
     updateAmmo();
     updateTarget(0);
-    nextRoundConfirmed = false;
-    clearTimeout(nextRoundConfirmTimer);
     nextRound.textContent = '开始下一局';
   }
 
-  function finish() {
+  function finish(outcome = 'time') {
     if (state !== 'playing') return;
     state = 'finished';
+    needsRender = true;
     sound?.stopMusic();
     sound?.stopRain();
     clearControls();
     timer.textContent = '00';
     hit.style.opacity = '0';
     if (document.pointerLockElement === canvas) document.exitPointerLock();
-    const accuracy = shots ? `${(100 * score / shots).toFixed(1)}%` : '—';
-    [score, score, shots, accuracy].forEach((value, i) => { finalStats[i].textContent = value; });
-    try {
-      const stored = localStorage.getItem('range60.personalBest');
-      if (stored !== null && /^\d+$/.test(stored) && Number.isSafeInteger(Number(stored))) {
-        best = Math.max(best ?? 0, Number(stored));
+    const ratio = shots ? confirmedHits / shots : 0;
+    const accuracy = shots ? (100 * ratio).toFixed(1) + '%' : '—';
+    if (mission.active) {
+      const report = mission.record(ratio);
+      const stats = mission.snapshot(player);
+      document.querySelector('#settlement-title').textContent = outcome === 'won' ? '撤离成功'
+        : outcome === 'dead' ? '行动失败 · 阵亡' : '行动失败 · 超时';
+      [report.score, confirmedHits, shots, accuracy].forEach((value, i) => { finalStats[i].textContent = value; });
+      document.querySelector('#best-score').textContent = report.best;
+      document.querySelector('#record-change').textContent = '评级 ' + report.rank + ' · XP ' + report.xp;
+      document.querySelector('.settlement-hint').textContent = '击破 ' + stats.kills + ' · 弱点命中 ' + stats.weakHits
+        + ' · 最长连杀 ' + stats.bestStreak + ' · 撤离记录 ' + report.wins;
+    } else {
+      document.querySelector('#settlement-title').textContent = '训练结算';
+      document.querySelector('.settlement-hint').textContent = '本局成绩已记录。';
+      [score, score, shots, accuracy].forEach((value, i) => { finalStats[i].textContent = value; });
+      try {
+        const stored = localStorage.getItem('range60.personalBest');
+        if (stored !== null && /^\d+$/.test(stored) && Number.isSafeInteger(Number(stored))) {
+          best = Math.max(best ?? 0, Number(stored));
+        }
+      } catch { /* Keep the in-memory record when storage is blocked. */ }
+      const previous = best;
+      best = Math.max(score, best ?? 0);
+      if (previous !== best) {
+        try { localStorage.setItem('range60.personalBest', String(best)); } catch { /* Session record survives. */ }
       }
-    } catch { /* Keep the in-memory record when storage is blocked. */ }
-    const previous = best;
-    best = Math.max(score, best ?? 0);
-    if (previous !== best) {
-      try { localStorage.setItem('range60.personalBest', String(best)); } catch { /* Session record survives. */ }
+      document.querySelector('#best-score').textContent = best;
+      document.querySelector('#record-change').textContent = previous === null ? '首次完成'
+        : score > previous ? `新纪录，提高 ${score-previous} 分`
+        : score === previous ? '追平纪录' : `距纪录 ${previous-score} 分`;
     }
-    document.querySelector('#best-score').textContent = best;
-    document.querySelector('#record-change').textContent = previous === null ? '首次完成'
-      : score > previous ? `新纪录，提高 ${score-previous} 分`
-      : score === previous ? '追平纪录' : `距纪录 ${previous-score} 分`;
     overlay.hidden = true;
     settlementError.hidden = true;
-    nextRoundConfirmed = false;
-    clearTimeout(nextRoundConfirmTimer);
     nextRound.textContent = '开始下一局';
     settlement.hidden = false;
   }
 
   function reload(time) {
-    if (time >= roundLength || ammo === capacity || refilledAt) return;
-    refilledAt = time + reloadDuration;
+    if ((!mission.active && time >= roundLength) || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
+        || (mission.active && !reserves[weaponId])) return;
+    refilledAt = time + weapon.reload;
     updateAmmo();
-    reloadSoundStarted = performance.now();
-    reloadSoundsPlayed = 1;
-    playSound('reload-out');
+    reloadSoundsPlayed = 0;
   }
 
   function fire(time) {
-    if (time >= roundLength || time < nextShot || refilledAt) return false;
+    if ((!mission.active && time >= roundLength) || time + .01 < nextShot || time + .01 < switchStarted + switchDuration || refilledAt || sprint > .52) return false;
     if (!ammo) {
       reload(time);
       return false;
@@ -254,20 +519,25 @@ async function startGame() {
     ammo--;
     shots++;
     updateAmmo();
-    nextShot = time + shotInterval;
+    nextShot = time + weapon.interval;
     // Resolve the shot before adding its recoil to the current aim.
-    playSound('shot-outdoor');
-    if (++shotsSinceCasing % 2 === 0 || Math.random() < .42) playSound('casing');
+    playSound(weaponId === 'shotgun' ? 'shot-shotgun' : 'shot-outdoor');
     camera.updateMatrixWorld(true);
     ray.setFromCamera(center, camera);
-    const [impact] = ray.intersectObjects(shootables, false);
-    impacts.launch(blaster, flash.muzzle, ray.ray, impact?.distance ?? 25);
-    const targetHit = impact?.object.parent === target;
-    if (impact) impacts.emit(impact, targetHit);
+    if (mission.active) return fireMission(time);
+    const wall = staticHit(ray.ray);
+    const contact = ray.ray.intersectSphere(targetSphere, targetHitPoint);
+    const targetDistance = contact ? ray.ray.origin.distanceTo(contact) : Infinity;
+    const targetHit = targetDistance < (wall?.distance ?? 40);
+    const impact = targetHit ? targetContact : wall;
+    if (targetHit) targetContact.normal.subVectors(targetHitPoint, target.position).normalize();
+    impacts.launch(blaster, flash.muzzle, ray.ray, targetHit ? targetDistance : wall?.distance ?? 25);
+    if (impact) impacts.emit(impact, targetHit, ray.ray.direction);
     if (targetHit) {
       impactFeedback(impact.point, time);
       fragments.breakTarget(target, impact.point, ray.ray.direction);
       score++;
+      confirmedHits++;
       scoreLabel.textContent = String(score).padStart(2, '0');
       hitUntil = time + 170;
       targetIndex = (targetIndex + 1) % positions.length;
@@ -275,8 +545,46 @@ async function startGame() {
       playSound('ricochet');
     } else if (impact && impact.object.userData.surface === 'metal' && Math.random() < .72) {
       playSound('ricochet');
-    } else if (Math.random() < .28) {
-      playSound('whiz');
+    }
+    if (!ammo) reload(time);
+    return true;
+  }
+
+  function fireMission(time) {
+    let bestHit = 0;
+    cameraRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    cameraUp.setFromMatrixColumn(camera.matrixWorld, 1);
+    const spread = weapon.spread * (1 - aim * .72);
+    for (let i = 0; i < weapon.pellets; i++) {
+      const angle = random() * Math.PI * 2;
+      const radius = Math.sqrt(random()) * spread * (i === 0 && weapon.pellets > 1 ? .3 : 1);
+      pelletRay.copy(ray.ray);
+      pelletRay.direction.addScaledVector(cameraRight, Math.cos(angle) * radius)
+        .addScaledVector(cameraUp, Math.sin(angle) * radius).normalize();
+      const wall = staticHit(pelletRay);
+      const target = mission.shoot(pelletRay, wall?.distance ?? 40, weapon.damage);
+      if (i === 0) {
+        impacts.launch(blaster, flash.muzzle, pelletRay, target?.distance ?? wall?.distance ?? 25);
+        if (!target && wall) impacts.emit(wall, false, pelletRay.direction);
+      }
+      if (!target) continue;
+      if (!bestHit || target.killed) impacts.emit(target, true, pelletRay.direction);
+      const priority = (target.killed ? 3 : 1) + Number(target.weak);
+      if (priority > bestHit) {
+        bestHit = priority;
+        targetHitPoint.copy(target.point);
+      }
+    }
+    if (bestHit) {
+      confirmedHits++;
+      const killed = bestHit >= 3;
+      // Keep a kill confirmation readable through following automatic fire.
+      if (killed || time >= hitUntil || !hit.dataset.result?.includes('kill')) {
+        hit.dataset.result = ['','hit','weak','kill','weak-kill'][bestHit];
+        hitUntil = time + (killed ? 275 : 135);
+      }
+      impactFeedback(targetHitPoint, time);
+      playSound(killed ? 'kill-confirm' : 'hit-confirm');
     }
     if (!ammo) reload(time);
     return true;
@@ -292,13 +600,14 @@ async function startGame() {
     range.style.setProperty('--impact-x', x + '%');
     range.style.setProperty('--impact-y', y + '%');
     range.style.setProperty('--impact-power', String(Math.min(1.48, 1 + impactCombo * .13)));
-    range.classList.remove('impact-pulse');
-    void range.offsetWidth;
-    range.classList.add('impact-pulse');
+    impactFx.getAnimations().forEach(animation => animation.cancel());
+    impactFx.animate([{ opacity: .55 }, { opacity: 0 }], { duration: 220, easing: 'ease-out' });
   }
 
   function clearControls() {
-    fireHeld = firePressed = aimHeld = false;
+    fireHeld = firePressed = aimHeld = nextJump = nextReload = nextInteract = false;
+    nextWeapon = '';
+    mouseX = mouseY = 0;
     keys.clear();
   }
   canvas.addEventListener('contextmenu', event => event.preventDefault());
@@ -326,6 +635,10 @@ async function startGame() {
     if (!event.isTrusted || lockRequest || state === 'playing' ||
         (button === nextRound) !== (state === 'finished')) return;
     const request = { button, state };
+    if (window.AudioContext) {
+      audio ??= new AudioContext();
+      void audio.resume().catch(() => {});
+    }
     lockRequest = request;
     button.disabled = true;
     try {
@@ -340,22 +653,7 @@ async function startGame() {
     }
   }
   action.addEventListener('click', requestLock);
-  nextRound.addEventListener('click', event => {
-    if (state !== 'finished') return;
-    if (!nextRoundConfirmed) {
-      nextRoundConfirmed = true;
-      nextRound.textContent = '确认开始下一局';
-      clearTimeout(nextRoundConfirmTimer);
-      nextRoundConfirmTimer = window.setTimeout(() => {
-        nextRoundConfirmed = false;
-        nextRound.textContent = '开始下一局';
-      }, 3500);
-      return;
-    }
-    nextRoundConfirmed = false;
-    clearTimeout(nextRoundConfirmTimer);
-    requestLock(event);
-  });
+  nextRound.addEventListener('click', requestLock);
   document.addEventListener('pointerlockerror', () => lockFailed(lockRequest));
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) {
@@ -365,45 +663,51 @@ async function startGame() {
       }
       lockRequest.button.disabled = false;
       lockRequest = undefined;
-      if (state !== 'paused') reset();
+      if (state !== 'paused') reset(activeMode, activeDifficulty);
+      simulatedInput = false;
+      random = Math.random;
       settlement.hidden = true;
       state = 'playing';
-      activeSince = performance.now();
-      sound?.startMusic();
+      accumulator = 0;
       overlay.hidden = true;
-      if (window.AudioContext) {
-        audio ??= new AudioContext();
-        void audio.resume().catch(() => {});
-        sound ??= new RangeAudio(audio);
-        sound.startRain(.105);
+      leaveMission.hidden = true;
+      if (audio) {
+        if (!sound) {
+          sound = new RangeAudio(audio);
+          void sound.warmup().catch(() => {});
+        }
+        sound.startRain(.065);
         sound.startMusic();
       }
-    } else if (state === 'playing') {
+    } else if (state === 'playing' && !simulatedInput) {
       clearControls();
-      elapsed += performance.now() - activeSince;
-      if (elapsed >= roundLength) {
-        finish();
-        return;
-      }
       state = 'paused';
       sound?.stopMusic();
-      showMenu('训练暂停', '继续训练');
+      showMenu(mission.active ? '行动暂停' : '训练暂停', '继续');
+      overlay.hidden = false;
+      leaveMission.hidden = false;
+      needsRender = true;
     }
   });
   document.addEventListener('mousemove', event => {
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
-    const sensitivity = 0.0021 * (1 - 0.35 * aim);
-    camera.rotation.y -= event.movementX * sensitivity;
-    lookPitch = THREE.MathUtils.clamp(lookPitch - event.movementY * sensitivity, -1.42, 1.42);
-    updatePitch();
-    turnLag.x = THREE.MathUtils.clamp(turnLag.x + event.movementX * 0.00075, -0.095, 0.095);
-    turnLag.y = THREE.MathUtils.clamp(turnLag.y + event.movementY * 0.0006, -0.07, 0.07);
+    mouseX += event.movementX;
+    mouseY += event.movementY;
   });
+  function applyLook() {
+    const sensitivity = .0021 * (1 - .35 * aim);
+    camera.rotation.y -= mouseX * sensitivity;
+    lookPitch = THREE.MathUtils.clamp(lookPitch - mouseY * sensitivity, -1.42, 1.42);
+    turnLag.x = THREE.MathUtils.clamp(turnLag.x + mouseX * .00075, -.095, .095);
+    turnLag.y = THREE.MathUtils.clamp(turnLag.y + mouseY * .0006, -.07, .07);
+    mouseX = mouseY = 0;
+    updatePitch();
+  }
   function updatePitch() {
     camera.rotation.x = THREE.MathUtils.clamp(lookPitch + recoilPitch, -1.42, 1.42);
   }
 
-  const heldKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', ...crouchKeys]);
+  const heldKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ShiftLeft', 'ShiftRight', ...crouchKeys]);
   window.addEventListener('keydown', event => {
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
     if (event.code === 'Escape') {
@@ -416,14 +720,17 @@ async function startGame() {
     }
     if (event.code === 'Space') {
       event.preventDefault();
-      if (!event.repeat && !jumpHeight && !verticalSpeed && !wantsToCrouch()) {
-        verticalSpeed = jumpSpeed;
-      }
+      if (!event.repeat) nextJump = true;
     }
-    if (event.code === 'KeyR' && !event.repeat) {
-      event.preventDefault();
-      reload(elapsed + performance.now() - activeSince);
+    if (event.repeat) return;
+    if (event.code === 'KeyM' && mission.active) {
+      guide.toggleMap();
+      nextMissionHud = -1;
     }
+    if (event.code === 'KeyR') nextReload = true;
+    if (event.code === 'KeyE') nextInteract = true;
+    if (event.code === 'Digit1') nextWeapon = 'carbine';
+    if (event.code === 'Digit2') nextWeapon = 'shotgun';
   });
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', () => {
@@ -437,24 +744,30 @@ async function startGame() {
     if (document.pointerLockElement === canvas) document.exitPointerLock();
   });
 
-  let renderTime = 0;
   let needsRender = true;
-  const rifleSelect = document.querySelector('#rifle');
-  setVariant(rifleSelect.value);
-  rifleSelect.disabled = false;
-  rifleSelect.addEventListener('change', () => {
-    setVariant(rifleSelect.value);
-    needsRender = true;
-  });
+  setVariant(settings.get('rifle'));
   function resize() {
     needsRender = true;
     const { clientWidth, clientHeight } = range;
     camera.aspect = clientWidth / clientHeight;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.scale));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1) * scale);
     renderer.setSize(clientWidth, clientHeight, false);
     pipeline.resize(clientWidth, clientHeight, renderer.getPixelRatio());
     reflection.resize(clientWidth, clientHeight);
+  }
+  let slowSamples = 0;
+  let fastSamples = 0;
+  function adjustResolution(p50, p95) {
+    slowSamples = p50 > 19 && p95 > 24 ? slowSamples + 1 : 0;
+    fastSamples = p95 < 18 ? fastSamples + 1 : 0;
+    if (slowSamples >= 3 && scale > .54) {
+      scale = Math.max(.54, scale - .08);
+    } else if (fastSamples >= 12 && scale < quality.scale) {
+      scale = Math.min(quality.scale, scale + .04);
+    } else return;
+    slowSamples = fastSamples = 0;
+    resize();
   }
   window.addEventListener('resize', resize);
   window.addEventListener('pagehide', event => {
@@ -462,7 +775,7 @@ async function startGame() {
     renderer.setAnimationLoop(null);
     reflection.dispose();
     pipeline.dispose();
-    environment.dispose();
+    disposeEnvironment();
     const resources = new Set();
     scene.traverse(node => {
       if (node.shadow) node.shadow.dispose();
@@ -478,63 +791,89 @@ async function startGame() {
     renderer.dispose();
   });
   resize();
-  reset();
-  let lastFrame = performance.now();
-  renderer.setAnimationLoop(now => {
-    renderer.info.reset();
-    const frameDt = Math.max(0, now - lastFrame) / 1000;
-    const dt = Math.min(frameDt, 0.05);
-    lastFrame = now;
-    const time = state === 'playing' ? elapsed + performance.now() - activeSince : elapsed;
-    if (state === 'playing' && time >= roundLength) finish();
-    if (state === 'paused' || state === 'finished') {
-      if (needsRender) {
-        reflection.render(camera, renderTime, true);
-        draw(now);
-        needsRender = false;
+  let hudSecond = -1;
+  let nextMissionHud = -1;
+  let shownHit = false;
+  function simulate(dt) {
+    previousPlayer.copy(player);
+    const time = elapsed += dt * 1000;
+    const active = state === 'playing';
+    if (active) {
+      camera.position.copy(player);
+      if (!mission.active && time >= roundLength - .01) {
+        finish();
+        return;
       }
-      return;
-    }
-    if (state === 'playing') {
-      timer.textContent = String(Math.ceil((roundLength - time) / 1_000)).padStart(2, '0');
+      applyLook();
+      if (nextWeapon) requestWeapon(nextWeapon, time);
+      updateWeaponSwitch(time);
+      nextWeapon = '';
+      if (nextReload) reload(time);
+      if (nextJump && grounded && !wantsToCrouch()) {
+        verticalSpeed = jumpSpeed;
+        grounded = false;
+      }
+      nextJump = nextReload = false;
       if (refilledAt && time >= refilledAt) {
         refilledAt = 0;
-        ammo = capacity;
+        const transfer = mission.active ? Math.min(weapon.capacity - ammo, reserves[weaponId]) : weapon.capacity - ammo;
+        if (mission.active) reserves[weaponId] -= transfer;
+        ammo += transfer;
         updateAmmo();
       }
       if (refilledAt) {
-        const progress = (performance.now() - reloadSoundStarted) / reloadDuration;
-        if (reloadSoundsPlayed === 1 && progress >= .48) {
+        const progress = 1 - (refilledAt - time) / weapon.reload;
+        if (reloadSoundsPlayed === 0 && progress >= .22) {
+          reloadSoundsPlayed = 1;
+          playSound('reload-out');
+        }
+        if (reloadSoundsPlayed === 1 && progress >= .77) {
           reloadSoundsPlayed = 2;
           playSound('reload-in');
         }
-        if (reloadSoundsPlayed === 2 && progress >= .79) {
+        if (reloadSoundsPlayed === 2 && progress >= .87) {
           reloadSoundsPlayed = 3;
           playSound('reload-bolt');
         }
       }
-      hit.style.opacity = time < hitUntil ? '1' : '0';
-      if (jumpHeight || verticalSpeed) {
+      if (!grounded) {
+        const previousFeet = jumpHeight;
         jumpHeight += (verticalSpeed - gravity * dt / 2) * dt;
         verticalSpeed -= gravity * dt;
-        if (jumpHeight <= 0) {
+        const support = supportAt(player.x,player.z,previousFeet);
+        if (jumpHeight <= support) {
           landing = Math.min(1, -verticalSpeed / jumpSpeed);
-          jumpHeight = verticalSpeed = 0;
+          jumpHeight = support;
+          verticalSpeed = 0;
+          grounded = true;
+        } else if (jumpHeight > previousFeet) {
+          for (const box of obstacles) {
+            const clearance = box.min.y-eyeHeight-.09;
+            if (clearance >= previousFeet && clearance < jumpHeight && overlapsFeet(box,player.x,player.z)) {
+              jumpHeight = clearance;
+              verticalSpeed = 0;
+            }
+          }
         }
       }
-      const airborne = jumpHeight > 0 || verticalSpeed > 0;
+      const airborne = !grounded;
       const crouching = !airborne && wantsToCrouch();
-      eyeHeight = THREE.MathUtils.damp(eyeHeight, crouching ? crouchingHeight : standingHeight, 18, dt);
+      const desiredEye = THREE.MathUtils.damp(eyeHeight, crouching ? crouchingHeight : standingHeight, 18, dt);
+      if (desiredEye <= eyeHeight || canStandAt(player.x,player.z,jumpHeight,jumpHeight+desiredEye+.09)) eyeHeight = desiredEye;
       camera.position.y = eyeHeight + jumpHeight;
+      const running = !crouching && !airborne && !aimHeld && !refilledAt && !fireHeld
+        && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && (keys.has('KeyW') || keys.has('ArrowUp'));
+      sprint = THREE.MathUtils.damp(sprint, Number(running), 13, dt);
       movement.set(
         Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')),
         Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp')),
-      ).normalize().rotateAround(center, -camera.rotation.y).multiplyScalar((crouching ? 2.5 : 5) * dt);
-      const x = THREE.MathUtils.clamp(camera.position.x + movement.x, dockBounds.left, dockBounds.right);
-      const z = THREE.MathUtils.clamp(camera.position.z + movement.y, dockBounds.back, dockBounds.front);
+      ).normalize().rotateAround(center, -camera.rotation.y).multiplyScalar((crouching ? 2.5 : 5 + 2.8 * sprint) * dt);
+      const x = camera.position.x + movement.x;
+      const z = camera.position.z + movement.y;
       const oldX = camera.position.x, oldZ = camera.position.z;
-      if (canStandAt(x, camera.position.z)) camera.position.x = x;
-      if (canStandAt(camera.position.x, z)) camera.position.z = z;
+      if (movement.x) movePlayerAxis(x,camera.position.z);
+      if (movement.y) movePlayerAxis(camera.position.x,z);
+      if (grounded && jumpHeight > supportAt(camera.position.x,camera.position.z,jumpHeight)+.0001) grounded = false;
       const distance = Math.hypot(camera.position.x - oldX, camera.position.z - oldZ);
       const walking = !airborne && distance > 0.00001;
       if (walking) {
@@ -551,92 +890,314 @@ async function startGame() {
       }
       strideWeight = THREE.MathUtils.damp(strideWeight, Number(walking), 12, dt);
       if (!airborne) stride += distance * (crouching ? 2.4 : 1.8);
-      reloadProgress = refilledAt ? 1 - (refilledAt - time) / reloadDuration : 0;
-      updateTarget(time);
-    } else {
-      updateTarget(0);
-      target.position.y += Math.sin(now / 500) * 0.2;
+      reloadProgress = refilledAt ? 1 - (refilledAt - time) / weapon.reload : 0;
+      player.copy(camera.position);
+      if (mission.active) {
+        if (nextInteract) mission.interact(player);
+        const outcome = mission.tick(dt, player);
+        if (outcome !== 'playing') {
+          finish(outcome);
+          return;
+        }
+      } else updateTarget(time);
+      nextInteract = false;
     }
-    const aimGoal = Number(aimHeld && state === 'playing' && !refilledAt);
+    let nearestSurface = 1.24;
+    if (active) {
+      camera.getWorldDirection(obstacleRay.direction);
+      levelForward.set(obstacleRay.direction.z, 0, -obstacleRay.direction.x).normalize();
+      obstacleRay.origin.copy(camera.position).addScaledVector(levelForward, -.14);
+      obstacleRay.origin.y -= .16;
+      for (const { bounds } of shotBoxes) {
+        if (!obstacleRay.intersectBox(bounds, candidate)) continue;
+        nearestSurface = Math.min(nearestSurface, obstacleRay.origin.distanceTo(candidate));
+      }
+    }
+    const clearanceGoal = 1 - THREE.MathUtils.smoothstep(nearestSurface, .30, 1.24);
+    weaponClearance = THREE.MathUtils.damp(weaponClearance, clearanceGoal, 22, dt);
+    const aimGoal = Number(aimHeld && active && !refilledAt && weaponClearance < .24 && time >= switchStarted + switchDuration);
     aim = THREE.MathUtils.damp(aim, aimGoal, 18, dt);
     if (Math.abs(aim - aimGoal) < 0.001) aim = aimGoal;
-    const fov = 71 - 17 * aim;
+    const fov = 78 - 24 * aim;
     if (camera.fov !== fov) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    const sightWeight = Math.min(1, aim / 0.8);
-    dot.visible = crosshair.hidden = sightWeight === 1;
     breath += dt * 1.65;
     turnLag.multiplyScalar(Math.exp(-11 * dt));
     landing *= Math.exp(-12 * dt);
     // Exact damped spring step keeps the impulse consistent at different render rates.
-    const recoilDt = Math.min(frameDt, 1);
+    const recoilDt = dt;
     const phase = 24 * recoilDt, decay = Math.exp(-16 * recoilDt);
     const springY = (kickVelocity + 16 * kick) / 24;
     kickVelocity = decay * (kickVelocity * Math.cos(phase) - (24 * kick + 16 * springY) * Math.sin(phase));
     kick = decay * (kick * Math.cos(phase) + springY * Math.sin(phase));
-    impacts.update(frameDt);
-    const fired = state === 'playing' && document.pointerLockElement === canvas &&
-      (fireHeld || firePressed) && fire(time);
+    impacts.update(dt);
+    explosions.update(dt);
+    const fired = active &&
+      (firePressed || (fireHeld && weapon.automatic)) && fire(time);
     firePressed = false;
     recoilPitch *= Math.exp(-15 * recoilDt);
     if (fired) {
-      const strength = 1.3 * (1 - 0.4 * aim);
+      const strength = weapon.recoil * (1 - 0.4 * aim);
       kick = Math.min(strength, kick + 0.31 * strength);
       kickVelocity = Math.min(52 * strength, kickVelocity + 32 * strength);
       recoilPitch = Math.min(0.034 * strength, recoilPitch + 0.022 * strength);
     }
     updatePitch();
-    const tilt = THREE.MathUtils.smoothstep(reloadProgress, 0, 0.22)
-      - THREE.MathUtils.smoothstep(reloadProgress, 0.73, 1);
-    const bodyOffset = Math.min(0.265, camera.aspect * 0.27);
+    if (fired) {
+      flashStarted = time;
+      flash.ignite(aim);
+    }
+    const flashStrength = Math.max(0, 1 - (time - flashStarted) / flashDuration);
+    flash.setStrength(flashStrength);
+    flash.updateSmoke(dt);
+    fragments.update(dt);
+  }
+
+  function pose(renderReload = reloadProgress, time = elapsed) {
+    // Keep the reference's 78-degree weapon projection as the world zooms in.
+    const projectionScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(39));
+    weaponView.scale.set(projectionScale, projectionScale, 1);
+    const switchAge = time - switchStarted;
+    const lowered = THREE.MathUtils.smoothstep(switchAge, 0, stowDuration)
+      - THREE.MathUtils.smoothstep(switchAge, stowDuration + 16, switchDuration);
+    const sightWeight = Math.min(1, aim / .8);
+    const tilt = THREE.MathUtils.smoothstep(renderReload, 0, 0.22)
+      - THREE.MathUtils.smoothstep(renderReload, 0.73, 1);
+    const bodyOffset = Math.min(.105, camera.aspect * .25);
     const horizontalBob = Math.sin(stride) * strideWeight;
     const verticalBob = Math.sin(stride * 2) * strideWeight;
     blaster.position.set(bodyOffset + horizontalBob * 0.011 - turnLag.x * 0.19 - tilt * 0.045,
-      -0.242 + verticalBob * 0.009 + Math.sin(breath) * 0.003 + tilt * 0.092 - landing * 0.032,
-      -0.78 + kick * 0.058 - tilt * 0.055);
-    blaster.rotation.set(0.09 + kick * 0.115 + turnLag.y + tilt * 0.14 - landing * 0.065,
-      0.34 + turnLag.x + tilt * 0.14, -0.045 + horizontalBob * 0.017 - tilt * 0.36 + kick * 0.014);
+      -.095 + verticalBob * 0.009 + Math.sin(breath) * 0.003 + tilt * 0.092 - landing * 0.032 - sprint * .18,
+      -.300 + kick * 0.058 - tilt * 0.055);
+    blaster.rotation.set(.020 + kick * 0.115 + turnLag.y + tilt * 0.14 - landing * 0.065 - sprint * .12,
+      .060 + turnLag.x + tilt * 0.14 + sprint * .27, .015 + horizontalBob * 0.017 - tilt * 0.36 + kick * 0.014);
     const hipWeight = 1 - sightWeight;
     blaster.rotation.set(blaster.rotation.x * hipWeight + aim * kick * 0.036,
       blaster.rotation.y * hipWeight, blaster.rotation.z * hipWeight);
     // Rotate around the optic center so the dot stays on the camera's hit ray.
     aimedPosition.copy(sightCenter).applyQuaternion(blaster.quaternion).negate();
-    aimedPosition.z -= 0.55 - kick * 0.058;
+    aimedPosition.z -= .235 - kick * 0.058;
     blaster.position.lerp(aimedPosition, sightWeight);
-    poseReload(reloadProgress, bodyOffset);
-    flash.updateSmoke(dt);
-    fragments.update(dt);
+    blaster.position.x -= lowered * .055;
+    blaster.position.y -= lowered * .50;
+    blaster.position.z += lowered * .16 + weaponClearance * .33;
+    blaster.position.y -= weaponClearance * .23;
+    blaster.rotation.x -= weaponClearance * .44;
+    blaster.rotation.x -= lowered * .45;
+    blaster.rotation.z -= lowered * .29;
+    blaster.visible = lowered < .96;
+    poseReload(renderReload, aim, kick, time / 1000);
+    worstWristError = Math.max(worstWristError, rig.wristError);
+  }
 
-    const wasLit = flash.light.intensity > 0;
-    if (fired) {
-      flashStarted = performance.now();
-      flash.ignite(aim);
+  function updateHud() {
+    const canReload = !mission.active || reserves[weaponId] > 0;
+    const ammoPrompt = refilledAt ? '正在换弹' : state !== 'playing' || ammo > Math.ceil(weapon.capacity * .2) ? ''
+      : canReload ? 'R  换弹' : '备弹耗尽';
+    writeText(reloadHint, ammoPrompt);
+    const hideReloadHint = !ammoPrompt;
+    if (reloadHint.hidden !== hideReloadHint) reloadHint.hidden = hideReloadHint;
+    if (mission.active && (elapsed >= nextMissionHud || state === 'finished')) {
+      nextMissionHud = elapsed + 100;
+      const data = mission.snapshot(player);
+      const left = Math.max(0, Math.ceil(480 - data.time));
+      const clock = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      writeText(waveLabel, '码头撤离　·　第 ' + data.wave + '/3 波');
+      writeText(clockLabel, '行动剩余 ' + clock);
+      writeText(missionTask, data.task + ' · ' + data.location + (data.atObjective ? ' · 已抵达' : ' · ' + data.distance + ' 米'));
+      writeText(missionHint, data.hint);
+      writeText(supplyHint,data.supplyHint);
+      extractMeter.hidden = data.objective !== 3;
+      if (!extractMeter.hidden) extractMeter.value = Math.min(data.holdSeconds,data.extraction);
+      guide.update(data,player,camera.rotation.y);
+      writeText(missionFeedback, data.message || (data.streak > 1 ? data.streak + ' 连杀' : ''));
+      if (healthBar.value !== data.health) healthBar.value = data.health;
+      if (armorBar.value !== data.armor) armorBar.value = data.armor;
+      writeText(healthValue, String(data.health));
+      writeText(armorValue, String(data.armor));
+
     }
-    const flashStrength = fired ? 1 : Math.max(0, 1 - (performance.now() - flashStarted) / flashDuration);
-    flash.setStrength(flashStrength);
-    renderTime = now;
+    if (mission.active) guide.track(camera,state === 'playing');
+    const second = Math.max(0, Math.ceil((roundLength - elapsed) / 1000));
+    if (second !== hudSecond) {
+      hudSecond = second;
+      timer.textContent = String(second).padStart(2, '0');
+    }
+    const visibleHit = elapsed < hitUntil;
+    if (visibleHit !== shownHit) {
+      shownHit = visibleHit;
+      hit.style.opacity = visibleHit ? '1' : '0';
+    }
+  }
+
+  await progress(82, '正在预热灯光、反射和特效');
+  reset();
+  pose();
+  renderer.shadowMap.needsUpdate = true;
+  reflection.render(camera, performance.now());
+  const warmRay = new THREE.Ray(camera.position, new THREE.Vector3(0, -.18, -1).normalize());
+  const warmImpact = staticHit(warmRay);
+  if (warmImpact) {
+    impacts.emit(warmImpact);
+    impacts.launch(blaster, flash.muzzle, warmRay, warmImpact.distance);
+  }
+  impactRayPoint.set(-.8, ground.position.y, -1.9);
+  hitNormal.set(0, 1, 0);
+  hitObject.userData.surface = 'ground';
+  impacts.emit(boxHit, false, warmRay.direction);
+  targetContact.point.copy(target.position);
+  targetContact.normal.set(0, 0, 1);
+  impacts.emit(targetContact, true);
+  impacts.emit({ ...targetContact, object: { userData: { surface: 'soft' } }, killed: true }, true);
+  fragments.breakTarget(target, target.position, warmRay.direction);
+  dot.visible = true;
+  flash.ignite(0);
+  flash.setStrength(.1);
+  mission.warmup(true);
+  explosions.burst(targetHitPoint.set(0, 1.7, -5));
+  explosions.update(.12);
+  setWeapon('shotgun');
+  await progress(88, '正在编译场景和霰弹枪着色器');
+  await renderer.compileAsync(scene, camera);
+  pipeline.render();
+  setWeapon('carbine');
+  await progress(94, '正在预热卡宾枪和后处理');
+  await renderer.compileAsync(scene, camera);
+  pipeline.render();
+  mission.warmup(false);
+  reset();
+  dot.visible = false;
+  flash.clearSmoke();
+  flash.setStrength(0);
+  impacts.clear();
+  explosions.clear();
+  fragments.clear();
+  let lastFrame = performance.now();
+  renderer.setAnimationLoop(now => {
+    const frameMs = Math.max(0, now - lastFrame);
+    const dt = Math.min(frameMs / 1000, .10);
+    lastFrame = now;
+    if ((state === 'paused' || state === 'finished') && !needsRender) return;
+    renderer.info.reset();
+    if (state === 'playing' && !simulatedInput) {
+      accumulator += dt;
+      while (accumulator + 1e-8 >= fixedStep && state === 'playing') {
+        simulate(fixedStep);
+        accumulator -= fixedStep;
+      }
+      camera.position.lerpVectors(previousPlayer, player, THREE.MathUtils.clamp(accumulator / fixedStep, 0, 1));
+    }
+    if (state === 'ready') {
+      breath += Math.min(dt, .05) * 1.65;
+      updateTarget(0);
+      target.position.y += Math.sin(now / 500) * .2;
+    }
+    const renderReload = state === 'playing' && refilledAt
+      ? THREE.MathUtils.clamp(1 - (refilledAt - elapsed - accumulator * 1000) / weapon.reload, 0, 1)
+      : reloadProgress;
+    pose(renderReload, elapsed + accumulator * 1000);
+    updateHud();
+    const aimed = aim >= .8;
+    const reticleHidden = aimed || elapsed < switchStarted + switchDuration;
+    dot.visible = aimed;
+    if (crosshair.hidden !== reticleHidden) crosshair.hidden = reticleHidden;
     needsRender = false;
-    // Both passes see the current pulse, including the frame where it goes dark.
     rainTime.value = now / 1000;
     updateHarbor(now / 1000);
-    reflection.render(camera, now, wasLit || flashStrength > 0);
-    // Refresh the moving target's shadows at most 30 times per second on average.
-    const nextShadowTick = Math.floor(now * 30 / 1000);
-    renderer.shadowMap.needsUpdate = nextShadowTick !== shadowTick;
-    shadowTick = nextShadowTick;
-    draw(now);
+    reflection.render(camera, now);
+    const nextShadowTick = mission.active ? 0 : Math.floor(elapsed / 100);
+    if (nextShadowTick !== shadowTick) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowTick = nextShadowTick;
+    }
+    draw(now, frameMs);
   });
 
+  if (debugEnabled) {
+    window.rangeDebug = {
+      reset(selected = 'training', difficulty = 'normal', seed = 42) {
+        simulatedInput = true;
+        let randomState = seed >>> 0;
+        random = () => {
+          randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+          return randomState / 4294967296;
+        };
+        reset(selected, difficulty);
+        state = 'playing';
+        overlay.hidden = settlement.hidden = true;
+          needsRender = true;
+      },
+      step(ticks = 1) {
+        if (!simulatedInput) return;
+        const count = THREE.MathUtils.clamp(Math.trunc(ticks), 0, 36000);
+        for (let i = 0; i < count && state === 'playing'; i++) {
+          simulate(fixedStep);
+          pose();
+        }
+        needsRender = true;
+        updateHud();
+      },
+      fire() { firePressed = true; },
+      jump() { nextJump = true; },
+      reload() { nextReload = true; },
+      spawn(kind, x, y, z) { return mission.active ? mission.spawn(kind, x, y, z) : null; },
+      stats() {
+        const rendered = renderer.info.render;
+        return { ...stats, threeRevision: THREE.REVISION, calls: rendered.calls, triangles: rendered.triangles,
+          shaders: renderer.info.programs.length, scale: renderer.getPixelRatio(), state, elapsed, aim, shots,
+          confirmedHits, ammo, weapon: weaponId, reserve: reserves[weaponId], reloadProgress,
+          position: player.toArray(), grounded, feet: jumpHeight, switching: elapsed < switchStarted + switchDuration,
+          clearance: weaponClearance, weaponVisible: blaster.visible, target: target.position.toArray(), recoil: kick,
+          wrist: rig.wristError, elbow: rig.elbowError, worstWristError, phase: rig.phase, oldMagazine: rig.oldMagazine, spareMagazine: rig.spareMagazine,
+          light: daylightMode, reflection: reflection.status, antialias: quality.antialias,
+          soldiers: mission.active ? mission.soldierCount : 0, hostileShots: mission.hostileShots, soldierBursts: impacts.soldierBursts, explosions: explosions.ages(), waterImpacts: impacts.waterEffects(), mission: mission.active ? mission.snapshot(player) : null };
+      },
+      move(code, pressed) { if (pressed) keys.add(code); else keys.delete(code); },
+      ads(held) { aimHeld = held; },
+      switchWeapon(id) { nextWeapon = id; },
+      interact() { nextInteract = true; },
+      enemies() { return mission.enemies(); },
+      damage(amount) {
+        if (simulatedInput && mission.active && Number.isFinite(amount) && amount > 0) mission.damage(amount);
+      },
+      place(x, z) {
+        if (!simulatedInput || !Number.isFinite(x) || !Number.isFinite(z) || !canStandAt(x, z)
+            || x < dockBounds.left || x > dockBounds.right || z < dockBounds.back || z > dockBounds.front) return false;
+        player.set(x, standingHeight, z);
+        eyeHeight = standingHeight;
+        jumpHeight = verticalSpeed = 0;
+        grounded = true;
+        previousPlayer.copy(player);
+        camera.position.copy(player);
+        return true;
+      },
+      lookAt(x, y, z) {
+        if (!simulatedInput || ![x, y, z].every(Number.isFinite)) return;
+        camera.position.copy(player);
+        camera.lookAt(x, y, z);
+        lookPitch = camera.rotation.x - recoilPitch;
+      },
+      pause() {
+        if (!simulatedInput || state !== 'playing') return;
+        state = 'paused';
+        clearControls();
+        needsRender = true;
+      },
+      resume() {
+        if (simulatedInput && state === 'paused') state = 'playing';
+      },
+    };
+  }
+
+  await letBrowserPaint();
   if (!canvas.requestPointerLock || matchMedia('(pointer: coarse)').matches) {
-    showMenu('悬浮靶场', '开始训练', '请使用带键盘和鼠标的桌面浏览器');
+    showMenu(missionTitle, '进入游戏', '请使用带键盘和鼠标的桌面浏览器。');
   } else {
+    showMenu(missionTitle, '进入游戏', selectedMode === 'mission'
+      ? '先到西侧读取数据终端，再去东侧关闭警报、到后场取电池。返回出发点的绿圈，守住 32 秒即可离港。按 M 查看路线。'
+      : '场景已就绪。点击进入以锁定鼠标。');
     action.disabled = false;
   }
 }
-
-startGame().catch(error => {
-  console.error(error);
-  showMenu('悬浮靶场', '开始训练', '3D 场景加载失败，请检查浏览器是否支持 WebGL 2');
-});

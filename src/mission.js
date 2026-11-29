@@ -1,0 +1,449 @@
+import * as THREE from 'three';
+import { directViewLayer } from './dock-reflection.js';
+import { dockBounds } from './dock-scene.js';
+import { missionRecord, missionStorageKey } from './local-records.js';
+import { createHostiles } from './hostile-soldiers.js';
+import { createDroneDesigns, createMissionProps } from './mission-visuals.js';
+
+export const weapons = {
+  carbine: { label: '卡宾枪', damage: 39, interval: 100, spread: .009, recoil: 1.3, capacity: 30, reserve: 210, reload: 1650, pellets: 1, automatic: true },
+  shotgun: { label: '霰弹枪', damage: 24, interval: 680, spread: .066, recoil: 2.5, capacity: 6, reserve: 42, reload: 2050, pellets: 8, automatic: false },
+};
+
+const types = {
+  drone: { color: 0xfac17e, hp: 110, speed: 2.1, radius: .43, damage: 8, cadence: 2.8 },
+  armor: { color: 0xfc8053, hp: 220, speed: 1.35, radius: .54, damage: 13, cadence: 3.8 },
+  scout: { color: 0x55eadd, hp: 65, speed: 4, radius: .32, damage: 5, cadence: 2.1 },
+};
+const difficulties = { easy: .7, normal: 1, hard: 1.4 };
+const reinforcementInterval = { easy: 17, normal: 12, hard: 9 };
+const deployments = [
+  [['drone'], ['drone', 'scout'], ['drone', 'drone'], ['scout', 'drone'], ['armor', 'drone']],
+  [['scout', 'scout'], ['armor', 'scout'], ['drone', 'drone', 'scout'], ['armor', 'drone'], ['armor', 'scout']],
+  [['scout', 'scout'], ['armor', 'armor'], ['drone', 'scout', 'armor'], ['drone', 'armor'], ['armor', 'scout', 'drone']],
+];
+const starts = [[-5.8, -15.8], [5.4, -14.9], [1.3, -15.7], [13.2, -12.9], [-13.4, -17.2], [-6.2, -.8]];
+const objectiveData = [
+  ['读取终端', '西侧控制台', -5.3, -3.0, 'terminal', '数据终端', '#9dd8ec'],
+  ['关闭警报', '东侧装卸道', 14, -16, 'alarm', '警报站', '#ed9669'],
+  ['收集电池', '西侧后场', -13.2, -28.4, 'battery', '电池箱', '#c5e38c'],
+  ['返回撤离区', '出发点', 0, 3.4, 'exit', '撤离区', '#a0d8ad'],
+];
+const holdSeconds = 32;
+const unlockAt = [80, 175, 270];
+const interactionRadius = 1.8, exitRadius = 1.5;
+
+export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed, onSoldierFire, refill, random, soldiers, concrete) {
+  const root = new THREE.Group();
+  root.visible = false;
+  scene.add(root);
+  const actors = new THREE.Group();
+  root.add(actors);
+  const hostiles = createHostiles(soldiers, actors, obstacles, staticHit, damage, onSoldierFire, random);
+  const props = createMissionProps(concrete);
+  const covers = [[-2.65, -6.2], [2.65, -10.6]].map(([x, z]) => {
+    const model = props.cover();
+    model.position.set(x, 0, z);
+    root.add(model);
+    model.updateWorldMatrix(true,true);
+    const bounds = new THREE.Box3().setFromObject(model.getObjectByName('concrete-barrier'));
+    return { bounds, surface: 'concrete' };
+  });
+  function point(name, location, x, z, kind, label, color) {
+    const group = props.prop(kind, label, color);
+    group.position.set(x, kind === 'exit' ? .008 : 0, z);
+    root.add(group);
+    return { name, location, group, label, color };
+  }
+  const objectives = objectiveData.map(row => point(...row));
+  const supplies = [
+    { ...point('弹药', '', .25, .8, 'ammo', 'AMMO', '#e5c087'), type: 'ammo' },
+    { ...point('医疗', '', -5.1, -8.8, 'health', 'MED +', '#a3e8c2'), type: 'health' },
+    { ...point('护甲', '', 5.3, -6.6, 'armor', 'ARMOR', '#91bdf6'), type: 'armor' },
+  ];
+  const beam = new THREE.BoxGeometry(.021, .021, 1);
+  const tracerMaterial = new THREE.MeshBasicMaterial({ color: 0xff8b56 });
+  const makeDrone = createDroneDesigns(types);
+  const drones = Array.from({ length: 24 }, () => {
+    const model = new THREE.Group();
+    const designs = Object.fromEntries(Object.keys(types).map(id => [id, makeDrone(id)]));
+    for (const design of Object.values(designs)) model.add(design.model);
+    const tracer = new THREE.Mesh(beam, tracerMaterial);
+    actors.add(model, tracer);
+    return { model, designs, design: designs.drone, tracer, phase: 'dead',
+      base: new THREE.Vector3(), weak: new THREE.Vector3(), id: 'drone', serial: 0, hp: 0,
+      next: 0, tracerUntil: 0, seed: 0, nextSense: 0, sight: false, cruiseHeight: 1.65 };
+  });
+  actors.traverse(object => object.layers.set(directViewLayer));
+  const up = new THREE.Vector3(0, 0, 1);
+  const direction = new THREE.Vector3(), flat = new THREE.Vector3(), desired = new THREE.Vector3();
+  const sight = new THREE.Ray();
+  const hitSphere = new THREE.Sphere();
+  const torsoHitbox = new THREE.Box3();
+  const torsoSize = new THREE.Vector3(.66, 1.05, .55);
+  const testPoint = new THREE.Vector3();
+  const contact = { enemy: null, distance: Infinity, weak: false, point: new THREE.Vector3(),
+    normal: new THREE.Vector3(), object: { userData: { surface: 'metal' } } };
+  let active = false, difficulty = 'normal', deployment = 0, serial = 0, time = 0;
+  let wave = 0, objective = 0, extraction = 0, status = 'playing';
+  let health = 100, armor = 50, kills = 0, weakHits = 0, streak = 0, bestStreak = 0;
+  let nextReinforcement = 0, reinforcements = 0;
+  let lastKill = -Infinity, message = '', messageUntil = 0;
+
+  function setMessage(text, duration = 2.5) {
+    message = text;
+    messageUntil = time + duration;
+  }
+
+  function reset(enabled, level) {
+    active = enabled;
+    difficulty = Object.hasOwn(difficulties, level) ? level : 'normal';
+    root.visible = enabled;
+    serial = deployment = wave = objective = time = extraction = kills = weakHits = streak = bestStreak = 0;
+    health = 100;
+    armor = 50;
+    lastKill = -Infinity;
+    messageUntil = 0;
+    status = 'playing';
+    nextReinforcement = 4;
+    reinforcements = 0;
+    hostiles.reset();
+    for (const enemy of drones) {
+      enemy.phase = 'dead';
+      enemy.model.visible = enemy.tracer.visible = false;
+    }
+    objectives.forEach(({ group }, i) => { group.visible = i < 3; });
+    objectives[1].group.userData.setAlarm(true);
+    for (const supply of supplies) {
+      supply.readyAt = 0;
+      supply.group.visible = true;
+    }
+  }
+
+  function spawn(id, x, y, z) {
+    if (id === 'soldier') {
+      const result = hostiles.spawn(serial + 1, time, difficulties[difficulty], x, y, z);
+      if (result !== null) serial++;
+      return result;
+    }
+    const enemy = drones.find(item => item.phase === 'dead');
+    if (!enemy || !Object.hasOwn(types, id)) return null;
+    const type = types[id];
+    enemy.id = id;
+    enemy.serial = ++serial;
+    enemy.seed = enemy.serial * 2.39996;
+    enemy.phase = 'patrol';
+    enemy.hp = Math.round(type.hp * difficulties[difficulty] ** .55);
+    const start = starts[(enemy.serial - 1) % starts.length];
+    enemy.base.set(Number.isFinite(x) ? x : start[0],
+      Number.isFinite(y) ? y : 1.62 + .44 * Math.sin(enemy.seed),
+      Number.isFinite(z) ? z : start[1]);
+    enemy.model.position.copy(enemy.base);
+    enemy.model.scale.setScalar(type.radius / .43);
+    enemy.design = enemy.designs[id];
+    for (const design of Object.values(enemy.designs)) design.model.visible = design === enemy.design;
+    enemy.design.model.rotation.set(0, 0, 0);
+    enemy.model.visible = true;
+    enemy.model.updateMatrixWorld(true);
+    enemy.design.core.getWorldPosition(enemy.weak);
+    enemy.sight = false;
+    enemy.cruiseHeight = enemy.base.y;
+    enemy.next = time + .9;
+    enemy.nextSense = time;
+    return enemy.serial;
+  }
+
+  function damage(amount) {
+    const absorbed = Math.min(armor, Math.ceil(amount * .65));
+    armor -= absorbed;
+    health = Math.max(0, health - (amount - absorbed));
+    onDamage();
+    if (!health) status = 'dead';
+  }
+
+  function tickEnemy(enemy, dt, player) {
+    if (enemy.tracer.visible && time >= enemy.tracerUntil) enemy.tracer.visible = false;
+    if (enemy.phase === 'dead') return;
+    const type = types[enemy.id];
+    const pos = enemy.model.position;
+    flat.subVectors(player, pos);
+    const distance = flat.length();
+    if (time >= enemy.nextSense) {
+      sight.origin.copy(pos);
+      sight.direction.copy(flat).normalize();
+      const wall = staticHit(sight);
+      enemy.sight = distance < 20 && (!wall || wall.distance >= distance - .15);
+      enemy.nextSense = time + .15;
+    }
+    if (enemy.phase === 'patrol') {
+      desired.copy(enemy.base);
+      desired.x += Math.sin(time * .8 + enemy.seed) * 1.35;
+      desired.z += Math.cos(time * .65 + enemy.seed) * 1.2;
+      if (enemy.sight || time > enemy.next + 3) {
+        enemy.phase = 'alert';
+        enemy.next = time + .45;
+      }
+    } else if (enemy.phase === 'alert' || enemy.phase === 'stagger') {
+      desired.copy(pos);
+      if (time >= enemy.next) enemy.phase = 'seek';
+    } else if (enemy.phase === 'seek') {
+      desired.copy(player);
+      desired.x += Math.sin(time * .9 + enemy.seed) * 2;
+      const hoverHeight = 1.62 + .42 * Math.sin(time * 1.5 + enemy.seed);
+      if (enemy.sight) enemy.cruiseHeight = Math.max(hoverHeight, enemy.cruiseHeight - .85 * dt);
+      desired.y = enemy.cruiseHeight;
+      if (enemy.sight && distance < (enemy.id === 'scout' ? 6.5 : 9)) {
+        enemy.phase = 'attack';
+        enemy.next = time + .65;
+      }
+    } else {
+      desired.copy(pos);
+      const strafe = Math.sin(time * 1.8 + enemy.seed);
+      desired.x += flat.z * strafe * .6;
+      desired.z -= flat.x * strafe * .6;
+      desired.y = 1.55 + Math.sin(time * 1.3 + enemy.seed) * .26;
+      if (!enemy.sight || distance > 11) enemy.phase = 'seek';
+      else if (time >= enemy.next) {
+        const prior = flat.multiplyScalar(1 / Math.max(.01, distance));
+        enemy.tracer.position.copy(pos).addScaledVector(prior, distance * .5);
+        enemy.tracer.quaternion.setFromUnitVectors(up, prior);
+        enemy.tracer.scale.z = distance;
+        enemy.tracer.visible = true;
+        enemy.tracerUntil = time + .09;
+        enemy.next = time + type.cadence / difficulties[difficulty];
+        if (random() < (distance < 5 ? .80 : .48)) damage(Math.round(type.damage * difficulties[difficulty]));
+      }
+    }
+    direction.subVectors(desired, pos).clampLength(0, type.speed * dt);
+    const x = THREE.MathUtils.clamp(pos.x + direction.x, dockBounds.left + .8, dockBounds.right - .8);
+    const z = THREE.MathUtils.clamp(pos.z + direction.z, dockBounds.back + .3, dockBounds.front - .3);
+    const overlaps = (box, px, pz) => px > box.min.x - .32 && px < box.max.x + .32
+      && pz > box.min.z - .32 && pz < box.max.z + .32;
+    let clearance = 0;
+    for (const box of obstacles) {
+      if (overlaps(box, x, z)) clearance = Math.max(clearance, box.max.y + .42);
+    }
+    if (pos.y >= clearance) {
+      pos.x = x;
+      pos.z = z;
+      pos.y = Math.max(clearance, pos.y + direction.y);
+    } else {
+      enemy.cruiseHeight = Math.max(enemy.cruiseHeight, clearance + .32);
+      pos.y = Math.min(enemy.cruiseHeight, pos.y + 2.4 * dt);
+    }
+    enemy.model.lookAt(player);
+    const frame = enemy.design.model;
+    frame.getWorldDirection(testPoint);
+    const lateral = testPoint.z * direction.x - testPoint.x * direction.z;
+    frame.rotation.z = THREE.MathUtils.damp(frame.rotation.z, -lateral / dt * .12, 7, dt);
+    frame.rotation.x = THREE.MathUtils.damp(frame.rotation.x, (direction.dot(testPoint) / dt) * .08, 7, dt);
+    for (let i = 0; i < enemy.design.rotors.length; i++) {
+      enemy.design.rotors[i].rotation.y = time * (enemy.id === 'scout' ? 68 : 54) * (i % 2 ? 1 : -1);
+    }
+    enemy.model.updateWorldMatrix(true, false);
+    enemy.design.core.getWorldPosition(enemy.weak);
+  }
+
+  function tick(dt, player) {
+    time += dt;
+    hostiles.tick(dt, time, player, difficulties[difficulty]);
+    const waveIndex = Math.min(2, Math.floor((time + .001) / 95));
+    if (wave !== waveIndex) {
+      wave = waveIndex;
+      setMessage('第 ' + (wave + 1) + ' 波');
+    }
+    if (deployment < 15 && time >= 4 + Math.floor(deployment / 5) * 95 + (deployment % 5) * 18) {
+      for (const kind of deployments[Math.floor(deployment / 5)][deployment % 5]) spawn(kind);
+      deployment++;
+    }
+    if (time >= nextReinforcement && status === 'playing') {
+      let limit = 2;
+      if (difficulty === 'easy' && wave === 0) limit = 1;
+      if (difficulty === 'hard' || objective === 3) limit = 3;
+      let living = 0;
+      for (const unit of hostiles.units) if (unit.phase !== 'dead') living++;
+      const added = living < limit && hostiles.reinforce(serial + 1, time, difficulties[difficulty], player) !== null;
+      if (added) { serial++; reinforcements++; }
+      nextReinforcement = time + (added ? Math.max(6, reinforcementInterval[difficulty] - wave * 2 - Number(objective === 3) * 2) : 1);
+    }
+    for (const enemy of drones) tickEnemy(enemy, dt, player);
+    for (const supply of supplies) supply.group.visible = time >= supply.readyAt;
+    if (objective === 3) {
+      if (near(player, objectives[3].group.position, exitRadius)) extraction += dt;
+      else extraction = Math.max(0, extraction - dt * .5);
+      if (extraction >= holdSeconds && status === 'playing') status = 'won';
+    }
+    if (time >= 480 && status === 'playing') status = 'timeout';
+    return status;
+  }
+
+  function near(player, point, radius = interactionRadius) {
+    return (player.x - point.x) ** 2 + (player.z - point.z) ** 2 < radius ** 2;
+  }
+  function interact(player) {
+    if (objective < 3 && near(player, objectives[objective].group.position)) {
+      const unlocked = time >= unlockAt[objective];
+      if (!unlocked) return setMessage('等待本波最后一批敌机部署');
+      if (objective === 1) objectives[1].group.userData.setAlarm(false);
+      if (objective === 2) objectives[2].group.visible = false;
+      objective++;
+      objectives[objective].group.visible = true;
+      setMessage('下一目标 · ' + objectives[objective].name);
+      return;
+    }
+    for (const supply of supplies) {
+      if (!supply.group.visible || !near(player, supply.group.position)) continue;
+      if (supply.type === 'ammo') {
+        if (!refill()) return setMessage('备弹已满');
+      } else if (supply.type === 'health') {
+        if (health >= 100) return setMessage('生命已满');
+        health = Math.min(100, health + 60);
+      } else {
+        if (armor >= 75) return setMessage('护甲已满');
+        armor = Math.min(75, armor + 55);
+      }
+      supply.readyAt = time + 35;
+      setMessage(supply.name + '补给');
+      return;
+    }
+  }
+
+  function shoot(shotRay, limit, power) {
+    contact.enemy = null;
+    contact.distance = limit;
+    for (const enemy of drones) {
+      if (enemy.phase === 'dead') continue;
+      for (let part = 0; part < 2; part++) {
+        const weak = part === 0;
+        const center = weak ? enemy.weak : enemy.model.position;
+        hitSphere.center.copy(center);
+        hitSphere.radius = types[enemy.id].radius * (weak ? .39 : 1);
+        if (!shotRay.intersectSphere(hitSphere, testPoint)) continue;
+        const distance = shotRay.origin.distanceTo(testPoint);
+        if (distance >= contact.distance) continue;
+        contact.distance = distance;
+        contact.enemy = enemy;
+        contact.weak = weak;
+        contact.point.copy(testPoint);
+        contact.normal.subVectors(testPoint, center).normalize();
+      }
+    }
+    for (const unit of hostiles.units) {
+      if (unit.phase === 'dead') continue;
+      hitSphere.center.copy(unit.weak);
+      hitSphere.radius = .178;
+      let hit = shotRay.intersectSphere(hitSphere, testPoint);
+      const weak = Boolean(hit);
+      const center = weak ? unit.weak : unit.body;
+      if (!hit) hit = shotRay.intersectBox(torsoHitbox.setFromCenterAndSize(unit.body, torsoSize), testPoint);
+      if (!hit) continue;
+      const distance = shotRay.origin.distanceTo(hit);
+      if (distance >= contact.distance) continue;
+      contact.distance = distance;
+      contact.enemy = unit;
+      contact.weak = weak;
+      contact.point.copy(hit);
+      contact.normal.subVectors(hit, center).normalize();
+    }
+    hostiles.suppress(shotRay, contact.distance, time);
+    const enemy = contact.enemy;
+    if (!enemy) return null;
+    const isSoldier = enemy.id === 'soldier';
+    contact.object.userData.surface = isSoldier ? 'soft' : 'metal';
+    if (contact.weak) weakHits++;
+    const killed = isSoldier ? hostiles.hit(enemy, power, contact.weak, time, contact.point) : damageDrone(enemy, power);
+    contact.killed = killed;
+    if (killed) {
+      kills++;
+      streak = time - lastKill < 9 ? streak + 1 : 1;
+      bestStreak = Math.max(streak, bestStreak);
+      lastKill = time;
+      setMessage((isSoldier ? '击倒敌兵' : contact.weak ? '弱点击破' : '击破') + (streak > 1 ? ' · ' + streak + ' 连杀' : ''));
+    } else if (isSoldier) {
+      if (contact.weak) setMessage('命中敌兵弱点', .65);
+    } else if (enemy.phase !== 'stagger') {
+      enemy.phase = 'stagger';
+      enemy.next = time + .18;
+      if (contact.weak) setMessage('命中弱点', .65);
+    }
+    return contact;
+  }
+
+  function damageDrone(enemy, power) {
+    enemy.hp -= power * (contact.weak ? 2.2 : enemy.id === 'armor' ? .68 : 1);
+    if (enemy.hp > 0) return false;
+    enemy.phase = 'dead';
+    enemy.model.visible = false;
+    onDestroyed(enemy.model.position, types[enemy.id].radius / .43);
+    return true;
+  }
+
+  function snapshot(player) {
+    let remaining = 0;
+    for (const enemy of drones) if (enemy.phase !== 'dead') remaining++;
+    for (const unit of hostiles.units) if (unit.phase !== 'dead') remaining++;
+    const current = objectives[objective];
+    const distance = Math.round(Math.hypot(current.group.position.x - player.x, current.group.position.z - player.z));
+    const nextPoint = current.group.position;
+    const isExit = objective === 3;
+    const atObjective = near(player,nextPoint,isExit ? exitRadius : interactionRadius);
+    const nearSupply = supplies.find(supply => supply.group.visible && near(player, supply.group.position)
+      && (supply.type === 'health' ? health < 100 : supply.type === 'armor' ? armor < 75 : true));
+    const cooldown = isExit ? 0 : Math.max(0, Math.ceil(unlockAt[objective] - time));
+    let hint;
+    if (isExit) {
+      hint = atObjective ? '守住绿圈，撤离还需 ' + Math.max(0, Math.ceil(holdSeconds-extraction)) + ' 秒'
+        : extraction > 0 ? '已离开绿圈，返回圈内继续撤离' : '进入出发点的绿圈，守住 32 秒';
+    } else if (atObjective) {
+      hint = cooldown ? '已抵达，抵御增援 · ' + cooldown + ' 秒后可操作' : '按 E ' + current.name;
+    } else {
+      hint = '前往' + current.label + (cooldown ? ' · ' + cooldown + ' 秒后可操作' : '，靠近后按 E');
+    }
+    const supplyHint = nearSupply && (isExit || !atObjective) ? '按 E 补充' + nearSupply.name : '';
+    return { wave: wave + 1, objective, extraction, holdSeconds, atObjective, label: current.label, color: current.color,
+      cooldown, supplyHint, task: current.name, location: current.location, distance, nextPoint, hint,
+      message: time < messageUntil ? message : '', health, armor, kills, weakHits, bestStreak, reinforcements,
+      streak: time - lastKill < 9 ? streak : 0, time, remaining, difficulty, status };
+  }
+
+  function record(accuracy) {
+    const score = kills * 100 + weakHits * 12 + objective * 250 + bestStreak * 40
+      + (status === 'won' ? 1000 + health * 4 + Math.round(accuracy * 400) : 0);
+    const rank = status !== 'won' ? '—' : accuracy >= .55 && health >= 50 ? 'S' : accuracy >= .35 ? 'A' : 'B';
+    const saved = missionRecord();
+    const prior = saved[difficulty] ?? {};
+    const storedNumber = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+    const best = Math.max(storedNumber(prior.best), score);
+    const xp = storedNumber(prior.xp) + Math.floor(score / 25);
+    const wins = storedNumber(prior.wins) + Number(status === 'won');
+    try { localStorage.setItem(missionStorageKey, JSON.stringify({ ...saved, [difficulty]: { best, xp, wins } })); }
+    catch { /* Storage may be unavailable. */ }
+    return { score, best, xp, rank, wins };
+  }
+
+  return { covers, walkingRoute: hostiles.walkingRoute,
+    soldierCount: soldiers.length, get hostileShots() { return hostiles.shotCount; },
+    reset, spawn, tick, interact, shoot, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
+    get active() { return active; },
+    enemies: () => [
+      ...drones.filter(enemy => enemy.phase !== 'dead').map(enemy => ({
+        id: enemy.id, phase: enemy.phase, hp: enemy.hp, position: enemy.model.position.toArray(), weak: enemy.weak.toArray(),
+      })),
+      ...hostiles.units.filter(unit => unit.phase !== 'dead').map(unit => ({
+        id: unit.id, phase: unit.phase, hp: unit.hp, position: unit.model.root.position.toArray(),
+        weak: unit.weak.toArray(), shots: unit.shots, sight: unit.sight,
+      })),
+    ],
+    warmup(enable) {
+      root.visible = enable;
+      if (enable) {
+        let i = 0;
+        for (const id of Object.keys(types)) spawn(id, -.9 + i++ * .9, 1.5, -4);
+        spawn('soldier', 2.75, 0, -3.8);
+        drones[0].tracer.position.set(0, 1.6, -4);
+        drones[0].tracer.visible = true;
+        for (const { group } of [...objectives, ...supplies]) group.visible = true;
+      } else reset(false, 'normal');
+    },
+  };
+}

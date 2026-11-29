@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { letBrowserPaint } from './loading-frame.js';
 
 const { clamp, lerp } = THREE.MathUtils;
 const unit = value => clamp(value, 0, 1);
@@ -77,10 +78,19 @@ export async function createDockMaterials(renderer) {
     }));
     return {map, normalMap, roughnessMap};
   }
-  const [paving, concrete, sheet] = await Promise.all([surface('floor',16,14), surface('wall',2,1), surface('metal',2,1)]);
+  const [paving, concrete, sheet, castMap, castNormal] = await Promise.all([
+    surface('floor',16,14), surface('wall',2,1), surface('metal',2,1),
+    loader.loadAsync('/materials/cast-concrete.webp'), loader.loadAsync('/materials/cast-concrete-normal.webp'),
+  ]);
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  castMap.colorSpace = THREE.SRGBColorSpace;
+  for (const tex of [castMap,castNormal]) {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = anisotropy;
+  }
+  const castConcrete = new THREE.MeshStandardMaterial({map:castMap,normalMap:castNormal,roughness:.93});
 
-  function material(width, height, sample, options = {}) {
+  async function material(width, height, sample, options = {}) {
     const { repeat = [1, 1], bumpScale = 0.012, metalness = 0, paint } = options;
     const contexts = Array.from({ length: metalness ? 4 : 3 }, () => {
       const canvas = document.createElement('canvas');
@@ -89,6 +99,7 @@ export async function createDockMaterials(renderer) {
       return canvas.getContext('2d');
     });
     const pixels = contexts.map(ctx => ctx.createImageData(width, height));
+    let sliceStarted = performance.now();
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const values = sample(x / width, y / height, hash(x, y));
@@ -101,6 +112,10 @@ export async function createDockMaterials(renderer) {
           data[offset + 2] = 255 * values[m === 0 ? 2 : channel];
           data[offset + 3] = 255;
         }
+      }
+      if (performance.now() - sliceStarted >= 10) {
+        await letBrowserPaint();
+        sliceStarted = performance.now();
       }
     }
     const [map, roughnessMap, bumpMap, metalnessMap = null] = contexts.map((ctx, i) => {
@@ -134,51 +149,19 @@ export async function createDockMaterials(renderer) {
     }, { metalness: 1, bumpScale: 0.014, paint: (ctx, w, h) => paintContainer(ctx, w, h, label, number) });
   }
 
-  const floor = material(512, 512, (u, v, grit) => {
-    const scale = fbm(u * 11, v * 11);
-    const grain = fbm(u * 127, v * 127);
-    const shade = 0.24 + scale * 0.25 + grain * 0.18 + (grit - 0.5) * 0.13;
-    return [shade, shade * 0.98, shade * 0.93, 0.62 + scale * 0.33, 0.21 + grain * 0.49 + grit * 0.23];
-  }, { repeat: [18, 16], bumpScale: 0.016 });
-  floor.map.dispose();
-  floor.roughnessMap.dispose();
-  Object.assign(floor, paving);
+  const floor = new THREE.MeshStandardMaterial({...paving, roughness:1, envMapIntensity:.68});
   floor.normalScale.set(.64,.64);
-  floor.envMapIntensity = 0.68;
   const wall = new THREE.MeshStandardMaterial({...concrete, color:0xa1acaf, roughness:.88});
+  const galvanized = new THREE.MeshStandardMaterial({...sheet, roughness:.91, metalness:.53});
+  galvanized.normalScale.set(.66,.66);
 
-  const galvanized = material(320, 320, (u, v, grit) => {
-    const x = u * 21;
-    const y = v * 21;
-    const i = Math.floor(x);
-    const j = Math.floor(y);
-    let nearest = 10;
-    let second = 10;
-    let crystal = 0;
-    for (let cy = j - 1; cy <= j + 1; cy++) {
-      for (let cx = i - 1; cx <= i + 1; cx++) {
-        const d = (x - cx - hash(cx, cy)) ** 2 + (y - cy - hash(cx + 31, cy + 47)) ** 2;
-        if (d < nearest) {
-          second = nearest;
-          nearest = d;
-          crystal = hash(cx + 15, cy + 12);
-        } else if (d < second) {
-          second = d;
-        }
-      }
-    }
-    const edge = unit((second - nearest) * 7);
-    const shade = 0.40 + 0.28 * crystal + 0.07 * edge + grit * 0.04;
-    return [shade * 0.95, shade, shade * 1.04, 0.3 + 0.43 * crystal, 0.36 + 0.25 * edge, 0.87];
-  }, { repeat: [2.5, 1], bumpScale: 0.006, metalness: 1 });
-
-  const rubber = material(256, 256, (u, v, grit) => {
+  const rubber = await material(256, 256, (u, v, grit) => {
     const grain = fbm(u * 35, v * 51);
     const shade = 0.063 + grain * 0.073 + grit * 0.021;
     return [shade * 0.95, shade, shade * 1.035, 0.76 + 0.18 * grain, 0.37 + 0.50 * grain];
   }, { repeat: [2, 1], bumpScale: 0.008 });
 
-  const wood = material(512, 192, (u, v, grit) => {
+  const wood = await material(512, 192, (u, v, grit) => {
     const bend = fbm(u * 4, v * 10);
     const grain = fbm(u * 6, v * 160 + bend * 14);
     const ring = 0.5 + 0.5 * Math.sin(v * 186 + bend * 14);
@@ -188,7 +171,7 @@ export async function createDockMaterials(renderer) {
     return [shade, shade * 0.73, shade * 0.49, 0.63 + 0.29 * grain, 0.21 + 0.65 * grain];
   }, { bumpScale: 0.009 });
 
-  const plaque = material(256, 128, (u, v, grit) => {
+  const plaque = await material(256, 128, (u, v, grit) => {
     const n = fbm(u * 15, v * 12);
     const scratch = fbm(u * 15, v * 120);
     const tarnish = unit((n - 0.49) * 2.3);
@@ -197,12 +180,9 @@ export async function createDockMaterials(renderer) {
       0.35 + n * 0.3, 0.82 - 0.30 * tarnish];
   }, { bumpScale: 0.003, metalness: 1, paint: paintPlaque });
 
-  galvanized.map.dispose();
-  galvanized.roughnessMap.dispose();
-  Object.assign(galvanized,sheet);
   return {
-    floor, wall, galvanized, rubber, wood, plaque,
-    rustRed: container([0.58, 0.26, 0.17], 'NORTH QUAY', 'NQDU 480317 6'),
-    paintedBlue: container([0.23, 0.39, 0.47], 'PORT SERVICE', 'NQSU 710284 3'),
+    floor, wall, castConcrete, galvanized, rubber, wood, plaque,
+    rustRed: await container([0.58, 0.26, 0.17], 'NORTH QUAY', 'NQDU 480317 6'),
+    paintedBlue: await container([0.23, 0.39, 0.47], 'PORT SERVICE', 'NQSU 710284 3'),
   };
 }

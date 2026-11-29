@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export function createTargetFragments(scene, target) {
+export function createTargetFragments(scene, target, advanceDebris) {
   const pieces = target.children;
   const impact = new THREE.Vector3();
 
@@ -9,9 +9,11 @@ export function createTargetFragments(scene, target) {
     group.visible = false;
     scene.add(group);
     const shards = pieces.map(piece => {
+      piece.geometry.computeBoundingSphere();
       const mesh = new THREE.Mesh(piece.geometry, piece.material);
       group.add(mesh);
-      return { mesh, center: piece.position, rotation: piece.quaternion, velocity: new THREE.Vector3(), spin: new THREE.Vector3() };
+      return { mesh, center: piece.position, rotation: piece.quaternion, velocity: new THREE.Vector3(), spin: new THREE.Vector3(),
+        radius: Math.min(.095, piece.geometry.boundingSphere.radius), sleeping: false };
     });
     return { group, shards, age: 0 };
   });
@@ -35,7 +37,9 @@ export function createTargetFragments(scene, target) {
       spin.random().subScalar(0.5).multiplyScalar(14);
     }
     // Debris moves in world space after the initial target pose.
-    for (const { mesh, velocity } of burst.shards) {
+    for (const shard of burst.shards) {
+      const { mesh, velocity } = shard;
+      shard.sleeping = false;
       mesh.position.applyQuaternion(burst.group.quaternion);
       mesh.quaternion.premultiply(burst.group.quaternion);
       velocity.applyQuaternion(burst.group.quaternion).addScaledVector(direction, 2.6);
@@ -47,13 +51,14 @@ export function createTargetFragments(scene, target) {
       if (!burst.group.visible) continue;
       burst.age += dt;
       burst.group.visible = burst.age < 0.85;
-      for (const { mesh, velocity, spin } of burst.shards) {
-        mesh.position.addScaledVector(velocity, dt);
-        velocity.y -= 10 * dt;
-        mesh.position.y = Math.max(0.025 - burst.group.position.y, mesh.position.y);
-        mesh.rotation.x += spin.x * dt;
-        mesh.rotation.y += spin.y * dt;
-        mesh.rotation.z += spin.z * dt;
+      for (const shard of burst.shards) {
+        const { mesh, velocity, spin } = shard;
+        if (!shard.sleeping) {
+          shard.sleeping = advanceDebris(mesh.position, velocity, shard.radius, dt, .31, burst.group.position);
+          mesh.rotation.x += spin.x * dt;
+          mesh.rotation.y += spin.y * dt;
+          mesh.rotation.z += spin.z * dt;
+        }
         mesh.scale.setScalar(1 - THREE.MathUtils.smoothstep(burst.age, 0.48, 0.85));
       }
     }

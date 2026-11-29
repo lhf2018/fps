@@ -8,3 +8,9 @@ Each material uses the 1K JPG base color, OpenGL normal and roughness maps.
 
 Sky panorama: https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
 The tonemapped panorama was resized and color graded for the dock.
+Day sky: https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky (2K HDR, CC0 1.0)
+
+field-ripstop.webp and field-ripstop-normal.webp are original procedural camouflage
+and fabric weave textures created for the first-person sleeves in this project.
+The helmet cover shares the same original camouflage texture. cast-concrete.webp
+and cast-concrete-normal.webp are original procedural aggregate and pore textures.

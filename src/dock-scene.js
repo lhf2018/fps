@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createDockMaterials } from './dock-materials.js';
+import { letBrowserPaint } from './loading-frame.js';
 import { createHarbor } from './dock-coast.js';
 
-export const dockBounds = { left: -10, right: 10, back: -16.7, front: 5.3 };
+export const dockBounds = { left: -27, right: 27, back: -38, front: 13 };
 const floorWidth = 64;
 const floorDepth = 57;
 const floorCenterZ = -13;
@@ -11,7 +13,9 @@ function corrugatedPanel(width, height) {
   const positions = [];
   const uv = [];
   const indices = [];
-  const profile = [[0, 0], [0.15, 0], [0.29, 0.085], [0.71, 0.085], [0.85, 0], [1, 0]];
+  // Rounded shoulders on each pressed rib catch a narrow highlight at grazing angles.
+  const profile = [[0,0],[.12,0],[.15,.001],[.17,.006],[.26,.077],[.28,.083],
+    [.31,.085],[.69,.085],[.72,.083],[.74,.077],[.83,.006],[.85,.001],[.88,0],[1,0]];
   const panels = Math.round(width * 3.2);
   for (let panel = 0; panel < panels; panel++) {
     for (let i = 0; i < profile.length - 1; i++) {
@@ -55,12 +59,19 @@ function groundOcclusion(obstacles) {
   return new THREE.CanvasTexture(canvas);
 }
 
-export async function createDock(renderer, scene, quality) {
-  const [materials, panorama] = await Promise.all([createDockMaterials(renderer), new THREE.TextureLoader().loadAsync('/materials/dock-sky.jpg')]);
-  panorama.colorSpace = THREE.SRGBColorSpace;
+export async function createDock(renderer, scene, quality, isDay, onMaterials) {
+  const [materials, panorama] = await Promise.all([
+    createDockMaterials(renderer),
+    isDay ? new HDRLoader().loadAsync('/materials/dock-day.hdr')
+      : new THREE.TextureLoader().loadAsync('/materials/dock-sky.jpg'),
+  ]);
+  if (isDay) panorama.mapping = THREE.EquirectangularReflectionMapping;
+  else panorama.colorSpace = THREE.SRGBColorSpace;
   panorama.wrapS = THREE.RepeatWrapping;
+  await onMaterials();
+  const daylight = { value: Number(isDay) };
   const sky=new THREE.Mesh(new THREE.SphereGeometry(70,40,24), new THREE.ShaderMaterial({
-    uniforms:{panorama:{value:panorama}},
+    uniforms: { panorama: { value: panorama }, daylight },
     side:THREE.BackSide,
     depthWrite:false,
     vertexShader:`
@@ -74,6 +85,7 @@ export async function createDock(renderer, scene, quality) {
     fragmentShader:`
       varying vec3 direction;
       uniform sampler2D panorama;
+      uniform float daylight;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){
         vec2 i=floor(p),f=fract(p);
@@ -92,7 +104,9 @@ export async function createDock(renderer, scene, quality) {
         color+=vec3(0.055,0.027,0.008)*pow(max(0.0,dot(d,vec3(-0.8,0.0,-0.6))),6.0)*horizon;
         vec2 skyUV=vec2(atan(d.z,d.x)*0.159155+.5,asin(d.y)*.31831+.5);
         color+=texture2D(panorama,skyUV).rgb*vec3(.14,.20,.28);
-        gl_FragColor=vec4(color,1.0);
+        vec3 day = texture2D(panorama, vec2(fract(skyUV.x + .11), .5 + max(0.0, asin(d.y)) * .31831)).rgb;
+        day = mix(vec3(.49,.61,.73), day * .72, smoothstep(0.0,.14,d.y));
+        gl_FragColor=vec4(mix(color, day, daylight),1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -100,16 +114,17 @@ export async function createDock(renderer, scene, quality) {
   }));
   sky.renderOrder=-10;
   scene.add(sky);
-  scene.fog = new THREE.FogExp2('#263545', 0.0065);
-  scene.add(new THREE.HemisphereLight(0xb4d5ff, 0x615247, 0.64));
-  const moonlight = new THREE.DirectionalLight(0xaecfff, 0.67);
+  scene.fog = new THREE.FogExp2('#263545', quality.atmosphere ? .012 : .0065);
+  const fill = new THREE.HemisphereLight(0xb4d5ff, 0x615247, 0.76);
+  scene.add(fill);
+  const moonlight = new THREE.DirectionalLight(0xaecfff, 0.82);
   moonlight.position.set(-8, 11, -12);
   scene.add(moonlight);
 
-  const updateHarbor = createHarbor(scene);
+  const updateHarbor = createHarbor(scene, daylight);
   moonlight.castShadow = true;
   moonlight.shadow.mapSize.setScalar(quality.shadow);
-  Object.assign(moonlight.shadow.camera,{left:-16,right:16,top:16,bottom:-16,near:.1,far:58});
+  Object.assign(moonlight.shadow.camera,{left:-32,right:32,top:36,bottom:-36,near:.1,far:100});
   moonlight.shadow.camera.updateProjectionMatrix();
   moonlight.shadow.normalBias = .022;
   moonlight.shadow.bias = -.0002;
@@ -159,6 +174,7 @@ export async function createDock(renderer, scene, quality) {
   }
 
   function block(object) {
+    object.updateWorldMatrix(true, true);
     obstacles.push(new THREE.Box3().setFromObject(object));
   }
 
@@ -193,7 +209,7 @@ export async function createDock(renderer, scene, quality) {
       const rivet=tube(root,hardware,side*(length/2-.025),h,.196,.031,.021);
       rivet.rotation.x=Math.PI/2;
     }
-    if (y < 0.1) block(root);
+    block(root);
   }
 
   const ground = mesh(new THREE.PlaneGeometry(floorWidth, floorDepth), floor, 0, -0.012, floorCenterZ);
@@ -222,8 +238,55 @@ export async function createDock(renderer, scene, quality) {
     const height = 2.5 + (i * 13 % 7) * 0.58;
     const side = i < 6 ? -1 : 1;
     const x = side * (18 + (i % 6) * 5.2);
-    box(scene, blueFrame, x, height / 2, -27 - (i % 4) * 1.6,
-      3.9, height, 2.9).castShadow = false;
+    const building = box(scene, blueFrame, x, height / 2, -27 - (i % 4) * 1.6, 3.9, height, 2.9);
+    building.castShadow = false;
+    if (Math.abs(x) < 28) block(building);
+  }
+
+  // The quay ends at visible dock fencing. The same rails define collision and shot occlusion.
+  const { left, right, back, front } = dockBounds;
+  const fenceMetal = solid('#48595e', .7, .35);
+  const warning = solid('#ac8042', .71, .09);
+  function fence(x, z, length, angle) {
+    const run = group(x, 0, z, angle);
+    box(run, materials.castConcrete, 0, .18, 0, length, .36, .27);
+    for (const y of [.55, 1.03, 1.57]) box(run, fenceMetal, 0, y, 0, length, .072, .10);
+    const sections = Math.ceil(length / 3.3);
+    for (let i = 0; i <= sections; i++) {
+      const position = (i / sections - .5) * length;
+      box(run, fenceMetal, position, .89, 0, .115, 1.65, .14);
+      box(run, warning, position, 1.50, .085, .14, .13, .034);
+    }
+    const wires = [];
+    // Crossed fence wires leave the harbor visible while making the barrier readable.
+    for (let x = -length * .5; x + .57 < length * .5; x += .31) {
+      wires.push(x, .34, 0, x + .57, 1.56, 0, x + .57, .34, 0, x, 1.56, 0);
+    }
+    const mesh = new THREE.BufferGeometry();
+    mesh.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
+    const chain = new THREE.LineSegments(mesh, new THREE.LineBasicMaterial({ color: '#506167' }));
+    run.add(chain);
+    block(run);
+  }
+  fence(0, back, right - left, 0);
+  fence(0, front, right - left, Math.PI);
+  fence(left, (front + back) / 2, front - back, Math.PI / 2);
+  fence(right, (front + back) / 2, front - back, -Math.PI / 2);
+
+  // Leave a drive lane on each side and an open crossing into the rear loading yard.
+  for (const [x, z, angle, length, cladding, frame] of [
+    [-22, -9, Math.PI / 2, 8.8, paintedBlue, blueFrame],
+    [-21, -25, 0, 7.9, rustRed, redFrame],
+    [22, -19, -Math.PI / 2, 10.4, paintedBlue, blueFrame],
+    [21, -30, Math.PI, 7.4, rustRed, redFrame],
+    [-4, -32, 0, 7.6, paintedBlue, blueFrame],
+    [6, -33, Math.PI, 6.3, rustRed, redFrame],
+  ]) container(x, 0, z, angle, length, cladding, frame);
+  for (const x of [-18, -14, 13, 17]) {
+    box(scene, seamMaterial, x, -.010, -13, .019, .002, 45).castShadow = false;
+    for (let z = -34; z < 11; z += 4) {
+      box(scene, lineMaterial, x, -.007, z, .105, .002, 1.45).castShadow = false;
+    }
   }
 
   // One instanced mesh for the distant gantry, including the trolley and its cables.
@@ -259,21 +322,41 @@ export async function createDock(renderer, scene, quality) {
   gantry.castShadow = quality.name !== 'PERFORMANCE';
   scene.add(gantry);
   surfaces.push(gantry);
+  gantry.updateMatrixWorld(true);
+  const beamMatrix = new THREE.Matrix4();
+  for (let i = 0; i < craneParts.length; i++) {
+    const a = new THREE.Vector3(0, -.5, 0);
+    const b = new THREE.Vector3(0, .5, 0);
+    beamMatrix.multiplyMatrices(gantry.matrixWorld, craneParts[i]);
+    a.applyMatrix4(beamMatrix);
+    b.applyMatrix4(beamMatrix);
+    if (Math.min(a.y, b.y) > 3) continue;
+    const foot = a.y < b.y ? a : b;
+    const tip = a.y < b.y ? b : a;
+    for (let y = 0; y < tip.y - foot.y; y += 1.1) {
+      const start = foot.clone().lerp(tip, y / (tip.y - foot.y));
+      const end = foot.clone().lerp(tip, Math.min(1, (y + 1.1) / (tip.y - foot.y)));
+      obstacles.push(new THREE.Box3().setFromPoints([start, end]).expandByScalar(.27));
+    }
+  }
 
-  const hazeTime = {value:0};
-  function lamp(x, z, height, reachX, reachZ, power, shadowSize) {
+  const localLights = [];
+  function lamp(x, z, height, reachX, reachZ, power, castsShadow) {
     const pole = tube(scene, galvanized, x, height / 2, z, 0.086, height);
     block(pole);
     box(scene, galvanized, x, height - 0.1, z + 0.52, 0.12, 0.12, 1.24);
     box(scene, steel, x, height - 0.14, z + 1.14, 0.51, 0.19, 0.79);
-    const emitter = new THREE.MeshStandardMaterial({color:0xffdb9b, emissive:0xffa35c, emissiveIntensity:6});
+    const emitter = new THREE.MeshStandardMaterial({color:0xffdb9b, emissive:0xffa35c, emissiveIntensity:3.7});
+    emitter.userData.bloom = true;
     const lens = box(scene, emitter, x, height - 0.245, z + 1.14, 0.39, 0.022, 0.66);
     lens.castShadow = false;
-    const light = new THREE.SpotLight(0xffb45d, power, 25, 0.91, 0.62);
+    const light = new THREE.SpotLight(0xffb45d, quality.lighting ? power : 0, 21, 0.83, 0.72);
     light.position.set(x, height - 0.30, z + 1.14);
     light.target.position.set(reachX, 0, reachZ);
-    light.castShadow = shadowSize > 0;
+    light.castShadow = quality.lighting && castsShadow && quality.name !== 'PERFORMANCE';
     if (light.castShadow) {
+      light.shadow.autoUpdate = false;
+      light.shadow.needsUpdate = true;
       light.shadow.mapSize.setScalar(quality.shadow);
       light.shadow.camera.near = 0.45;
       light.shadow.camera.far = 24;
@@ -282,24 +365,15 @@ export async function createDock(renderer, scene, quality) {
       light.shadow.radius = 2.3;
     }
     scene.add(light, light.target);
-    const axis = light.position.clone().sub(light.target.position);
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(2.1,axis.length(),32,1,true),new THREE.ShaderMaterial({
-      transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.FrontSide,
-      uniforms:{clock:hazeTime},
-      vertexShader:'varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:`varying vec2 vUv; uniform float clock;
-        void main(){float a=pow(vUv.y,3.)*(1.-smoothstep(.96,1.,vUv.y));
-        a*=.78+.22*sin(40.*vUv.x+clock*.6+4.*vUv.y);gl_FragColor=vec4(.85,.43,.14,.078*a);}`
-    }));
-    beam.position.copy(light.target.position).addScaledVector(axis,.5);
-    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis.normalize());
-    scene.add(beam);
+    localLights.push({ light, power, emitter });
   }
 
-  lamp(-5.45, -5.6, 5.6, -1.7, -3.5, 300, 1024);
-  lamp(5.95, -13.35, 6.4, 1.2, -9.9, 420, 1024);
-  lamp(-7.9, -20, 6.5, -3, -14, 580, 0);
-  const bouncedLight = new THREE.PointLight(0x8ab9f1, 13, 11);
+  lamp(-5.45, -5.6, 5.6, -1.7, -3.5, 125, true);
+  lamp(5.95, -13.35, 6.4, 1.2, -9.9, 165, false);
+  lamp(-7.9, -20, 6.5, -3, -14, 220, false);
+  lamp(-19.3, -25.6, 5.9, -13.1, -28.4, 190, false);
+  lamp(18.2, -20.2, 6.2, 13.2, -16.5, 200, false);
+  const bouncedLight = new THREE.PointLight(0x8ab9f1, quality.lighting ? 7 : 0, 11);
   bouncedLight.position.set(2.2, 2.8, -1.6);
   scene.add(bouncedLight);
 
@@ -364,6 +438,7 @@ export async function createDock(renderer, scene, quality) {
   const cable = new THREE.CatmullRomCurve3([[-6,.04,1],[-6.7,.06,-1],[-6.2,.04,-3],[-5.8,.04,-4.7],[-5.45,.11,-5.6]].map(p=>new THREE.Vector3(...p)));
   mesh(new THREE.TubeGeometry(cable,48,.022,7,false),rubber,0,0,0);
   const cyan = new THREE.MeshStandardMaterial({color:0xbdeefa,emissive:0x58bcdb,emissiveIntensity:3.8});
+  cyan.userData.bloom = true;
   for (let i=0;i<4;i++) {
     const bay=group(-14+i*4.3,0,-23.5);
     box(bay,materials.wall,0,1.38,0,4.25,2.76,.7);
@@ -371,34 +446,69 @@ export async function createDock(renderer, scene, quality) {
     box(bay,galvanized,0,1.45,.37,2.75,1.64,.10);
     for(let j=0;j<6;j++) box(bay,blueFrame,0,.84+j*.23,.44,2.73,.035,.055);
     box(bay,cyan,0,2.47,.45,1.64,.046,.09);
+    block(bay);
   }
-  for(const [x,z] of [[-5.5,-8], [6.4,-14]]) {
+  for(const [x,z] of [[-5.5,-8], [6.4,-14], [-17.1,-27.5], [19.1,-12.5], [10.2,-27.9]]) {
     const crate=group(x,0,z,.13*x);
     box(crate,wood,0,.43,0,1.15,.86,.86);
     for(const dx of [-.46,.46]) box(crate,galvanized,dx,.44,0,.045,.89,.88);
     block(crate);
   }
-  const vapor = new THREE.ShaderMaterial({
-    transparent:true, depthWrite:false, side:THREE.DoubleSide, uniforms:{clock:hazeTime},
-    vertexShader:'varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`varying vec2 vUv;uniform float clock;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.54);}
-      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
-      void main(){vec2 p=vUv*vec2(6.,3.)-vec2(clock*.16,clock*.25);
-        float n=noise(p)*.6+noise(p*2.2)*.4;
-        float edge=1.-smoothstep(.15,.53,length((vUv-.5)*vec2(1.,.9)));
-        gl_FragColor=vec4(.49,.61,.65,edge*n*n*.24);}`
-  });
-  const veil = new THREE.PlaneGeometry(1,1);
-  for(const [x,y,z,w,h] of [[-4,.85,-11,6,1.7],[6,.7,-17,8,1.4],[-6,.44,-3,2.3,.9]]) {
-    const steam=new THREE.Mesh(veil,vapor);steam.position.set(x,y,z);steam.scale.set(w,h,1);scene.add(steam);
-  }
-  const serviceLight = new THREE.PointLight(0x73cce5,45,15);
+  const serviceLight = new THREE.PointLight(0x73cce5,quality.lighting ? 19 : 0,15);
   serviceLight.position.set(-4,2.6,-20.8);
   scene.add(serviceLight);
+  for (const [x, z, width, depth] of [[-17.2, -13.8, 3.7, 4.7], [18.6, 4.0, 5.2, 3.7]]) {
+    const hut = group(x, 0, z);
+    box(hut, materials.wall, 0, 1.33, 0, width, 2.66, depth);
+    box(hut, blueFrame, 0, 2.72, 0, width + .32, .17, depth + .34);
+    box(hut, galvanized, -width * .24, .97, depth / 2 + .027, .91, 1.91, .075);
+    box(hut, steel, width * .19, 1.64, depth / 2 + .057, width * .48, .78, .105);
+    for (const offset of [-.45, -.15, .15, .45]) {
+      box(hut, hardware, width * (.19 + offset * .48), 1.64, depth / 2 + .125, .026, .73, .03);
+    }
+    box(hut, cyan, -width * .24, 2.25, depth / 2 + .052, .51, .057, .072);
+    block(hut);
+  }
+  for (const [x, z, scale] of [[-14.5, -31.8, 1], [17.5, -8.2, .8], [8.3, -29.2, .95]]) {
+    const freight = group(x, 0, z);
+    const width = 1.25 * scale;
+    box(freight, wood, 0, .15, 0, width + .12, .22, 1.30);
+    box(freight, wood, 0, .86, 0, width, 1.32, 1.18);
+    for (const y of [.43, 1.3]) box(freight, galvanized, 0, y, 0, width + .05, .075, 1.22);
+    box(freight, plaque, 0, 1, .60, width * .61, .29, .025);
+    block(freight);
+  }
+  for (const [x, z] of [[12.4, -14.2], [15.3, 6.5], [-21.4, -28.8]]) {
+    for (const offset of [-.7, .7]) {
+      const post = tube(scene, stripe, x + offset, .39, z, .085, .78);
+      box(scene, amber, x + offset, .59, z, .18, .19, .18);
+      block(post);
+    }
+  }
 
-  // Collision bounds are already captured. Keep the raycast surfaces on the same instances as the renderer.
+  const forklift = group(14.5, 0, 6.65, -.07);
+  const safetyYellow = solid('#a47e31', .7, .22);
+  const glass = solid('#495b5d', .2, .38);
+  box(forklift, safetyYellow, 0, .63, -.28, 1.19, .55, 1.52);
+  box(forklift, steel, 0, 1.01, -.40, .98, .11, .91);
+  box(forklift, rubber, 0, 1.14, -.51, .43, .24, .47);
+  box(forklift, glass, 0, 1.49, .19, .72, .64, .025);
+  for (const sign of [-1, 1]) {
+    for (const z of [-.91, .36]) {
+      const wheel = tube(forklift, rubber, sign * .57, .34, z, z > 0 ? .36 : .30, .24);
+      wheel.rotation.z = Math.PI / 2;
+      const hub = tube(forklift, hardware, sign * .70, .34, z, .153, .043);
+      hub.rotation.z = Math.PI / 2;
+    }
+    for (const z of [-.77, .20]) box(forklift, steel, sign * .49, 1.54, z, .069, 1.07, .071);
+    box(forklift, galvanized, sign * .27, 1.13, .66, .093, 1.95, .123);
+    box(forklift, steel, sign * .25, .13, 1.11, .107, .092, .97);
+  }
+  box(forklift, safetyYellow, 0, 2.04, -.30, 1.11, .075, 1.12);
+  box(forklift, steel, 0, .39, .72, .71, .36, .14);
+  block(forklift);
+
+  // Collision bounds are captured before batching scene meshes.
   scene.updateMatrixWorld(true);
   const batches = new Map();
   for (const item of surfaces) {
@@ -425,37 +535,59 @@ export async function createDock(renderer, scene, quality) {
   floor.aoMap = groundOcclusion(obstacles);
   floor.aoMap.channel = 2;
 
-  // Capture the actual yard so metals pick up broad shapes and lamp colors.
-  const probeTarget = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType });
-  const probe = new THREE.CubeCamera(0.1, 65, probeTarget);
-  probe.position.set(0.8, 2.4, -6.5);
-  probe.updateMatrixWorld(true);
+  // Only prepare the environment chosen in the launcher.
+  scene.environmentIntensity = isDay ? .67 : .84;
+  scene.fog.color.set(isDay ? '#9aafbc' : '#263545');
+  scene.fog.density = isDay ? (quality.atmosphere ? .008 : .0031) : (quality.atmosphere ? .012 : .0065);
+  fill.color.set(isDay ? 0xc2e1ff : 0xb4d5ff);
+  fill.groundColor.set(isDay ? 0xa89a83 : 0x615247);
+  fill.intensity = isDay ? 1.27 : .76;
+  moonlight.color.set(isDay ? 0xffedd3 : 0xaecfff);
+  moonlight.intensity = isDay ? 2.32 : .82;
+  moonlight.position.set(...(isDay ? [-25, 36, -22] : [-8, 11, -12]));
+  for (const { light, power, emitter } of localLights) {
+    light.intensity = quality.lighting ? power * (isDay ? .02 : 1) : 0;
+    emitter.emissiveIntensity = isDay ? .12 : 3.7;
+    light.shadow.needsUpdate = true;
+  }
+  cyan.emissiveIntensity = isDay ? .44 : 3.8;
+  serviceLight.intensity = quality.lighting && !isDay ? 19 : 0;
   renderer.shadowMap.needsUpdate = true;
-  probe.update(renderer, scene);
+  await letBrowserPaint();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const environment = pmrem.fromCubemap(probeTarget.texture);
+  let environment;
+  if (isDay) {
+    environment = pmrem.fromEquirectangular(panorama);
+  } else {
+    const probeTarget = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType });
+    const probe = new THREE.CubeCamera(0.1, 65, probeTarget);
+    probe.position.set(0.8, 2.4, -6.5);
+    probe.updateMatrixWorld(true);
+    renderer.shadowMap.needsUpdate = true;
+    probe.update(renderer, scene);
+    environment = pmrem.fromCubemap(probeTarget.texture);
+    probeTarget.dispose();
+  }
   scene.environment = environment.texture;
-  scene.environmentIntensity = 0.84;
   pmrem.dispose();
-  probeTarget.dispose();
 
-  const rainTime = hazeTime;
+  const rainTime = { value: 0 };
   const rainGeometry=new THREE.BufferGeometry();
   const rainPositions=[];
   const rainEnds=[];
-  for(let i=0;i<2800;i++){
-    const x=(Math.random()-.5)*33,y=Math.random()*10,z=Math.random()*38-26;
+  for(let i=0;i<4600;i++){
+    const x=(Math.random()-.5)*58,y=Math.random()*10,z=Math.random()*54-40;
     rainPositions.push(x,y,z,x,y,z);
     rainEnds.push(0,.12+Math.random()*.19);
   }
   rainGeometry.setAttribute('position',new THREE.Float32BufferAttribute(rainPositions,3));
   rainGeometry.setAttribute('dropEnd',new THREE.Float32BufferAttribute(rainEnds,1));
   const rain=new THREE.LineSegments(rainGeometry,new THREE.ShaderMaterial({
-    uniforms:{rainTime},
+    uniforms:{rainTime, daylight},
     transparent:true,depthWrite:false,
     vertexShader:`
       attribute float dropEnd;
-      uniform float rainTime;
+      uniform float rainTime, daylight;
       varying float opacity;
       void main(){
         float speed=9.5+fract(position.x*17.41)*4.5;
@@ -466,10 +598,12 @@ export async function createDock(renderer, scene, quality) {
         vec4 eye=modelViewMatrix*vec4(p,1.0);
         float viewDistance=-eye.z;
         float lamp=exp(-length((p.xz-vec2(-5.45,-4.46))*0.34))
-          +exp(-length((p.xz-vec2(5.95,-12.21))*0.32));
+          +exp(-length((p.xz-vec2(5.95,-12.21))*0.32))
+          +exp(-length((p.xz-vec2(-15.5,-27.0))*0.24))
+          +exp(-length((p.xz-vec2(15.0,-18.0))*0.24));
         opacity=smoothstep(1.5,4.5,viewDistance)*(1.0-smoothstep(10.0,27.0,viewDistance));
         opacity*=smoothstep(0.0,0.6,p.y)*(1.0-smoothstep(7.0,10.0,p.y))*(0.035+0.19*lamp);
-        opacity*=dropEnd>0.0?0.11:1.0;
+        opacity*= (dropEnd>0.0?0.11:1.0) * mix(1.0,.30,daylight);
         gl_Position=projectionMatrix*eye;
       }
     `,
@@ -483,5 +617,6 @@ export async function createDock(renderer, scene, quality) {
   }));
   rain.frustumCulled=false;
   rain.layers.set(1);scene.add(rain);
-  return { ground, obstacles, surfaces, targetMaterial: steel, rainTime, updateHarbor, environment };
+  return { ground, obstacles, concrete: materials.castConcrete, targetMaterial: steel, rainTime, updateHarbor,
+    disposeEnvironment() { environment.dispose(); } };
 }

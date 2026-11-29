@@ -1,18 +1,17 @@
 import * as THREE from 'three';
 
 import { isPuddle } from './dock-reflection.js';
+import { createWaterSplashes } from './water-splash.js';
 
-export function createImpacts(scene) {
+export function createImpacts(scene, advanceDebris) {
   const forward = new THREE.Vector3(0,0,1);
   const normal = new THREE.Vector3();
-  const transform = new THREE.Matrix4();
-  const normalMatrix = new THREE.Matrix3();
-  const proxy = new THREE.Mesh();
   const decal = new THREE.PlaneGeometry(.10,.095);
   const direction = new THREE.Vector3();
   const pulse = new THREE.PointLight(0xffbb73,0,3);
   scene.add(pulse);
-  const ripple = new THREE.RingGeometry(0.82,1,40);
+  const water = createWaterSplashes();
+  const down = new THREE.Vector3(0, -1, 0);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d');
@@ -39,26 +38,38 @@ export function createImpacts(scene) {
   brush.fillStyle=mist; brush.fillRect(0,0,32,32);
   const dustMap = new THREE.CanvasTexture(smoke);
   const sparkMat = new THREE.MeshBasicMaterial({color:0xffbf70,toneMapped:false});
+  const fabricChip = new THREE.DodecahedronGeometry(1, 0);
+  const gearFinish = new THREE.MeshStandardMaterial({color:0x978e70,roughness:.78,metalness:.18});
   const slots = Array.from({length:20}, () => {
     const material = new THREE.MeshBasicMaterial({ transparent:true, depthWrite:false, polygonOffset:true,
       polygonOffsetFactor:-1, polygonOffsetUnits:-2, map:chip });
     const mark = new THREE.Mesh(decal,material);
-    const wave = new THREE.Mesh(ripple,new THREE.MeshBasicMaterial({color:0xc9e1df, transparent:true,depthWrite:false}));
     const group = new THREE.Group();
-    group.add(mark,wave); group.visible=false; scene.add(group);
+    group.add(mark); group.visible=false; scene.add(group);
+    const splash = water.slot(group, dustMap);
     const dustMaterial = new THREE.SpriteMaterial({map:dustMap,transparent:true,depthWrite:false});
+    const flakes = new THREE.InstancedMesh(fabricChip,gearFinish,7);
+    flakes.frustumCulled = false;
+    flakes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    group.add(flakes);
+    const fragments = Array.from({length:flakes.count}, () => ({
+      position:new THREE.Vector3(), velocity:new THREE.Vector3(), spin:0, size:0,
+    }));
     const particles = Array.from({length:5},()=>{
       const ember=new THREE.Mesh(spark,sparkMat);
       const dust=new THREE.Sprite(dustMaterial);
       group.add(ember,dust);
       return {ember,dust,velocity:new THREE.Vector3()};
     });
-    return {group, mark, wave, particles, dustMaterial, age:0};
+    return {group, mark, splash, particles, dustMaterial, flakes, fragments, age:0};
   });
   const brass = new THREE.MeshStandardMaterial({color:0xbb9554,metalness:.84,roughness:.31});
-  const shellShape = new THREE.CylinderGeometry(.007,.008,.036,8);
+  const shellShape = new THREE.LatheGeometry([
+    [0,-.018],[.0075,-.018],[.0075,-.016],[.0064,-.015],[.0073,-.013],
+    [.0068,.009],[.0052,.013],[.0052,.018],[.0044,.018],[.0044,.013],
+  ].map(([r,y]) => new THREE.Vector2(r,y)),16);
   const streakShape = new THREE.CylinderGeometry(.004,.002,1,5);
-  const streakMaterial = new THREE.MeshBasicMaterial({color:new THREE.Color(2.4,1.1,.35)});
+  const streakMaterial = new THREE.MeshBasicMaterial({color:new THREE.Color(1.15,.56,.18)});
   const up = new THREE.Vector3(0,1,0);
   const paths = Array.from({length:14},()=>{
     const shell=new THREE.Mesh(shellShape,brass), streak=new THREE.Mesh(streakShape,streakMaterial);
@@ -70,6 +81,8 @@ export function createImpacts(scene) {
   function launch(model, muzzle, ray, distance) {
     const p=paths[shotIndex++ % paths.length];
     p.age=0;
+    p.sleeping=false;
+    p.shell.rotation.set(0,0,Math.PI/2);
     model.localToWorld(p.shell.position.set(.055,.03,-.05));
     p.velocity.set(1.5,1.2,-.2).transformDirection(model.matrixWorld).multiplyScalar(2.1);
     muzzle.getWorldPosition(p.streak.position);
@@ -80,43 +93,63 @@ export function createImpacts(scene) {
     p.shell.visible=p.streak.visible=true;
   }
   let next=0;
-  function emit(hit, target=false) {
-    const slot=slots[next]; next=(next+1)%slots.length;
-    const {object,point,face}=hit;
-    proxy.geometry=object.geometry;
-    proxy.matrixWorld.copy(object.matrixWorld);
-    if (hit.instanceId != null) {
-      object.getMatrixAt(hit.instanceId,transform);
-      proxy.matrixWorld.multiply(transform);
+  const chipPose = new THREE.Object3D();
+  function drawFlakes(slot, dt) {
+    for (let i=0; i<slot.fragments.length; i++) {
+      const piece = slot.fragments[i];
+      piece.velocity.y -= 7.5*dt;
+      piece.position.addScaledVector(piece.velocity,dt);
+      chipPose.position.copy(piece.position);
+      chipPose.rotation.set(slot.age*piece.spin, i+slot.age*6, i*.9);
+      const size = piece.size*(1-THREE.MathUtils.smoothstep(slot.age,.30,.55));
+      chipPose.scale.set(size,size*.48,size*1.65);
+      chipPose.updateMatrix();
+      slot.flakes.setMatrixAt(i,chipPose.matrix);
     }
-    normal.copy(face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(proxy.matrixWorld));
+    slot.flakes.instanceMatrix.needsUpdate = true;
+  }
+  function emit(hit, target=false, shotDirection=down) {
+    const slot=slots[next]; next=(next+1)%slots.length;
+    const { object, point } = hit;
+    normal.copy(hit.normal);
     const surface=object.userData.surface;
     const wet=surface==='ground' && isPuddle(point.x,point.z);
     slot.wet=wet;
-    slot.hot=target || (surface!=='ground' && surface!=='soft');
-    slot.life=target ? 0.19 : wet ? 0.55 : 1.65;
+    slot.soldierDown = target && surface === 'soft' && hit.killed;
+    slot.flakes.visible = Boolean(slot.soldierDown);
+    if (slot.soldierDown) {
+      for (const piece of slot.fragments) {
+        piece.position.copy(point);
+        piece.velocity.randomDirection().addScaledVector(normal,.75).multiplyScalar(.75+Math.random()*1.5);
+        piece.velocity.y += .6;
+        piece.size = .008 + Math.random()*.013;
+        piece.spin = Math.random()*28-14;
+      }
+      slot.age=0;
+      drawFlakes(slot,0);
+    }
+    slot.hot=surface==='metal';
+    slot.life=slot.soldierDown ? .55 : target ? 0.19 : wet ? 0.82 : 1.65;
     slot.age=0; slot.group.visible=true;
     slot.mark.visible=!wet && !target;
-    slot.wave.visible=wet;
+    slot.splash.splash.visible = wet;
+    if (wet) water.ignite(slot.splash, point, shotDirection);
     if (slot.mark.visible) {
       slot.mark.position.copy(point).addScaledVector(normal,.003);
       slot.mark.quaternion.setFromUnitVectors(forward,normal);
       slot.mark.material.color.set(slot.hot ? 0xcac5ba : 0x91867b);
       slot.mark.material.opacity=1;
     }
-    slot.wave.position.copy(point).addScaledVector(normal,0.004);
-    slot.wave.quaternion.setFromUnitVectors(forward,normal);
-    slot.wave.scale.setScalar(0.04); slot.wave.material.opacity=0.75;
     slot.dustMaterial.color.set(surface==='soft' ? 0xc39062 : 0xb2b5ae);
     if(slot.hot) {
       pulse.position.copy(point).addScaledVector(normal,.15);
-      pulse.intensity=5;
+      pulse.intensity=.7;
     }
     slot.dustMaterial.opacity=0.65;
     for (const {ember,dust,velocity} of slot.particles) {
       ember.visible=!wet && slot.hot; dust.visible=!wet && !slot.hot;
       velocity.randomDirection();
-      velocity.addScaledVector(normal,1.4).multiplyScalar(slot.hot ? 1.3 : 0.32);
+      velocity.addScaledVector(normal,1.4).multiplyScalar(slot.hot ? 1.3 : slot.soldierDown ? .78 : .32);
       const particle=slot.hot ? ember : dust;
       particle.position.copy(point).addScaledVector(velocity,0.012);
       if (slot.hot) {
@@ -130,10 +163,10 @@ export function createImpacts(scene) {
     for(const p of paths) {
       if (!p.shell.visible) continue;
       p.age+=dt;
-      p.shell.position.addScaledVector(p.velocity,dt);
-      p.shell.rotation.x+=dt*13;
-      p.velocity.y-=dt*9;
-      if(p.shell.position.y<.016){p.shell.position.y=.016;p.velocity.multiplyScalar(.35);p.velocity.y=Math.abs(p.velocity.y);}
+      if (!p.sleeping) {
+        p.sleeping = advanceDebris(p.shell.position,p.velocity,.008,dt,.38);
+        p.shell.rotation.x += dt * Math.min(16,p.velocity.length()*7);
+      }
       p.streak.visible=p.age<.038;
       p.shell.visible=p.age<1.7;
     }
@@ -142,9 +175,9 @@ export function createImpacts(scene) {
       slot.age+=dt;
       if (slot.age>=slot.life) {slot.group.visible=false; continue;}
       const t=slot.age/slot.life;
+      if (slot.soldierDown) drawFlakes(slot,dt);
       if (slot.wet) {
-        slot.wave.scale.setScalar(0.04+0.34*t);
-        slot.wave.material.opacity=0.75*(1-t);
+        water.update(slot.splash, slot.age);
         continue;
       }
       slot.mark.material.opacity=1-THREE.MathUtils.smoothstep(t,0.65,1);
@@ -154,7 +187,7 @@ export function createImpacts(scene) {
         particle.visible=slot.age<(slot.hot ? 0.16 : 0.35);
         particle.position.addScaledVector(velocity,dt);
         velocity.y-=dt*(slot.hot ? 7 : 0.45);
-        if (!slot.hot) dust.scale.setScalar(0.07+slot.age*0.55);
+        if (!slot.hot) dust.scale.setScalar(slot.soldierDown ? .11+slot.age*.97 : .07+slot.age*.55);
       }
     }
   }
@@ -163,5 +196,9 @@ export function createImpacts(scene) {
     for (const p of paths) p.shell.visible=p.streak.visible=false;
     pulse.intensity=0;
   }
-  return {emit,update,clear,launch};
+  function waterEffects() {
+    return slots.filter(slot => slot.group.visible && slot.wet).map(slot => slot.age);
+  }
+  return { emit, update, clear, launch, waterEffects,
+    get soldierBursts() { return slots.filter(slot => slot.group.visible && slot.soldierDown).length; } };
 }

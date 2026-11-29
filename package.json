@@ -4,12 +4,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "smoke": "node scripts/browser-smoke.mjs",
+    "benchmark": "node scripts/browser-benchmark.mjs"
   },
   "devDependencies": {
+    "playwright-core": "^1.65.1",
     "vite": "8.3.8"
   },
   "dependencies": {
-    "three": "0.170.0"
+    "three": "0.180.0"
   }
 }

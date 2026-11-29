@@ -1,0 +1,7 @@
+Gunshot recordings by Vincent Sevedge (Tabasco), copyright 2009.
+Source: https://opengameart.org/content/gunshot-sounds
+License supplied in sounds.zip: Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+carbine-1.wav and carbine-2.wav are excerpts from sks.wav.
+shotgun.wav is an excerpt from shotty.wav.
+Edits: isolated single shots, mixed to mono, normalized and faded the tails.

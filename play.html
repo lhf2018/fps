@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="data:,">
+
+    <title>悬浮靶场 · Range 60</title>
+  </head>
+  <body>
+    <main id="range" data-loading="true" aria-label="Range 60 游戏">
+      <div class="hud">
+        <div class="identity"><span></span> RANGE 60</div>
+        <div class="stats">
+          <div><span>剩余时间</span><strong id="timer">60</strong></div>
+          <div><span>命中</span><strong id="score">00</strong></div>
+        </div>
+        <div class="ammo">
+          <span>弹匣</span><strong id="ammo">30</strong><small id="reserve"> / 30</small>
+          <div id="reload-hint" hidden></div>
+        </div>
+        <div id="mission-hud" hidden>
+          <section id="objective-card" aria-label="当前任务">
+            <div class="operation-meta"><span id="mission-wave"></span><span id="mission-clock"></span></div>
+            <div id="mission-task"></div>
+            <div id="mission-hint"></div>
+            <progress id="extract-meter" max="32" value="0" aria-label="撤离守点进度" hidden></progress>
+            <div class="route-key"><kbd>M</kbd> <span id="map-toggle-label">查看路线</span></div>
+          </section>
+          <div id="mission-map" hidden>
+            <div class="map-heading"><span>港区路线</span><span>北 ↑</span></div>
+            <canvas width="540" height="510" aria-label="港区俯视图，白色三角为玩家，菱形为当前目标"></canvas>
+            <div class="map-legend">△ 你的位置　◇ 当前目标</div>
+          </div>
+          <div id="mission-marker" aria-hidden="true" hidden><i></i><span></span></div>
+          <div id="supply-hint"></div>
+          <div id="mission-feedback" role="status"></div>
+          <div id="mission-vitals" aria-label="生命和护甲">
+            <div><span>生命</span><meter id="health-bar" min="0" max="100" value="100"></meter><strong id="health-value">100</strong></div>
+            <div><span>护甲</span><meter id="armor-bar" min="0" max="75" value="50"></meter><strong id="armor-value">50</strong></div>
+          </div>
+        </div>
+        <div id="damage" aria-hidden="true"></div>
+        <div id="crosshair" aria-hidden="true"></div>
+        <div id="hit" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div id="impact-fx" aria-hidden="true"></div>
+      </div>
+      <section id="loading" aria-labelledby="loading-title">
+        <div class="loading-panel">
+          <p class="launch-brand">RANGE 60</p>
+          <h1 id="loading-title">正在准备码头</h1>
+          <div id="loading-progress">
+            <progress id="load-meter" max="100" value="0" aria-label="场景加载进度"></progress>
+            <div class="load-meta"><span id="load-stage" role="status">准备加载</span><span id="load-percent">0%</span></div>
+          </div>
+          <p id="load-error" role="alert" hidden></p>
+          <div class="menu-actions">
+            <button id="load-retry" type="button" hidden>重新加载</button>
+            <a id="load-back" class="menu-link" href="./">返回设置</a>
+          </div>
+        </div>
+      </section>
+      <section id="overlay" aria-labelledby="title" hidden>
+        <div class="panel">
+          <h1 id="title">场景已就绪</h1>
+          <p id="result" role="status">点击进入游戏以锁定鼠标。</p>
+          <div class="menu-actions">
+            <button id="action" disabled>进入游戏</button>
+            <a id="leave-mission" class="menu-link" href="./">返回设置</a>
+          </div>
+        </div>
+      </section>
+      <section id="settlement" aria-labelledby="settlement-title" hidden>
+        <div class="panel">
+          <h1 id="settlement-title">本局结算</h1>
+          <dl>
+            <div><dt>最终得分</dt><dd id="final-score"></dd></div>
+            <div><dt>命中数</dt><dd id="final-hits"></dd></div>
+            <div><dt>开火数</dt><dd id="final-shots"></dd></div>
+            <div><dt>命中率</dt><dd id="final-accuracy"></dd></div>
+          </dl>
+          <p class="record">个人最佳 <strong id="best-score"></strong><span id="record-change"></span></p>
+          <p class="settlement-hint">本局成绩已记录。</p>
+          <p id="settlement-error" role="status" hidden></p>
+          <button id="next-round">开始下一局</button>
+          <a id="return-menu" class="menu-link" href="./">返回菜单</a>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/play-entry.js"></script>
+  </body>
+</html>

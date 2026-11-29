@@ -8,47 +8,55 @@
     <title>悬浮靶场 · Range 60</title>
   </head>
   <body>
-    <main id="range" aria-label="悬浮靶场">
-      <div class="hud">
-        <div class="identity"><span></span> RANGE 60</div>
-        <div class="stats">
-          <div><span>剩余时间</span><strong id="timer">60</strong></div>
-          <div><span>命中</span><strong id="score">00</strong></div>
-        </div>
-        <div class="ammo"><span>弹匣</span><strong id="ammo">30</strong><small> / 30</small></div>
-        <div id="crosshair" aria-hidden="true"></div>
-        <div id="hit" aria-hidden="true">×</div>
-        <div id="impact-fx" aria-hidden="true"></div>
-      </div>
-      <section id="overlay" aria-labelledby="title">
+    <main class="launch-surface" data-light="night">
+      <section id="launcher" aria-labelledby="title">
         <div class="panel">
-          <h1 id="title">悬浮靶场</h1>
-          <p id="result" hidden></p>
-          <label class="rifle-picker">步枪型号
-            <select id="rifle" disabled>
-              <option value="classic">AX–01 · 胡桃木枪托</option>
-              <option value="sand">AX–02 · 沙色复合枪托</option>
-            </select>
-          </label>
-          <button id="action" disabled>开始训练</button>
-        </div>
-      </section>
-      <section id="settlement" aria-labelledby="settlement-title" hidden>
-        <div class="panel">
-          <h1 id="settlement-title">本局结算</h1>
-          <dl>
-            <div><dt>最终得分</dt><dd id="final-score"></dd></div>
-            <div><dt>命中数</dt><dd id="final-hits"></dd></div>
-            <div><dt>开火数</dt><dd id="final-shots"></dd></div>
-            <div><dt>命中率</dt><dd id="final-accuracy"></dd></div>
-          </dl>
-          <p class="record">个人最佳 <strong id="best-score"></strong><span id="record-change"></span></p>
-          <p class="settlement-hint">结算已保留，确认后才会开始下一局。</p>
-          <p id="settlement-error" role="status" hidden></p>
-          <button id="next-round">开始下一局</button>
+          <p class="launch-brand">RANGE 60</p>
+          <h1 id="title">码头靶场</h1>
+          <form id="launch-settings" action="./play.html" method="get">
+            <div id="mode-settings">
+              <label class="rifle-picker">模式
+                <select id="mode" name="mode"><option value="training">60 秒训练</option><option value="mission">码头撤离</option></select>
+              </label>
+              <label class="rifle-picker" id="difficulty-label" hidden>难度
+                <select id="difficulty" name="difficulty"><option value="easy">简单</option><option value="normal" selected>标准</option><option value="hard">困难</option></select>
+              </label>
+              <p id="mode-detail"></p>
+              <fieldset id="lighting-mode">
+                <legend>场景光线</legend>
+                <label><input type="radio" name="light" value="day"> 白天</label>
+                <label><input type="radio" name="light" value="night" checked> 夜晚</label>
+              </fieldset>
+            </div>
+            <label class="rifle-picker">卡宾枪外观
+              <select id="rifle" name="rifle">
+                <option value="classic">AX–01 · 胡桃木枪托</option>
+                <option value="sand">AX–02 · 沙色复合枪托</option>
+              </select>
+            </label>
+            <details id="graphics"><summary>图形设置</summary>
+              <div class="graphics-options">
+                <label>画质 <select name="quality"><option value="">自动</option><option value="performance">性能</option><option value="high">高</option><option value="ultra">超高</option></select></label>
+                <label>抗锯齿 <select name="aa"><option value="1">开</option><option value="0">关</option></select></label>
+                <label>局部光 <select name="lighting"><option value="1">开</option><option value="0">关</option></select></label>
+                <label>泛光 <select name="bloom"><option value="">随画质</option><option value="1">开</option><option value="0">关</option></select></label>
+                <label>SSAO <select name="ssao"><option value="">随画质</option><option value="1">开</option><option value="0">关</option></select></label>
+                <label>湿地反射 <select name="reflection"><option value="1">开</option><option value="0">关</option></select></label>
+                <label>远景雾 <select name="volume"><option value="0">低</option><option value="1">高</option></select></label>
+              </div>
+            </details>
+            <div class="menu-actions"><button id="launch" type="submit">开始训练</button></div>
+          </form>
+          <details id="controls"><summary>操作说明</summary>
+            <div class="key-guide">
+              <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 射击 / 瞄准</span>
+              <span><kbd>R</kbd> 换弹</span><span><kbd>1</kbd> <kbd>2</kbd> 切枪</span>
+              <span><kbd>E</kbd> 互动</span><span><kbd>Esc</kbd> 暂停</span>
+            </div>
+          </details>
         </div>
       </section>
     </main>
-    <script type="module" src="/src/game.js"></script>
+    <script type="module" src="/src/launcher.js"></script>
   </body>
 </html>

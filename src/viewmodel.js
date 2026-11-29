@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { loadHand } from './hand-rig.js';
+import { createGlove, createSleeve, sleeveMaterial } from './hand-rig.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm } from './dock-materials.js';
 
 function wornFinish(cloth, colorSpace = THREE.SRGBColorSpace) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 512;
+  canvas.width = canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const pixels = ctx.createImageData(256, 256);
   let seed = 1729;
@@ -61,29 +61,36 @@ function proceduralNormal() {
 
 function woodFinish() {
   const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 384;
+  const size = 512;
+  canvas.width = canvas.height = size;
   const context = canvas.getContext('2d');
-  const image = context.createImageData(256, 256);
-  for (let y = 0; y < 256; y++) {
-    for (let x = 0; x < 256; x++) {
-      const warp = fbm(x / 240, y / 72);
-      const line = y + 19 * warp + 3 * Math.sin(x / 127 + y / 24);
-      const grain = 53 * (fbm(x / 105, line / 7) - .5)
-        + 23 * (fbm(x / 14, line * 1.2) - .5) - 16 * Math.pow(Math.abs(Math.sin(line * .13)), 12);
-      const i = (y * 256 + x) * 4;
-      image.data[i] = 151 + grain;
-      image.data[i + 1] = 83 + grain * 0.66;
-      image.data[i + 2] = 44 + grain * 0.36;
-      image.data[i + 3] = 255;
+  const image = context.createImageData(size, size);
+  const pores = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const wave = fbm(x / 210, y / 75);
+      const line = y + wave*36 + 5*Math.sin(x/119 + y/83);
+      const vessels = fbm(x/30, line*.86);
+      const pore = THREE.MathUtils.smoothstep(vessels,.56,.78);
+      const grain = 62*(fbm(x/180,line/8)-.5) - 19*pore
+        + 11*Math.sin(line*.26) + 17*(wave-.5);
+      const i = y*size+x;
+      image.data.set([144+grain,87+grain*.78,50+grain*.56,255],i*4);
+      pores[i] = 154 + 66*pore + 19*wave;
     }
   }
   context.putImageData(image, 0, 0);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  return new THREE.MeshPhysicalMaterial({ map, color: '#b5a28d', roughness: .64, roughnessMap: map,
-    bumpMap: map, bumpScale: .00018, clearcoat: .2, clearcoatRoughness: .42 });
+  map.anisotropy = 8;
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = roughCanvas.height = size;
+  for (let i=0; i<pores.length; i++) image.data.fill(pores[i], i*4, i*4+3);
+  roughCanvas.getContext('2d').putImageData(image,0,0);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.anisotropy = 8;
+  return new THREE.MeshPhysicalMaterial({map, color:0xb6a189, roughness:.87, roughnessMap,
+    bumpMap:roughnessMap, bumpScale:-.00012, clearcoat:.19, clearcoatRoughness:.46});
 }
 
 // Cross sections along the length of the stock, from its narrow neck to the heel.
@@ -94,7 +101,7 @@ function stockGeometry() {
     [0.415, -0.064, 0.044, 0.072], [0.426, -0.064, 0.043, 0.071],
   ];
   const vertices = [], uvs = [], indices = [];
-  const sides = 16;
+  const sides = 40;
   for (const [z, y, w, h] of rings) {
     for (let i = 0; i <= sides; i++) {
       const angle = i * 2 * Math.PI / sides;
@@ -119,14 +126,14 @@ function stockGeometry() {
 }
 
 export async function createViewmodel() {
-  const [left, right] = await Promise.all([loadHand('left'), loadHand('right')]);
+  const left = createGlove('left');
+  const right = createGlove('right');
   const model = new THREE.Group();
   const parts = new Map();
   const coating = wornFinish(false);
   const wear = wornFinish(false, THREE.NoColorSpace);
   const normal = proceduralNormal();
   for (const texture of [coating, normal, wear]) texture.anisotropy = 4;
-  const steelFinish = wornFinish(false);
   const alloy = new THREE.MeshPhysicalMaterial({
     color: '#606465', map: coating, roughnessMap: wear, roughness: .82, metalness: .79,
     normalMap: normal, normalScale: new THREE.Vector2(.17, .17), vertexColors: true,
@@ -142,9 +149,8 @@ export async function createViewmodel() {
     normalMap: normal, normalScale: new THREE.Vector2(.31, .31),
   });
   const rubber = new THREE.MeshStandardMaterial({ color: '#232526', roughness: .92,
-    bumpMap: steelFinish, bumpScale: .00017 });
-  const weave = wornFinish(true);
-  const fabric = new THREE.MeshStandardMaterial({ color: '#646451', map: weave, bumpMap: weave, bumpScale: 0.0005, roughness: 0.94 });
+    bumpMap: wear, bumpScale: .00017 });
+  const fabric = await sleeveMaterial();
   const wood = woodFinish();
 
   function part(surface, geometry, x, y, z) {
@@ -188,7 +194,7 @@ export async function createViewmodel() {
   shell(polymer, 0, 0.055, -0.292, 0.078, 0.045, 0.19, 0.019);
   shell(dark, 0, 0.007, -0.395, 0.085, 0.093, 0.027);
 
-  shell(rubber, 0, -0.064, 0.426, 0.088, 0.144, 0.018, 0.013);
+  shell(rubber, 0, -0.064, 0.346, 0.088, 0.144, 0.018, 0.013);
   shell(polymer, 0, -0.114, 0.073, 0.052, 0.126, 0.062, 0.018).rotation.x = -0.24;
 
   const frontTube = part(alloy, new THREE.CylinderGeometry(0.017, 0.017, 0.26, 16), 0, 0.026, -0.505);
@@ -222,19 +228,29 @@ export async function createViewmodel() {
   shell(alloy, -0.054, 0.002, -0.007, 0.006, 0.014, 0.072, 0.003);
   shell(dark, 0, -0.088, 0.002, 0.017, 0.012, 0.085, 0.005);
   shell(dark, 0, -0.069, -0.037, 0.017, 0.045, 0.012, 0.005);
-  right.root.position.set(0.049, -0.115, 0.177);
-  right.root.rotation.set(1.61, 0.28, 0.03, 'YXZ');
-  right.grip(1.10);
-  model.add(right.root);
+  right.root.position.copy(right.wrist).applyAxisAngle(new THREE.Vector3(1, 0, 0), -.36)
+    .add(new THREE.Vector3(0, -.034, .012));
+  right.root.rotation.x = -.36;
+
   const sightCenter = new THREE.Vector3(0, 0.158, -0.012);
   shell(dark, 0, 0.099, -0.026, 0.073, 0.041, 0.095, 0.007);
-  for (const z of [-0.048, -0.018]) {
-    part(alloy, new THREE.TorusGeometry(0.042, 0.005, 8, 40), 0, sightCenter.y, z);
+  // Rounded rectangular sight with a continuous recessed opening.
+  function aperture(path, w, h, r) {
+    path.moveTo(-w+r,-h);
+    path.lineTo(w-r,-h); path.quadraticCurveTo(w,-h,w,-h+r);
+    path.lineTo(w,h-r); path.quadraticCurveTo(w,h,w-r,h);
+    path.lineTo(-w+r,h); path.quadraticCurveTo(-w,h,-w,h-r);
+    path.lineTo(-w,-h+r); path.quadraticCurveTo(-w,-h,-w+r,-h);
+    return path;
   }
-  for (const side of [-1, 1]) {
-    shell(dark, side * 0.041, 0.142, -0.033, 0.009, 0.037, 0.039, 0.004);
-  }
-  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.038, 40),
+  const surround = aperture(new THREE.Shape(), .045,.040,.012);
+  surround.holes.push(aperture(new THREE.Path(), .036,.032,.008));
+  const opticDepth = .060;
+  const windowFrame = new THREE.ExtrudeGeometry(surround, {
+    depth: opticDepth, bevelSize:.0015, bevelThickness:.0015, bevelSegments:3, curveSegments:10,
+  });
+  part(alloy, windowFrame, 0,sightCenter.y,sightCenter.z-opticDepth/2);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(.071,.063),
     new THREE.MeshPhysicalMaterial({
       color: 0x649e9c, metalness: 0.24, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.12,
       transparent: true, opacity: 0.16, depthWrite: false,
@@ -250,10 +266,6 @@ export async function createViewmodel() {
   shell(dark,0,.023,-.27,.074,.048,.244,.012);
   shell(alloy,0,.016,-.164,.086,.066,.046,.01);
   shell(dark,0,.079,-.034,.064,.021,.101,.004);
-  const hood=part(dark,new THREE.CylinderGeometry(.043,.043,.034,64,1,true),0,sightCenter.y,-.033);
-  hood.rotation.x=Math.PI/2;
-  const lining=part(dark,new THREE.CylinderGeometry(.039,.039,.034,64,1,true),0,sightCenter.y,-.033);
-  lining.rotation.x=Math.PI/2;lining.scale.x=-1;
   for(const side of [-1,1]){
     shell(dark,side*.029,.119,-.034,.017,.037,.065,.005);
     for(let i=0;i<6;i++){
@@ -263,6 +275,19 @@ export async function createViewmodel() {
   // Cosmetic relief and surface markings, baked into material batches.
   const inset=new THREE.MeshStandardMaterial({color:0x161b1b,roughness:.67});
   const edge=new THREE.MeshStandardMaterial({color:0x717875,roughness:.51,metalness:.74});
+  // The rear cover is the closest painted metal face in the hip view.
+  shell(inset,0,-.015,.172,.098,.081,.005,.006);
+  shell(alloy,0,-.015,.174,.092,.076,.004,.005);
+  for (const side of [-1,1]) {
+    for (const y of [-.038,.009]) {
+      const x = side*.036;
+      part(dark,new THREE.CylinderGeometry(.0055,.0055,.002,24),
+        x,y,.177).rotation.x = Math.PI/2;
+      part(inset,new THREE.CylinderGeometry(.0028,.0028,.001,6),
+        x,y,.1784).rotation.x = Math.PI/2;
+    }
+    shell(dark,side*.048,.011,.119,.009,.013,.071,.003);
+  }
   for(const side of [-1,1]){
     for(let i=0;i<8;i++){
       const z=-.199-i*.025;
@@ -270,7 +295,7 @@ export async function createViewmodel() {
       shell(polymer,side*.043,-.027,z,.006,.023,.006,.002);
     }
     for(let i=0;i<11;i++){
-      shell(rubber,side*.039,-.063+(i-5)*.01,.433,.011,.005,.008,.0015);
+      shell(rubber,side*.039,-.063+(i-5)*.01,.353,.011,.005,.008,.0015);
     }
     for(let i=0;i<6;i++){
       shell(rubber,side*.025,-.12+(i-2.5)*.012,.076-(i-2.5)*.003,.004,.003,.043,.001);
@@ -288,8 +313,15 @@ export async function createViewmodel() {
     }
 
   }
-  for(let i=0;i<4;i++){
-    part(dark,new THREE.TorusGeometry(.0395,.0018,8,48),0,sightCenter.y,-.019-i*.008);
+  for (let i=0; i<12; i++) {
+    shell(alloy, 0,.086,.115-i*.017,.058,.010,.009,.002);
+  }
+  for (const side of [-1,1]) {
+    for (let j=0;j<2;j++) {
+      const screw = part(edge,new THREE.CylinderGeometry(.004,.004,.003,16),
+        side*.046,sightCenter.y-.023,sightCenter.z-.019+j*.038);
+      screw.rotation.z = Math.PI/2;
+    }
   }
   {
     const dial=part(dark,new THREE.CylinderGeometry(.015,.015,.015,40),.046,sightCenter.y,-.033);
@@ -324,7 +356,22 @@ export async function createViewmodel() {
   }
   setVariant('classic');
 
-  flushParts(model);
+  const carbine = new THREE.Group();
+  flushParts(carbine);
+  const shotgun = new THREE.Group();
+  shell(dark, 0, .015, .03, .104, .13, .30);
+  shell(polymer, 0, -.11, .075, .052, .124, .069).rotation.x = -.24;
+  shell(dark, 0, .10, -.033, .064, .09, .10);
+  shell(polymer, 0, -.029, -.26, .084, .08, .23);
+  for (let i = 0; i < 7; i++) shell(rubber, 0, -.039, -.35 + i * .029, .087, .073, .012);
+  for (const [y, radius, length] of [[.029, .025, .48], [-.019, .015, .37]]) {
+    part(alloy, new THREE.CylinderGeometry(radius, radius, length, 20), 0, y, -.39).rotation.x = Math.PI / 2;
+  }
+  const bore = part(inset, new THREE.CircleGeometry(.019, 20), 0, .029, -.631);
+  bore.rotation.y = Math.PI;
+  flushParts(shotgun);
+  shotgun.visible = false;
+  model.add(carbine, shotgun);
 
   // A bevel catches the room lights along the curved magazine silhouette.
   const profile = new THREE.Shape();
@@ -352,31 +399,33 @@ export async function createViewmodel() {
 
   const mag = new THREE.Group();
   flushParts(mag);
-  // A separate carrier makes the final bolt-rack beat readable instead of moving the whole receiver.
+
+  const shellMagazine = new THREE.Group();
+  shell(dark, 0, -.105, -.088, .078, .11, .115);
+  shell(polymer, 0, -.171, -.083, .08, .031, .12);
+  flushParts(shellMagazine);
+  mag.add(shellMagazine);
+  const rifleMagParts = mag.children.slice(0, -1);
+  const spareMag = mag.clone();
+  spareMag.visible = false;
+  const spareTip = new THREE.Mesh(new THREE.BoxGeometry(.042, .021, .092), contact);
+  spareTip.position.set(0, -.055, -.084);
+  spareMag.add(spareTip);
   const boltCarrier = new THREE.Group();
-  shell(dark, 0, 0.122, -0.145, 0.068, 0.038, 0.155, 0.006);
-  shell(alloy, 0.047, 0.139, -0.145, 0.018, 0.022, 0.086, 0.004);
-  shell(contact, -0.047, 0.139, -0.145, 0.018, 0.022, 0.086, 0.004);
+  shell(dark, 0, 0.057, -0.145, 0.068, 0.038, 0.155, 0.006);
+  shell(alloy, 0.047, 0.066, -0.145, 0.018, 0.022, 0.086, 0.004);
+  shell(contact, -0.047, 0.066, -0.145, 0.018, 0.022, 0.086, 0.004);
   flushParts(boltCarrier);
-  model.add(mag, boltCarrier, left.root);
-  const sleeve = new THREE.Group();
-  const cloth = part(fabric, new THREE.CylinderGeometry(0.035, 0.065, 0.94, 16), 0, 0.47, 0);
-  cloth.scale.set(1, 0.99, 0.9);
-  const cuff = part(fabric, new THREE.CylinderGeometry(0.035, 0.039, 0.12, 20), 0, 0.965, 0);
-  cuff.scale.z = 0.93;
-  part(rubber, new THREE.CylinderGeometry(0.033, 0.035, 0.026, 20), 0, 1.022, 0);
-  for (const y of [0.30, 0.46, 0.78]) {
-    const r = 0.065 - 0.032 * y;
-    const fold = part(fabric, new THREE.CylinderGeometry(r - 0.001, r + 0.004, 0.048, 20), 0, y, 0);
-    fold.rotation.z = 0.04 * Math.sin(y * 20);
-    fold.scale.z = 0.92;
-  }
-  flushParts(sleeve);
-  const rightSleeve = sleeve.clone();
-  const upperSleeve = new THREE.Group();
-  part(fabric, new THREE.CylinderGeometry(0.069, 0.084, 1.04, 16), 0, 0.50, 0);
-  flushParts(upperSleeve);
-  model.add(sleeve, rightSleeve, upperSleeve);
+  const housing = new THREE.Group();
+  housing.add(...model.children.slice(), mag, spareMag, boltCarrier);
+  housing.scale.set(.51, .65, .90);
+  housing.position.z = -.065;
+  model.add(housing, left.root, right.root);
+  // Stock ends at the reference shoulder distance, including its rubber heel.
+  classicStock.scale.z = sandStock.scale.z = .81;
+  sightCenter.multiply(housing.scale).add(housing.position);
+  const poseLeftSleeve = createSleeve(model, fabric, true);
+  const poseRightSleeve = createSleeve(model, fabric);
 
   function flushParts(group) {
     const sourceGeometries = new Set();
@@ -401,63 +450,166 @@ export async function createViewmodel() {
   const bodyToModel = new THREE.Matrix4();
   const reachAxis = new THREE.Vector3();
   const elbowBend = new THREE.Vector3();
-  const wrist = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  function alignSleeve(arm, start, end) {
-    wrist.copy(end).sub(start);
-    arm.position.copy(start);
-    arm.scale.y = wrist.length();
-    arm.quaternion.setFromUnitVectors(up, wrist.normalize());
+  const anchors = {
+    triggerGrip: right.root.position.clone(),
+    supportGrip: left.wrist.clone(),
+    magazine: new THREE.Vector3(-.058, -.17, -.091).multiply(housing.scale).add(housing.position),
+    optic: sightCenter,
+    muzzle: new THREE.Vector3(0, .026, -.635).multiply(housing.scale).add(housing.position),
+    shoulder: new THREE.Vector3(-.28, -.56, .16),
+    chargingHandle: new THREE.Vector3(-.078, .099, -.162).multiply(housing.scale).add(housing.position),
+  };
+  const desiredWrist = new THREE.Vector3();
+  const magWrist = new THREE.Vector3();
+  const boltWrist = new THREE.Vector3();
+  const pouchWrist = new THREE.Vector3(), loadedWrist = new THREE.Vector3();
+  const spareRotation = new THREE.Quaternion();
+  const spareMatrix = new THREE.Euler();
+  const supportRotation = new THREE.Quaternion();
+  const magazineRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.41, -.14, .36));
+  const handleRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.53, -.25, -.12));
+  const handRotation = new THREE.Quaternion();
+  const rightElbow = new THREE.Vector3();
+  const sleeveStart = new THREE.Vector3();
+  const helperPositions = new Float32Array(18);
+  const helperGeometry = new THREE.BufferGeometry();
+  const helperAttribute = new THREE.BufferAttribute(helperPositions, 3);
+  helperGeometry.setAttribute('position', helperAttribute);
+  const armLines = new THREE.LineSegments(helperGeometry,
+    new THREE.LineBasicMaterial({ color: 0x73ffd1, depthTest: false }));
+  armLines.frustumCulled = false;
+  armLines.visible = false;
+  const markers = Object.values(anchors).map(anchor => {
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(.011, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffa54b, depthTest: false }));
+    marker.visible = false;
+    model.add(marker);
+    return { marker, anchor };
+  });
+  model.add(armLines);
+  const rig = { wristError: 0, elbowError: 0, phase: 'support', oldMagazine: true, spareMagazine: false };
+  function setRigDebug(visible) {
+    armLines.visible = visible;
+    for (const { marker } of markers) marker.visible = visible;
   }
-  const supportWrist = new THREE.Vector3(-0.063, -0.074, -0.194);
-  const magazineWrist = new THREE.Vector3(-0.059, -0.167, -0.106);
-  const movingGrip = new THREE.Vector3();
-  const supportRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(
-    1.79, 0.26, 0.19, 'YXZ',
-  ));
-  const gripRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.22, 0.32, 0.14, 'YXZ'));
-  const movingRotation = new THREE.Quaternion();
-  function poseReload(progress, bodyOffset = 0.31) {
-    const ease = (a, b) => THREE.MathUtils.smoothstep(progress, a, b);
-    const travel = ease(0.075, 0.29) - ease(0.78, 0.95);
-    const release = ease(0.01, 0.095) - ease(0.25, 0.34)
-      + ease(0.735, 0.81) - ease(0.925, 0.995);
-    const draw = ease(0.345, 0.51) - ease(0.535, 0.73);
-    const boltTravel = ease(0.775, 0.84) - ease(0.91, 0.985);
-    mag.position.set(-0.039 * draw, -0.155 * draw, -0.025 * draw);
-    mag.rotation.x = -0.12 * draw;
-    boltCarrier.position.z = boltTravel * 0.082;
-    boltCarrier.rotation.x = -boltTravel * 0.045;
-    movingGrip.copy(magazineWrist).applyQuaternion(mag.quaternion).add(mag.position);
-    movingRotation.multiplyQuaternions(mag.quaternion, gripRotation);
-    left.root.position.lerpVectors(supportWrist, movingGrip, travel);
-    const clearance = 4 * travel * (1 - travel);
-    left.root.position.x -= 0.083 * clearance;
-    left.root.position.y -= 0.041 * clearance;
-    left.root.position.z += 0.018 * clearance;
-    left.root.quaternion.slerpQuaternions(supportRotation, movingRotation, travel);
-    left.grip(0.93 + 0.17 * travel, release);
+  function setWeapon(id) {
+    const isShotgun = id === 'shotgun';
+    carbine.visible = !isShotgun;
+    shotgun.visible = isShotgun;
+    for (const mesh of rifleMagParts) mesh.visible = !isShotgun;
+    shellMagazine.visible = isShotgun;
+    for (let i = 0; i < spareMag.children.length - 1; i++) {
+      spareMag.children[i].visible = mag.children[i].visible;
+    }
+    spareTip.position.z = isShotgun ? -.091 : -.084;
+    spareTip.position.y = isShotgun ? -.056 : -.050;
+    anchors.supportGrip.copy(left.wrist);
+    if (isShotgun) anchors.supportGrip.y -= .018;
+    anchors.magazine.y = (isShotgun ? -.128 : -.17) * housing.scale.y;
+  }
+  setWeapon('carbine');
+  function poseReload(progress, aim = 0, kick = 0, time = 0) {
+    const ramp = (start, end) => THREE.MathUtils.smoothstep(progress, start, end);
+    const reachMag = ramp(.035, .22);
+    const extract = ramp(.22, .37);
+    const clearOld = ramp(.37, .49);
+    const seekPouch = ramp(.37, .51);
+    const raiseSpare = ramp(.52, .69);
+    const seat = ramp(.69, .77);
+    const reachBolt = ramp(.77, .86);
+    const returnHand = ramp(.91, 1);
+    const rack = ramp(.86, .895) - ramp(.895, .925);
+
     model.updateMatrix();
     bodyToModel.copy(model.matrix).invert();
-    shoulder.set(bodyOffset - 0.34, -0.40, -0.30).applyMatrix4(bodyToModel);
-    rightArmStart.set(bodyOffset + 0.23, -0.55, -0.15).applyMatrix4(bodyToModel);
-    alignSleeve(rightSleeve, rightArmStart, right.root.position);
-    // Solve the elbow in the outward/downward plane while the wrist follows the grip.
-    reachAxis.subVectors(left.root.position, shoulder);
-    const distance = reachAxis.length();
-    reachAxis.divideScalar(distance);
-    const upper = 0.36, forearm = 0.32;
-    const along = Math.min(upper, (upper * upper - forearm * forearm + distance * distance) / (2 * distance));
-    const bend = Math.sqrt(Math.max(0, upper * upper - along * along));
-    elbowBend.set(-0.7, -1, 0);
+    shoulder.copy(anchors.shoulder).applyMatrix4(bodyToModel);
+    pouchWrist.set(-.35, -.72, -.52).applyMatrix4(bodyToModel);
+    mag.position.set(-extract * .028 - clearOld * .08, -extract * .155 - clearOld * .55, -.031 * extract + clearOld * .16);
+    mag.rotation.set(-.15 * extract - .38 * clearOld, .12 * clearOld, -.09 * clearOld);
+    const oldMagazine = progress < .47;
+    mag.visible = oldMagazine || progress >= .77;
+    if (progress >= .77) {
+      mag.position.set(0, 0, 0);
+      mag.rotation.set(0, 0, 0);
+    }
+    spareMag.visible = progress >= .515 && progress < .77;
+    spareMatrix.set(-.35 * (1 - seat), .26 * (1 - raiseSpare), -.21 * (1 - raiseSpare));
+    spareRotation.setFromEuler(spareMatrix);
+    loadedWrist.copy(anchors.magazine).add(magWrist.set(-.055, -.146, .035).multiplyScalar(1 - seat));
+    loadedWrist.lerpVectors(pouchWrist, loadedWrist, raiseSpare);
+    boltCarrier.position.z = .078 * rack;
+    boltWrist.copy(boltCarrier.position).multiply(housing.scale).add(anchors.chargingHandle);
+
+    if (progress < .37) {
+      magWrist.copy(anchors.magazine).sub(housing.position).divide(housing.scale)
+        .applyQuaternion(mag.quaternion).add(mag.position).multiply(housing.scale).add(housing.position);
+      desiredWrist.lerpVectors(anchors.supportGrip, magWrist, reachMag);
+      desiredWrist.x -= .055 * 4 * reachMag * (1 - reachMag);
+    } else if (progress < .52) {
+      magWrist.copy(anchors.magazine).sub(housing.position).divide(housing.scale)
+        .applyQuaternion(mag.quaternion).add(mag.position).multiply(housing.scale).add(housing.position);
+      desiredWrist.lerpVectors(magWrist, pouchWrist, seekPouch);
+    } else if (progress < .77) {
+      desiredWrist.copy(loadedWrist);
+    } else {
+      desiredWrist.lerpVectors(anchors.magazine, boltWrist, reachBolt).lerp(anchors.supportGrip, returnHand);
+      desiredWrist.x -= .070 * (4 * reachBolt * (1 - reachBolt) + 4 * returnHand * (1 - returnHand));
+    }
+    const onMag = (reachMag * (1 - seekPouch) + ramp(.51, .54) * (1 - reachBolt)) * (1 - returnHand);
+    const onBolt = reachBolt * (1 - returnHand);
+    rightArmStart.set(.27, -.39, -.20).applyMatrix4(bodyToModel);
+    rightElbow.set(.32, -.53, -.22).applyMatrix4(bodyToModel);
+    poseRightSleeve(rightArmStart, rightElbow, anchors.triggerGrip, right.root.quaternion,
+      sleeveStart.set(.38, -.60, -.16).applyMatrix4(bodyToModel));
+    reachAxis.subVectors(desiredWrist, shoulder);
+    const length = reachAxis.length();
+    reachAxis.multiplyScalar(1 / Math.max(.001, length));
+    const upper = .48, forearm = .44;
+    const distance = THREE.MathUtils.clamp(length, .05, upper + forearm - .002);
+    // Let the shoulder follow the last few centimeters of a fully extended reach.
+    shoulder.addScaledVector(reachAxis, length - distance);
+    left.root.position.copy(shoulder).addScaledVector(reachAxis, distance);
+    const along = (upper * upper - forearm * forearm + distance * distance) / (2 * distance);
+    elbowBend.set(-.70, -.45, .15).transformDirection(bodyToModel);
     elbowBend.addScaledVector(reachAxis, -elbowBend.dot(reachAxis)).normalize();
-    elbow.copy(shoulder).addScaledVector(reachAxis, along).addScaledVector(elbowBend, bend);
-    alignSleeve(upperSleeve, shoulder, elbow);
-    alignSleeve(sleeve, elbow, left.root.position);
+    elbow.copy(shoulder).addScaledVector(reachAxis, along)
+      .addScaledVector(elbowBend, Math.sqrt(Math.max(0, upper * upper - along * along)));
+
+    // The support palm and finger arc are modeled around the actual handguard.
+    handRotation.copy(supportRotation).slerp(magazineRotation, Math.min(1, onMag));
+    handRotation.slerp(handleRotation, onBolt);
+    left.root.quaternion.copy(handRotation);
+    const moving = ramp(.025, .11) - ramp(.14, .23) + ramp(.35, .48) - ramp(.49, .56)
+      + ramp(.75, .81) - ramp(.86, .9) + ramp(.91, .938) - ramp(.95, 1);
+    left.pose(Math.min(.88, moving * .72));
+    right.pose(0, THREE.MathUtils.clamp(kick * 2.1, 0, 1));
+    if (spareMag.visible) {
+      spareMag.quaternion.copy(spareRotation);
+      spareMag.position.copy(anchors.magazine).sub(housing.position).divide(housing.scale)
+        .applyQuaternion(spareRotation).negate();
+      spareMag.position.add(magWrist.copy(left.root.position).sub(housing.position).divide(housing.scale));
+    }
+    rig.oldMagazine = oldMagazine;
+    rig.spareMagazine = spareMag.visible;
+    poseLeftSleeve(shoulder, elbow, left.root.position, left.root.quaternion,
+      sleeveStart.set(-.36, -.60, -.16).applyMatrix4(bodyToModel), time);
+    rig.wristError = left.root.position.distanceTo(desiredWrist);
+    rig.elbowError = Math.max(Math.abs(upper - elbow.distanceTo(shoulder)),
+      Math.abs(forearm - elbow.distanceTo(left.root.position)));
+    rig.phase = progress === 0 ? 'support' : progress < .11 ? 'release'
+      : progress < .22 ? 'grab' : progress < .41 ? 'extract'
+      : progress < .52 ? 'pouch' : progress < .69 ? 'fetch' : progress < .77 ? 'insert'
+      : progress < .93 ? 'rack' : 'return';
+    if (armLines.visible) {
+      [shoulder, elbow, elbow, left.root.position, left.root.position, desiredWrist]
+        .forEach((point, i) => point.toArray(helperPositions, i * 3));
+      helperAttribute.needsUpdate = true;
+      for (const { marker, anchor } of markers) marker.position.copy(anchor === anchors.shoulder ? shoulder : anchor);
+    }
   }
   model.traverse(object => { if (object.isMesh) object.receiveShadow = true; });
   const muzzle = new THREE.Group();
-  muzzle.position.set(0, 0.026, -0.635);
+  muzzle.position.copy(anchors.muzzle);
   muzzle.visible = false;
   model.add(muzzle);
   // Three crossed sheets share a hot spine and taper into irregular orange tips.
@@ -480,17 +632,18 @@ export async function createViewmodel() {
     vertexColors: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     transparent: true, depthWrite: false, toneMapped: false, forceSinglePass: true,
   });
+  flareMaterial.userData.bloom = true;
   const sheets = Array.from({ length: 3 }, (_, i) => {
     const sheet = new THREE.Mesh(flareGeometry, flareMaterial);
     sheet.rotation.z = i * Math.PI / 3;
     muzzle.add(sheet);
     return sheet;
   });
-  const light = new THREE.PointLight(0xffac64, 0, 3.4);
+  const light = new THREE.PointLight(0xffac64, 0, 1.75);
   function setStrength(strength) {
     muzzle.visible = strength > 0;
     flareMaterial.opacity = strength;
-    light.intensity = 3.8 * strength * strength;
+    light.intensity = .70 * strength * strength;
     if (muzzle.visible) muzzle.getWorldPosition(light.position);
   }
   function ignite(aim) {
@@ -544,6 +697,6 @@ export async function createViewmodel() {
   function clearSmoke() {
     for (const { puff } of puffs) puff.visible = false;
   }
-  return { model, setVariant, poseReload, sightCenter, dot,
+  return { model, setVariant, setWeapon, poseReload, setRigDebug, rig, sightCenter, dot,
     flash: { muzzle, light, smoke: puffs.map(item => item.puff), ignite, setStrength, updateSmoke, clearSmoke } };
 }

@@ -69,6 +69,7 @@ async function activate() {
   analyser.smoothingTimeConstant = .78;
   analyser.connect(audio.destination);
   engine = new RangeAudio(audio, analyser);
+  void engine.loadGunshots().catch(() => {});
   waveform = new Uint8Array(analyser.fftSize);
   spectrum = new Uint8Array(analyser.frequencyBinCount);
   await audio.resume();

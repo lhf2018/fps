@@ -5,8 +5,7 @@ export class RangeAudio {
   constructor(context, destination = context.destination) {
     this.context = context;
     this.output = context.createGain();
-    this.output.gain.value = .72;
-    this.output.connect(destination);
+    this.output.gain.value = 1.12;
     this.noise = this.makeNoise(2);
     this.ir = this.makeImpulse(2.15);
     this.delay = context.createDelay(1);
@@ -25,9 +24,7 @@ export class RangeAudio {
     this.compressor.ratio.value = 3.1;
     this.compressor.attack.value = .006;
     this.compressor.release.value = .23;
-    this.output.disconnect();
     this.output.connect(this.compressor);
-    this.compressor.connect(destination);
     this.convolver = context.createConvolver();
     this.convolver.buffer = this.ir;
     this.wet = context.createGain();
@@ -35,8 +32,7 @@ export class RangeAudio {
     this.convolver.connect(this.wet);
     this.wet.connect(this.compressor);
     this.master = context.createGain();
-    this.master.gain.value = .74;
-    this.compressor.disconnect();
+    this.master.gain.value = .96;
     this.compressor.connect(this.master);
     this.master.connect(destination);
     this.lowMusic = null;
@@ -47,6 +43,7 @@ export class RangeAudio {
     this.musicTimer = 0;
     this.musicStep = 0;
     this.stormTimer = 0;
+    this.samples = new Map();
   }
 
   makeNoise(seconds) {
@@ -79,7 +76,7 @@ export class RangeAudio {
     node.gain.exponentialRampToValueAtTime(.0001, time + attack + release);
   }
 
-  oscillator(frequency, endFrequency, duration, volume, type = 'sine', when = this.context.currentTime, pan = 0) {
+  oscillator(frequency, endFrequency, duration, volume, type = 'sine', when = (this.renderAt ?? this.context.currentTime), pan = 0) {
     const osc = this.context.createOscillator();
     const gain = this.context.createGain();
     const stereo = this.context.createStereoPanner();
@@ -94,7 +91,7 @@ export class RangeAudio {
     return osc;
   }
 
-  filteredNoise(duration, volume, low, high, when = this.context.currentTime, pan = 0, q = .65) {
+  filteredNoise(duration, volume, low, high, when = (this.renderAt ?? this.context.currentTime), pan = 0, q = .65) {
     const source = this.context.createBufferSource();
     const filter = this.context.createBiquadFilter();
     const gain = this.context.createGain();
@@ -130,37 +127,39 @@ export class RangeAudio {
   }
 
   rifle(indoor = false, pan = 0) {
-    const now = this.context.currentTime;
+    const now = (this.renderAt ?? this.context.currentTime);
     const variant = Math.floor(Math.random() * 3);
     const body = [1, .93, 1.08][variant];
+    this.filteredNoise(.042, .72 * body, 5100, 1650, now, pan, .48);
     this.filteredNoise(.038 + Math.random() * .019, .82 * body, 520 + Math.random() * 150, 110 + Math.random() * 55, now, pan, 1.15);
     this.filteredNoise(.21 + Math.random() * .08, .22, 2400 + Math.random() * 1000, 500 + Math.random() * 300, now + .002, pan * .45, .38);
-    this.oscillator(96 + Math.random() * 22, 34 + Math.random() * 8, .18, .49 * body, 'sine', now, pan);
-    this.oscillator(430 + Math.random() * 170, 78 + Math.random() * 42, .075, .19, 'triangle', now, pan);
-    this.oscillator(1580 + Math.random() * 370, 710 + Math.random() * 220, .034, .10, 'sine', now, pan);
+    this.filteredNoise(.14, .85 * body, 230, 145, now, pan, .52);
     const reflections = indoor ? [[.035,.28],[.064,.22],[.108,.16],[.19,.10],[.34,.075]]
       : [[.075,.17],[.16,.14],[.29,.105],[.51,.075],[.82,.052]];
     const scale = [.83,1,1.15][variant];
     for (const [delay, level] of reflections) {
       const time = now + delay * (.9 + Math.random() * .2);
       this.filteredNoise(.035 + delay * .075, level * scale, 1400 - delay * 900, 230 + delay * 100, time, pan * .36, .42);
-      this.oscillator(110 - delay * 43, 44, .11 + delay * .1, level * .32, 'sine', time, pan * .3);
     }
   }
 
   reloadStep(step) {
-    const now = this.context.currentTime;
+    const now = (this.renderAt ?? this.context.currentTime);
     const variation = Math.random();
     if (step === 0) {
+      this.filteredNoise(.16, .40, 980, 2700, now + .035, -.08, .85);
       this.filteredNoise(.065 + variation * .026, .34, 3100 + variation * 1100, 450, now, -.08);
       this.oscillator(420 + variation * 90, 150 + variation * 35, .048 + variation * .02, .23, 'triangle', now, -.08);
       this.oscillator(138 + variation * 31, 82, .12, .15, 'sine', now + .018, -.08);
     } else if (step === 1) {
+      this.filteredNoise(.035, .65, 3800, 1350, now + .012, .04, .65);
       this.filteredNoise(.043 + variation * .02, .29, 2200 + variation * 700, 300, now, .04);
       this.oscillator(244 + variation * 66, 105 + variation * 24, .08, .3, 'triangle', now, .04);
       this.oscillator(93 + variation * 17, 56, .13, .2, 'sine', now + .005, .04);
       this.filteredNoise(.10, .10, 7000, 2800, now + .026, .03, .4);
     } else {
+      this.filteredNoise(.042, .62, 5200, 1200, now + .085, .09, .55);
+      this.oscillator(395, 115, .065, .38, 'triangle', now + .087, .09);
       this.filteredNoise(.09 + variation * .02, .25, 4100 + variation * 1000, 360, now, .09);
       this.oscillator(720 + variation * 120, 125 + variation * 25, .085, .31, 'triangle', now, .09);
       this.oscillator(176 + variation * 29, 52, .17, .29, 'sine', now + .008, .07);
@@ -169,7 +168,7 @@ export class RangeAudio {
   }
 
   casing() {
-    const now = this.context.currentTime;
+    const now = (this.renderAt ?? this.context.currentTime);
     const pan = jitter(.72);
     const pitch = .9 + Math.random() * .23;
     for (let i = 0; i < 3; i++) {
@@ -181,7 +180,7 @@ export class RangeAudio {
   }
 
   footstep(surface = 'concrete') {
-    const now = this.context.currentTime;
+    const now = (this.renderAt ?? this.context.currentTime);
     const side = Math.random() < .5 ? -.16 : .16;
     const strength = .82 + Math.random() * .33;
     if (surface === 'water') {
@@ -203,22 +202,18 @@ export class RangeAudio {
   }
 
   bulletPass() {
-    const now = this.context.currentTime + .035;
-    const pan = pick([-0.88, .82]) + jitter(.12);
-    this.filteredNoise(.20 + Math.random() * .12, .39, 7600 + Math.random() * 2300, 950 + Math.random() * 550, now, pan, .36);
-    this.oscillator(570 + Math.random() * 280, 135, .12, .11, 'sine', now, pan * .9);
+    const now = (this.renderAt ?? this.context.currentTime) + .055;
+    const pan = pick([-.46, .46]) + jitter(.12);
+    this.filteredNoise(.16, .53, 6500 + Math.random() * 1700, 1250, now, pan, .58);
+    this.oscillator(1550 + Math.random() * 320, 420, .115, .17, 'sine', now + .008, pan * .9);
     this.oscillator(75 + Math.random() * 32, 43, .24, .10, 'triangle', now + .085, -pan * .4);
   }
 
   ricochet() {
-    const now = this.context.currentTime;
-    const base = 1050 + Math.random() * 1250;
-    const pan = jitter(.65);
-    this.filteredNoise(.052, .23, 7600 + Math.random() * 1400, 1700, now, pan, 1.8);
-    for (const [time, ratio, gain] of [[0,1,.32],[.075,.68,.20],[.17,1.31,.12]]) {
-      this.oscillator(base * ratio, base * ratio * .8, .19 + Math.random() * .11, gain, 'sine', now + time, pan);
-    }
-    this.oscillator(185, 58, .19, .13, 'triangle', now, pan);
+    const now = (this.renderAt ?? this.context.currentTime);
+    const pan = jitter(.45);
+    this.filteredNoise(.036, .21, 4800, 2600, now + .045, pan, .75);
+    this.filteredNoise(.065, .13, 1250, 850, now + .047, pan, 1.6);
   }
 
   startRain(level = .14) {
@@ -234,7 +229,7 @@ export class RangeAudio {
     gain.gain.value = .0001;
     source.connect(filter).connect(gain).connect(this.output);
     source.start();
-    gain.gain.setTargetAtTime(level, this.context.currentTime + .03, .8);
+    gain.gain.setTargetAtTime(level, (this.renderAt ?? this.context.currentTime) + .03, .8);
     this.rainSource = source;
     this.rainGain = gain;
     this.rainFilter = filter;
@@ -243,7 +238,7 @@ export class RangeAudio {
 
   stopRain() {
     if (!this.rainSource) return;
-    const now = this.context.currentTime;
+    const now = (this.renderAt ?? this.context.currentTime);
     this.rainGain.gain.cancelScheduledValues(now);
     this.rainGain.gain.setTargetAtTime(.0001, now, .2);
     this.rainSource.stop(now + 1.1);
@@ -252,7 +247,7 @@ export class RangeAudio {
   }
 
   thunder() {
-    const now = this.context.currentTime;
+    const now = (this.renderAt ?? this.context.currentTime);
     this.echoNoise(1.7 + Math.random() * 1.7, .40, 260 + Math.random() * 120, 43, now, jitter(.25));
     this.oscillator(48 + Math.random() * 12, 31, 1.3 + Math.random() * .5, .22, 'sine', now + .12);
     for (let i = 0; i < 9; i++) {
@@ -273,7 +268,7 @@ export class RangeAudio {
 
   startMusic() {
     if (this.musicTimer) return;
-    const now = this.context.currentTime;
+    const now = (this.renderAt ?? this.context.currentTime);
     this.lowMusic = this.context.createGain();
     this.highMusic = this.context.createGain();
     const lowFilter = this.context.createBiquadFilter();
@@ -297,7 +292,7 @@ export class RangeAudio {
     const schedule = () => {
       if (!this.musicTimer) return;
       const step = this.musicStep % 80;
-      const t = this.context.currentTime + .06;
+      const t = (this.renderAt ?? this.context.currentTime) + .06;
       const beat = step % 16;
       if (step % 2 === 0) {
         const note = root * Math.pow(2, bass[beat] / 12);
@@ -326,7 +321,7 @@ export class RangeAudio {
   stopMusic() {
     clearTimeout(this.musicTimer);
     this.musicTimer = 0;
-    const now = this.context.currentTime;
+    const now = (this.renderAt ?? this.context.currentTime);
     for (const gain of [this.lowMusic, this.highMusic]) {
       if (!gain) continue;
       gain.gain.cancelScheduledValues(now);
@@ -335,10 +330,96 @@ export class RangeAudio {
     this.lowMusic = this.highMusic = null;
   }
 
+  async loadGunshots() {
+    const recordings = {
+      'shot-outdoor': ['carbine-1', 'carbine-2'],
+      'shot-shotgun': ['shotgun'],
+    };
+    await Promise.all(Object.entries(recordings).map(async ([id, names]) => {
+      const buffers = await Promise.all(names.map(async name => {
+        const response = await fetch(new URL('./audio/' + name + '.wav', document.baseURI));
+        if (!response.ok) throw new Error('Unable to load gunshot: ' + name);
+        return this.context.decodeAudioData(await response.arrayBuffer());
+      }));
+      this.samples.set(id, buffers);
+    }));
+  }
+
+  async warmup() {
+    await Promise.all([this.loadGunshots(), this.cacheEffects()]);
+  }
+
+  async cacheEffects() {
+    if (!globalThis.OfflineAudioContext) return;
+    const bank = [
+      ['reload-out', .4], ['reload-in', .4],
+      ['reload-bolt', .5], ['weapon-stow', .25], ['weapon-ready', .3], ['drone-break', .65], ['enemy-rifle', .45], ['casing', .45], ['step-concrete', .35], ['step-metal', .35],
+      ['step-water', .35], ['whiz', .45], ['ricochet', .5], ['hit-confirm', .14], ['kill-confirm', .30],
+    ];
+    const offsets = [];
+    let duration = 0;
+    for (const [, length] of bank) {
+      offsets.push(duration);
+      duration += length;
+    }
+    const rate = this.context.sampleRate;
+    const offline = new OfflineAudioContext(2, Math.ceil(duration * rate), rate);
+    const synth = new RangeAudio(offline);
+    // Cache dry voices so the live compressor sees the full mix during bursts.
+    synth.output.disconnect();
+    synth.output.gain.value = 1;
+    synth.output.connect(offline.destination);
+    // Schedule each effect in its own section of the offline buffer.
+    for (let i = 0; i < bank.length; i++) {
+      synth.renderAt = offsets[i];
+      synth.play(bank[i][0]);
+    }
+    const rendered = await offline.startRendering();
+    for (let i = 0; i < bank.length; i++) {
+      const [id, length] = bank[i];
+      const frames = Math.floor(length * rate);
+      const start = Math.round(offsets[i] * rate);
+      const sample = this.context.createBuffer(2, frames, rate);
+      for (let channel = 0; channel < 2; channel++) {
+        sample.copyToChannel(rendered.getChannelData(channel).subarray(start, start + frames), channel);
+      }
+      this.samples.set(id, [sample]);
+    }
+  }
+
   play(id) {
+    const sample = this.samples.get(id);
+    if (sample) {
+      const voice = this.context.createBufferSource();
+      voice.buffer = pick(sample);
+      voice.playbackRate.value = 1 + jitter(.065);
+      voice.connect(this.output);
+      voice.start();
+      return;
+    }
+    const now = this.renderAt ?? this.context.currentTime;
     switch (id) {
       case 'shot-outdoor': this.rifle(false); break;
+      case 'shot-shotgun': this.rifle(true); this.filteredNoise(.20, .95, 180, 85, now, 0, .5); break;
       case 'shot-indoor': this.rifle(true); break;
+      case 'weapon-stow': this.filteredNoise(.08, .17, 1800, 330, now, -.12); break;
+      case 'weapon-ready': this.filteredNoise(.06, .23, 2600, 560, now, .12); break;
+      case 'hit-confirm':
+        this.filteredNoise(.038,.24,2280,750,now,0,.5);
+        break;
+      case 'kill-confirm':
+        this.filteredNoise(.058,.28,1860,520,now,0,.54);
+        this.filteredNoise(.095,.32,530,230,now+.012,0,.62);
+        break;
+      case 'enemy-rifle':
+        this.filteredNoise(.065, .39, 1850, 440, now, 0, .68);
+        this.filteredNoise(.20, .10, 760, 185, now + .028, 0, .48);
+        break;
+      case 'drone-break':
+        this.filteredNoise(.31, .53, 970, 113, now, 0, .6);
+        this.filteredNoise(.09, .31, 5200, 930, now, 0, .42);
+        this.oscillator(83, 31, .29, .48, 'sine', now);
+        break;
       case 'reload-out': this.reloadStep(0); break;
       case 'reload-in': this.reloadStep(1); break;
       case 'reload-bolt': this.reloadStep(2); break;
