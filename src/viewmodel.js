@@ -1,3 +1,4 @@
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { createGlove, createSleeve, sleeveMaterial } from './hand-rig.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -125,7 +126,18 @@ function stockGeometry() {
   return geometry;
 }
 
-export async function createViewmodel() {
+const primaryModels = new Map();
+async function getPrimaryModel(id) {
+  if (id !== 'm4a1' && id !== 'l96') return null;
+  if (!primaryModels.has(id)) {
+    primaryModels.set(id, new GLTFLoader().loadAsync('./weapons/' + id + '.glb')
+      .then(asset => asset.scene.getObjectByName('weapon')));
+  }
+  return primaryModels.get(id);
+}
+
+export async function createViewmodel(primary = 'carbine') {
+  const imported = await getPrimaryModel(primary);
   const left = createGlove('left');
   const right = createGlove('right');
   const model = new THREE.Group();
@@ -492,22 +504,57 @@ export async function createViewmodel() {
     armLines.visible = visible;
     for (const { marker } of markers) marker.visible = visible;
   }
+  const baseShell = new THREE.Group();
+  baseShell.add(...housing.children.filter(child => child !== mag && child !== spareMag));
+  housing.add(baseShell);
+  const originalSight = sightCenter.clone(), originalMuzzle = anchors.muzzle.clone();
+  const originalMag = anchors.magazine.clone();
+  const importedParts = [];
+  const offset = new THREE.Vector3();
+  if (imported) {
+    offset.set(0,-.055,-.005).sub(new THREE.Vector3(...imported.userData.gripR));
+    for (const [parent, name] of [[housing,'body'],[mag,'magazine'],[spareMag,'magazine']]) {
+      const part = imported.getObjectByName(name).clone();
+      part.scale.set(1,1,1).divide(housing.scale);
+      part.position.copy(offset).sub(housing.position).divide(housing.scale);
+      importedParts.push(part);
+      parent.add(part);
+    }
+  }
+
   function setWeapon(id) {
     const isShotgun = id === 'shotgun';
+    const special = !!imported && id === primary;
+    baseShell.visible = !special;
     carbine.visible = !isShotgun;
     shotgun.visible = isShotgun;
-    for (const mesh of rifleMagParts) mesh.visible = !isShotgun;
-    shellMagazine.visible = isShotgun;
-    for (let i = 0; i < spareMag.children.length - 1; i++) {
-      spareMag.children[i].visible = mag.children[i].visible;
-    }
+    rifleMagParts.forEach((mesh,i) => {
+      mesh.visible = spareMag.children[i].visible = !special && !isShotgun;
+    });
+    shellMagazine.visible = spareMag.children[rifleMagParts.length].visible = !special && isShotgun;
+    spareTip.visible = !special;
     spareTip.position.z = isShotgun ? -.091 : -.084;
     spareTip.position.y = isShotgun ? -.056 : -.050;
-    anchors.supportGrip.copy(left.wrist);
-    if (isShotgun) anchors.supportGrip.y -= .018;
-    anchors.magazine.y = (isShotgun ? -.128 : -.17) * housing.scale.y;
+    for (const part of importedParts) part.visible = special;
+    if (special) {
+      const data = imported.userData;
+      sightCenter.fromArray(data.sight).add(offset);
+      // pose() already places the rear sight .235 m in front of the camera.
+      sightCenter.z -= .235;
+      anchors.muzzle.fromArray(data.muzzle).add(offset);
+      anchors.supportGrip.fromArray(data.gripL).add(offset).add(new THREE.Vector3(-.026,-.044,.012));
+      anchors.magazine.fromArray(data.mag).add(offset);
+      anchors.magazine.x -= .03;
+    } else {
+      sightCenter.copy(originalSight);
+      anchors.muzzle.copy(originalMuzzle);
+      anchors.magazine.copy(originalMag);
+      anchors.magazine.y = (isShotgun ? -.128 : -.17) * housing.scale.y;
+      anchors.supportGrip.copy(left.wrist);
+      if (isShotgun) anchors.supportGrip.y -= .018;
+    }
+    muzzle.position.copy(anchors.muzzle);
   }
-  setWeapon('carbine');
   function poseReload(progress, aim = 0, kick = 0, time = 0) {
     const ramp = (start, end) => THREE.MathUtils.smoothstep(progress, start, end);
     const reachMag = ramp(.035, .22);
@@ -537,7 +584,7 @@ export async function createViewmodel() {
     spareRotation.setFromEuler(spareMatrix);
     loadedWrist.copy(anchors.magazine).add(magWrist.set(-.055, -.146, .035).multiplyScalar(1 - seat));
     loadedWrist.lerpVectors(pouchWrist, loadedWrist, raiseSpare);
-    boltCarrier.position.z = .078 * rack;
+    boltCarrier.position.z = .078 * rack + (progress === 0 ? Math.min(.067,kick*.055) : 0);
     boltWrist.copy(boltCarrier.position).multiply(housing.scale).add(anchors.chargingHandle);
 
     if (progress < .37) {
@@ -697,6 +744,15 @@ export async function createViewmodel() {
   function clearSmoke() {
     for (const { puff } of puffs) puff.visible = false;
   }
-  return { model, setVariant, setWeapon, poseReload, setRigDebug, rig, sightCenter, dot,
+  function worldWeapon(id) {
+    if (id !== 'shotgun' && (!imported || id !== primary)) return null;
+    const copy = id === 'shotgun' ? shotgun.clone() : imported.clone();
+    copy.visible=true;
+    copy.rotation.y=Math.PI;
+    copy.traverse(part=>part.layers.set(0));
+    return copy;
+  }
+  setWeapon(primary);
+  return { model, worldWeapon, setVariant, setWeapon, poseReload, setRigDebug, rig, sightCenter, dot,
     flash: { muzzle, light, smoke: puffs.map(item => item.puff), ignite, setStrength, updateSmoke, clearSmoke } };
 }

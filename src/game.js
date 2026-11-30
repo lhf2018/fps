@@ -1,3 +1,9 @@
+import {shotSound} from './weapons.js';
+import { shotMotion } from './frontline-motion.js';
+import {createKillerView} from './battle-killcam.js';
+import {describeRule} from './battle-rules.js';
+import {createBattleMode} from './battle-mode.js';
+import {createBattleHud} from './battle-hud.js';
 import * as THREE from 'three';
 import { RangeAudio } from './synth-audio.js';
 import { createDockReflection, directViewLayer, isPuddle } from './dock-reflection.js';
@@ -10,7 +16,7 @@ import { createImpacts } from './impacts.js';
 import { createDebrisPhysics } from './debris-physics.js';
 import { selectQuality, createPipeline } from './render-quality.js';
 import { loadDockSoldiers } from './dock-soldiers.js';
-import { createMission, weapons } from './mission.js';
+import { createMission, missionSeconds, weapons } from './mission.js';
 import { createMissionGuide } from './mission-guide.js';
 import { letBrowserPaint } from './loading-frame.js';
 
@@ -20,6 +26,8 @@ const title = document.querySelector('#title');
 const result = document.querySelector('#result');
 const action = document.querySelector('#action');
 const settlement = document.querySelector('#settlement');
+const settlementTitle = document.querySelector('#settlement-title');
+const settlementReason = document.querySelector('#settlement-reason');
 const nextRound = document.querySelector('#next-round');
 const settlementError = document.querySelector('#settlement-error');
 const finalStats = ['score', 'hits', 'shots', 'accuracy']
@@ -63,10 +71,11 @@ function showMenu(heading, button, detail = '') {
 }
 
 export async function startGame(settings, progress) {
+  const primary = settings.get('primary');
   const selectedMode = settings.get('mode');
   const selectedDifficulty = settings.get('difficulty');
   const daylightMode = settings.get('light');
-  const missionTitle = selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
+  const missionTitle = selectedMode === 'battle' ? '团队竞技' : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
   await progress(12, '正在初始化 3D 渲染');
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -93,12 +102,12 @@ export async function startGame(settings, progress) {
     createDock(renderer, scene, quality, daylightMode === 'day',
       async () => stage(11, '码头纹理已就绪，正在搭建场景'))
       .then(async value => { await stage(25, '码头场景已就绪'); return value; }),
-    createViewmodel()
+    createViewmodel(primary)
       .then(async value => { await stage(11, '武器和手部已就绪'); return value; }),
-    (selectedMode === 'mission' || debugEnabled ? loadDockSoldiers()
+    (selectedMode !== 'training' || debugEnabled ? loadDockSoldiers()
       : Promise.resolve([]))
       .then(async value => {
-        if (selectedMode === 'mission' || debugEnabled) await stage(10, '人物资源已就绪');
+        if (selectedMode !== 'training' || debugEnabled) await stage(10, '人物资源已就绪');
         else completed += 10;
         return value;
       }),
@@ -202,6 +211,63 @@ export async function startGame(settings, progress) {
   const cameraRight = new THREE.Vector3(), cameraUp = new THREE.Vector3();
   const targetContact = { object: { userData: { surface: 'metal' } },
     point: targetHitPoint, normal: new THREE.Vector3() };
+  let nextHurtSound = 0;
+  let battleHud;
+  let battle;
+  let renderKillerView;
+  if (selectedMode === 'battle' || debugEnabled) {
+    const replayGun = await createViewmodel(primary);
+    replayGun.setVariant(settings.get('rifle'));
+    renderKillerView = createKillerView(renderer, scene, id => soldiers.createSoldier(viewmodel.worldWeapon(id)), replayGun);
+  }
+  function prepareBattle() {
+    return battle ??= createBattleMode({scene, concrete:dock.concrete, obstacles, route:mission.walkingRoute,
+      staticHit, makeSoldier:weapon=>soldiers.createSoldier(viewmodel.worldWeapon(weapon)), random:()=>random(),
+      onSpawn(a) {
+        a.weapon = weaponId;
+        nextHurtSound = 0;
+        camera.position.set(a.x,standingHeight,a.z);
+        player.copy(camera.position);
+        previousPlayer.copy(player);
+        camera.rotation.set(0,a.yaw,0);
+        lookPitch = recoilPitch = jumpHeight = verticalSpeed = 0;
+        grounded = true; eyeHeight = standingHeight;
+        pendingWeapon = queuedWeapon = '';
+        burstHeat = bufferedTriggerUntil = kick = kickVelocity = 0;
+        switchStarted = -Infinity;
+        nextShot = refilledAt = reloadProgress = sprint = aim = weaponClearance = 0;
+        ammo = magazines[weaponId] = weapon.capacity;
+        reserves[weaponId] = weapon.reserve;
+        updateAmmo();
+      },
+      onEvent(e,clip) {
+        if(e.type === 'death' && e.actor === 0){
+          clearControls();
+          playSound('battle-death');
+          battleHud.playerDeath(clip);
+        }
+        if(e.type === 'damage' && e.target === 0 && !battleHud.watchingKillcam) {
+          damageFx.animate([{opacity:.7},{opacity:0}],{duration:240});
+          if (battle.player.hp > 0 && e.time >= nextHurtSound) {
+            playSound('hurt', .55);
+            nextHurtSound = e.time + .35;
+          }
+        }
+        if (e.actor === 0 && (e.type === 'kill' || e.type === 'assist')) {
+          battleHud.award(e, battle.match.actors[e.target]);
+          if (e.type === 'kill') playSound('frontline-kill', .95, 0, 1 + Math.min(4, e.value.chain - 1) * .10);
+        }
+        if (e.type === 'shot' && e.actor !== 0 && !battleHud.watchingKillcam) {
+          const source = battle.match.actors[e.actor];
+          const dx = source.x - player.x, dz = source.z - player.z;
+          const distance = Math.hypot(dx, dz);
+          if (distance < 40) {
+            const pan = (dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / Math.max(1, distance);
+            playSound(shotSound(e.weapon,distance < 18 ? 'near' : 'far'), .48 * (1 - distance / 40), pan * .88);
+          }
+        }
+      }});
+  }
   function staticHit(shotRay) {
     let distance = 40;
     let found = false;
@@ -259,13 +325,19 @@ export async function startGame(settings, progress) {
   const player = new THREE.Vector3();
   let simulatedInput = false;
   let random = Math.random;
+  function seedRandom(seed){
+    let state=seed >>> 0;
+    random=()=>{
+      state=(Math.imul(state,1664525)+1013904223)>>>0;
+      return state/4294967296;
+    };
+  }
   let worstWristError = 0;
   let score = 0;
   let best = null;
-  let weaponId = 'carbine';
-  let weapon = weapons.carbine;
-  const magazines = { carbine: 30, shotgun: 6 };
-  const reserves = { carbine: 210, shotgun: 42 };
+  let weaponId = primary;
+  let weapon = weapons[primary];
+  const magazines = {}, reserves = {}; // Filled from the equipped loadout at round start.
   let ammo = weapon.capacity;
   let confirmedHits = 0;
   let shots = 0;
@@ -285,6 +357,8 @@ export async function startGame(settings, progress) {
   let kick = 0;
   let flashStarted = -Infinity;
   let kickVelocity = 0;
+  let burstHeat = 0, bufferedTriggerUntil = 0;
+  const muzzleMotion = {};
   const turnLag = new THREE.Vector2();
   let breath = 0;
   let landing = 0;
@@ -297,8 +371,16 @@ export async function startGame(settings, progress) {
   let sound;
   let footstepDistance = 0;
   let reloadSoundsPlayed = 0;
-  function playSound(name) {
-    if (audio?.state === 'running') sound?.play(name);
+  const battleFoley = new Set(['reload-out', 'reload-in', 'reload-bolt', 'shotgun-in', 'shotgun-pump', 'weapon-ready', 'weapon-stow', 'step-concrete', 'step-metal', 'step-water', 'jump', 'land', 'hurt', 'battle-death', 'ui-tab', 'aim-in', 'far-carbine', 'far-shotgun']);
+  function playSound(name, gain, pan, pitch) {
+    if (activeMode === 'battle' && battleFoley.has(name)) name = 'foley-' + name;
+    if (audio?.state === 'running') sound?.play(name, gain, pan, pitch);
+  }
+
+  function playerFoley(name, gain = 1) {
+    if (activeMode === 'battle' && battleHud?.watchingKillcam) return;
+    if (activeMode === 'battle') battle.recordFoley(name, gain);
+    playSound(name, gain);
   }
 
   function writeText(element, value) {
@@ -307,13 +389,13 @@ export async function startGame(settings, progress) {
 
   function updateAmmo() {
     writeText(ammoLabel, refilledAt ? '…' : String(ammo).padStart(2, '0'));
-    writeText(reserveLabel, ' / ' + (mission.active ? reserves[weaponId] : weapon.capacity));
-    writeText(ammoLabel.previousElementSibling, mission.active ? weapon.label : '弹匣');
+    writeText(reserveLabel, ' / ' + (activeMode !== 'training' ? reserves[weaponId] : weapon.capacity));
+    writeText(ammoLabel.previousElementSibling, activeMode !== 'training' ? weapon.label : '弹匣');
   }
 
   function refillReserves() {
     let received = false;
-    for (const id of Object.keys(weapons)) {
+    for (const id of [primary, 'shotgun']) {
       const total = Math.min(weapons[id].reserve, reserves[id] + Math.ceil(weapons[id].reserve * .55));
       received ||= total !== reserves[id];
       reserves[id] = total;
@@ -323,7 +405,7 @@ export async function startGame(settings, progress) {
   }
 
   function requestWeapon(id, time) {
-    if (!mission.active || !Object.hasOwn(weapons, id)) return;
+    if (activeMode === 'training' || (id !== primary && id !== 'shotgun')) return;
     if (time < switchStarted + switchDuration) {
       queuedWeapon = id;
       return;
@@ -333,7 +415,7 @@ export async function startGame(settings, progress) {
     switchStarted = time;
     refilledAt = reloadProgress = reloadSoundsPlayed = 0;
     updateAmmo();
-    playSound('weapon-stow');
+    playerFoley('weapon-stow');
   }
 
   function updateWeaponSwitch(time) {
@@ -345,7 +427,7 @@ export async function startGame(settings, progress) {
       ammo = magazines[weaponId];
       setWeapon(weaponId);
       updateAmmo();
-      playSound('weapon-ready');
+      playerFoley('weapon-ready');
     }
     if (time + .01 >= switchStarted + switchDuration && queuedWeapon) {
       const id = queuedWeapon;
@@ -364,7 +446,8 @@ export async function startGame(settings, progress) {
   }
 
   function canStandAt(x, z, feet = 0, head = standingHeight + .08) {
-    return (!mission.active || !mission.blocksPlayer(x, z))
+    return (activeMode !== 'battle' || !battle?.match.actors.some(a=>a.id && a.alive && Math.hypot(x-a.x,z-a.z)<.52))
+      && (!mission.active || !mission.blocksPlayer(x, z))
       && obstacles.every(({ min, max }) => head <= min.y || feet >= max.y ||
       x <= min.x - playerRadius || x >= max.x + playerRadius ||
       z <= min.z - playerRadius || z >= max.z + playerRadius);
@@ -411,6 +494,7 @@ export async function startGame(settings, progress) {
     reloadSoundsPlayed = 0;
     accumulator = sprint = worstWristError = 0;
     turnLag.set(0, 0);
+    burstHeat = 0;
     flashStarted = -Infinity;
     flash.setStrength(0);
     eyeHeight = standingHeight;
@@ -418,6 +502,7 @@ export async function startGame(settings, progress) {
     grounded = true;
     activeMode = mode;
     activeDifficulty = difficulty;
+    if(mode === 'battle' && !simulatedInput) seedRandom(42);
     mission.reset(mode === 'mission', difficulty);
     obstacles.length = baseObstacleCount;
     shotBoxes.length = baseShotBoxCount;
@@ -428,14 +513,14 @@ export async function startGame(settings, progress) {
     missionHud.hidden = !mission.active;
     guide.reset();
     const trainingStats = timer.closest('.stats');
-    trainingStats.hidden = mission.active;
-    target.visible = !mission.active;
+    trainingStats.hidden = mode !== 'training';
+    target.visible = mode === 'training';
     confirmedHits = 0;
     nextMissionHud = -1;
-    weaponId = 'carbine';
+    weaponId = primary;
     weapon = weapons[weaponId];
     setWeapon(weaponId);
-    for (const id of Object.keys(weapons)) {
+    for (const id of [primary, 'shotgun']) {
       magazines[id] = weapons[id].capacity;
       reserves[id] = weapons[id].reserve;
     }
@@ -445,6 +530,15 @@ export async function startGame(settings, progress) {
     previousPlayer.copy(camera.position);
     player.copy(camera.position);
     camera.rotation.set(0, 0, 0);
+    if(mode === 'battle') battleHud ??= createBattleHud(obstacles, playSound);
+    battleHud?.reset(mode === 'battle');
+    if(mode === 'battle'){
+      const arena=prepareBattle();
+      obstacles.push(...arena.covers.map(c=>c.bounds));
+      shotBoxes.push(...arena.covers);
+    }
+    battle?.resetBattle(mode === 'battle',difficulty,settings.get('battleRule'));
+    if(mode === 'battle') battleHud.update(battle);
     timer.textContent = '60';
     scoreLabel.textContent = '00';
     hit.style.opacity = '0';
@@ -466,18 +560,25 @@ export async function startGame(settings, progress) {
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     const ratio = shots ? confirmedHits / shots : 0;
     const accuracy = shots ? (100 * ratio).toFixed(1) + '%' : '—';
-    if (mission.active) {
+    settlement.dataset.outcome = outcome;
+    settlementReason.hidden = outcome !== 'timeout';
+    if(activeMode === 'battle') battleHud.finish(battle);
+    else if (mission.active) {
       const report = mission.record(ratio);
       const stats = mission.snapshot(player);
-      document.querySelector('#settlement-title').textContent = outcome === 'won' ? '撤离成功'
-        : outcome === 'dead' ? '行动失败 · 阵亡' : '行动失败 · 超时';
+      settlementTitle.textContent = outcome === 'won' ? '撤离成功'
+        : outcome === 'dead' ? '行动失败 · 阵亡' : '任务失败 · 超时';
+      if (outcome === 'timeout') {
+        settlementReason.textContent = '8 分钟行动时限已到，未能撤离。'
+          + (stats.objective === 3 ? '未完成撤离区守点。' : '未完成目标：' + stats.task + '。');
+      }
       [report.score, confirmedHits, shots, accuracy].forEach((value, i) => { finalStats[i].textContent = value; });
       document.querySelector('#best-score').textContent = report.best;
       document.querySelector('#record-change').textContent = '评级 ' + report.rank + ' · XP ' + report.xp;
       document.querySelector('.settlement-hint').textContent = '击破 ' + stats.kills + ' · 弱点命中 ' + stats.weakHits
         + ' · 最长连杀 ' + stats.bestStreak + ' · 撤离记录 ' + report.wins;
     } else {
-      document.querySelector('#settlement-title').textContent = '训练结算';
+      settlementTitle.textContent = '训练结算';
       document.querySelector('.settlement-hint').textContent = '本局成绩已记录。';
       [score, score, shots, accuracy].forEach((value, i) => { finalStats[i].textContent = value; });
       try {
@@ -498,20 +599,22 @@ export async function startGame(settings, progress) {
     }
     overlay.hidden = true;
     settlementError.hidden = true;
-    nextRound.textContent = '开始下一局';
+    nextRound.textContent = outcome === 'timeout' ? '重试任务' : '开始下一局';
     settlement.hidden = false;
+    if (outcome === 'timeout') nextRound.focus({ preventScroll: true });
   }
 
   function reload(time) {
-    if ((!mission.active && time >= roundLength) || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
-        || (mission.active && !reserves[weaponId])) return;
+    if ((activeMode === 'training' && time >= roundLength) || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
+        || (activeMode !== 'training' && !reserves[weaponId])) return;
     refilledAt = time + weapon.reload;
     updateAmmo();
     reloadSoundsPlayed = 0;
   }
 
   function fire(time) {
-    if ((!mission.active && time >= roundLength) || time + .01 < nextShot || time + .01 < switchStarted + switchDuration || refilledAt || sprint > .52) return false;
+    if ((activeMode === 'training' && time >= roundLength) || time + .01 < nextShot || time + .01 < switchStarted + switchDuration || refilledAt || sprint > .52) return false;
+    if(activeMode === 'battle' && (!battle.player.alive || battle.match.result)) return false;
     if (!ammo) {
       reload(time);
       return false;
@@ -521,10 +624,14 @@ export async function startGame(settings, progress) {
     updateAmmo();
     nextShot = time + weapon.interval;
     // Resolve the shot before adding its recoil to the current aim.
-    playSound(weaponId === 'shotgun' ? 'shot-shotgun' : 'shot-outdoor');
+    playSound(activeMode === 'battle' || weaponId === 'l96' ? shotSound(weaponId) : weaponId === 'shotgun' ? 'shot-shotgun' : 'shot-outdoor');
     camera.updateMatrixWorld(true);
     ray.setFromCamera(center, camera);
-    if (mission.active) return fireMission(time);
+    if (activeMode === 'battle') {
+      battle.player.weapon=weaponId;
+      battle.beginShot(battle.player);
+    }
+    if (activeMode !== 'training') return fireMission(time);
     const wall = staticHit(ray.ray);
     const contact = ray.ray.intersectSphere(targetSphere, targetHitPoint);
     const targetDistance = contact ? ray.ray.origin.distanceTo(contact) : Infinity;
@@ -550,11 +657,18 @@ export async function startGame(settings, progress) {
     return true;
   }
 
+  function currentSpread() {
+    const base = weapon.spread * (1 - aim * .72);
+    if (activeMode !== 'battle') return base;
+    const stance = !grounded ? 1.9 : wantsToCrouch() ? .8 : 1;
+    return base * (.72 + strideWeight * .9 + burstHeat * .58) * stance;
+  }
+
   function fireMission(time) {
     let bestHit = 0;
     cameraRight.setFromMatrixColumn(camera.matrixWorld, 0);
     cameraUp.setFromMatrixColumn(camera.matrixWorld, 1);
-    const spread = weapon.spread * (1 - aim * .72);
+    const spread = currentSpread();
     for (let i = 0; i < weapon.pellets; i++) {
       const angle = random() * Math.PI * 2;
       const radius = Math.sqrt(random()) * spread * (i === 0 && weapon.pellets > 1 ? .3 : 1);
@@ -562,7 +676,7 @@ export async function startGame(settings, progress) {
       pelletRay.direction.addScaledVector(cameraRight, Math.cos(angle) * radius)
         .addScaledVector(cameraUp, Math.sin(angle) * radius).normalize();
       const wall = staticHit(pelletRay);
-      const target = mission.shoot(pelletRay, wall?.distance ?? 40, weapon.damage);
+      const target = activeMode === 'battle' ? battle.shootPellet(battle.player,pelletRay,wall?.distance ?? 40) : mission.shoot(pelletRay, wall?.distance ?? 40, weapon.damage);
       if (i === 0) {
         impacts.launch(blaster, flash.muzzle, pelletRay, target?.distance ?? wall?.distance ?? 25);
         if (!target && wall) impacts.emit(wall, false, pelletRay.direction);
@@ -576,15 +690,23 @@ export async function startGame(settings, progress) {
       }
     }
     if (bestHit) {
+      if(activeMode === 'battle') battle.player.stats.weapons[weaponId].hits++;
       confirmedHits++;
       const killed = bestHit >= 3;
       // Keep a kill confirmation readable through following automatic fire.
       if (killed || time >= hitUntil || !hit.dataset.result?.includes('kill')) {
         hit.dataset.result = ['','hit','weak','kill','weak-kill'][bestHit];
-        hitUntil = time + (killed ? 275 : 135);
+        hitUntil = time + (activeMode==='battle' && killed ? 390 : killed ? 275 : 135);
+        if(activeMode==='battle'){
+          hit.getAnimations().forEach(animation=>animation.cancel());
+          hit.animate([{scale:killed?'1.8':'1.4'},{scale:'1'}],{duration:killed?230:130,easing:'ease-out'});
+        }
       }
       impactFeedback(targetHitPoint, time);
-      playSound(killed ? 'kill-confirm' : 'hit-confirm');
+      if(activeMode==='battle') {
+        if (bestHit === 2 || bestHit === 4) playSound('frontline-head', .75);
+        else if (!killed) playSound('battle-hit');
+      } else playSound(killed ? 'kill-confirm' : 'hit-confirm');
     }
     if (!ammo) reload(time);
     return true;
@@ -605,14 +727,17 @@ export async function startGame(settings, progress) {
   }
 
   function clearControls() {
+    bufferedTriggerUntil = 0;
     fireHeld = firePressed = aimHeld = nextJump = nextReload = nextInteract = false;
     nextWeapon = '';
     mouseX = mouseY = 0;
     keys.clear();
+    battleHud?.board(false);
   }
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   window.addEventListener('mousedown', event => {
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
+    if (battleHud?.watchingKillcam) return;
     if (event.button === 2) aimHeld = true;
     if (event.button === 0) fireHeld = firePressed = true;
   });
@@ -663,9 +788,9 @@ export async function startGame(settings, progress) {
       }
       lockRequest.button.disabled = false;
       lockRequest = undefined;
-      if (state !== 'paused') reset(activeMode, activeDifficulty);
       simulatedInput = false;
-      random = Math.random;
+      if (state !== 'paused') reset(activeMode, activeDifficulty);
+      if(activeMode !== 'battle') random = Math.random;
       settlement.hidden = true;
       state = 'playing';
       accumulator = 0;
@@ -674,7 +799,7 @@ export async function startGame(settings, progress) {
       if (audio) {
         if (!sound) {
           sound = new RangeAudio(audio);
-          void sound.warmup().catch(() => {});
+          void sound.warmup(activeMode === 'battle').catch(() => {});
         }
         sound.startRain(.065);
         sound.startMusic();
@@ -683,7 +808,7 @@ export async function startGame(settings, progress) {
       clearControls();
       state = 'paused';
       sound?.stopMusic();
-      showMenu(mission.active ? '行动暂停' : '训练暂停', '继续');
+      showMenu(activeMode === 'battle' ? '比赛暂停' : mission.active ? '行动暂停' : '训练暂停', '继续');
       overlay.hidden = false;
       leaveMission.hidden = false;
       needsRender = true;
@@ -691,6 +816,7 @@ export async function startGame(settings, progress) {
   });
   document.addEventListener('mousemove', event => {
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
+    if(battleHud?.watchingKillcam)return;
     mouseX += event.movementX;
     mouseY += event.movementY;
   });
@@ -709,6 +835,14 @@ export async function startGame(settings, progress) {
 
   const heldKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ShiftLeft', 'ShiftRight', ...crouchKeys]);
   window.addEventListener('keydown', event => {
+    if (battleHud?.watchingKillcam) {
+      event.preventDefault();
+      if (event.code === 'KeyF' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        battleHud.close();
+        needsRender = true;
+      }
+      return;
+    }
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
     if (event.code === 'Escape') {
       document.exitPointerLock();
@@ -729,10 +863,18 @@ export async function startGame(settings, progress) {
     }
     if (event.code === 'KeyR') nextReload = true;
     if (event.code === 'KeyE') nextInteract = true;
-    if (event.code === 'Digit1') nextWeapon = 'carbine';
+    if (event.code === 'Digit1') nextWeapon = primary;
     if (event.code === 'Digit2') nextWeapon = 'shotgun';
+    if (activeMode !== 'battle') return;
+    if (event.code === 'KeyH') battleHud.toggleHelp();
+    if (event.code === 'Tab') {
+      event.preventDefault();
+      playSound('ui-tab', .45);
+      battleHud.board(true);
+      battleHud.update(battle);
+    }
   });
-  window.addEventListener('keyup', event => keys.delete(event.code));
+  window.addEventListener('keyup', event => {keys.delete(event.code);if(event.code==='Tab')battleHud?.board(false);});
   window.addEventListener('blur', () => {
     clearControls();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -800,8 +942,13 @@ export async function startGame(settings, progress) {
     const active = state === 'playing';
     if (active) {
       camera.position.copy(player);
-      if (!mission.active && time >= roundLength - .01) {
+      if (activeMode === 'training' && time >= roundLength - .01) {
         finish();
+        return;
+      }
+      if(activeMode==='battle' && !battle.player.alive){
+        const outcome=battle.tickBattle(dt,{});
+        if(outcome)finish(outcome);
         return;
       }
       applyLook();
@@ -810,14 +957,15 @@ export async function startGame(settings, progress) {
       nextWeapon = '';
       if (nextReload) reload(time);
       if (nextJump && grounded && !wantsToCrouch()) {
+        if (activeMode === 'battle') playerFoley('jump', .55);
         verticalSpeed = jumpSpeed;
         grounded = false;
       }
       nextJump = nextReload = false;
       if (refilledAt && time >= refilledAt) {
         refilledAt = 0;
-        const transfer = mission.active ? Math.min(weapon.capacity - ammo, reserves[weaponId]) : weapon.capacity - ammo;
-        if (mission.active) reserves[weaponId] -= transfer;
+        const transfer = activeMode !== 'training' ? Math.min(weapon.capacity - ammo, reserves[weaponId]) : weapon.capacity - ammo;
+        if (activeMode !== 'training') reserves[weaponId] -= transfer;
         ammo += transfer;
         updateAmmo();
       }
@@ -825,15 +973,15 @@ export async function startGame(settings, progress) {
         const progress = 1 - (refilledAt - time) / weapon.reload;
         if (reloadSoundsPlayed === 0 && progress >= .22) {
           reloadSoundsPlayed = 1;
-          playSound('reload-out');
+          playerFoley('reload-out');
         }
         if (reloadSoundsPlayed === 1 && progress >= .77) {
           reloadSoundsPlayed = 2;
-          playSound('reload-in');
+          playerFoley(activeMode === 'battle' && weaponId === 'shotgun' ? 'shotgun-in' : 'reload-in');
         }
         if (reloadSoundsPlayed === 2 && progress >= .87) {
           reloadSoundsPlayed = 3;
-          playSound('reload-bolt');
+          playerFoley(activeMode === 'battle' && weaponId === 'shotgun' ? 'shotgun-pump' : 'reload-bolt');
         }
       }
       if (!grounded) {
@@ -843,6 +991,7 @@ export async function startGame(settings, progress) {
         const support = supportAt(player.x,player.z,previousFeet);
         if (jumpHeight <= support) {
           landing = Math.min(1, -verticalSpeed / jumpSpeed);
+          if (activeMode === 'battle') playerFoley('land', .3 + landing * .4);
           jumpHeight = support;
           verticalSpeed = 0;
           grounded = true;
@@ -882,7 +1031,7 @@ export async function startGame(settings, progress) {
         if (footstepDistance >= stepLength) {
           footstepDistance %= stepLength;
           const nearRail = Math.hypot(camera.position.x - 4.85, camera.position.z + 4.5) < 1.85;
-          playSound(isPuddle(camera.position.x, camera.position.z) ? 'step-water'
+          playerFoley(isPuddle(camera.position.x, camera.position.z) ? 'step-water'
             : nearRail ? 'step-metal' : 'step-concrete');
         }
       } else {
@@ -899,6 +1048,16 @@ export async function startGame(settings, progress) {
           finish(outcome);
           return;
         }
+      } else if(activeMode === 'battle'){
+        const dx = player.x-oldX, dz = player.z-oldZ;
+        const yaw = camera.rotation.y, cos = Math.cos(yaw), sin = Math.sin(yaw);
+        const outcome = battle.tickBattle(dt, {
+          x:player.x, y:player.y, z:player.z, yaw, pitch:camera.rotation.x, weapon:weaponId,
+          gait:stride, movingWeight:strideWeight, groundY:jumpHeight, readyWeight:1-sprint, aim, reloadProgress,
+          crouch:(standingHeight-eyeHeight)/(standingHeight-crouchingHeight),
+          travelX:(cos*dx-sin*dz)/(distance || 1), travelZ:(-cos*dz-sin*dx)/(distance || 1),
+        });
+        if(outcome){finish(outcome);return;}
       } else updateTarget(time);
       nextInteract = false;
     }
@@ -916,9 +1075,10 @@ export async function startGame(settings, progress) {
     const clearanceGoal = 1 - THREE.MathUtils.smoothstep(nearestSurface, .30, 1.24);
     weaponClearance = THREE.MathUtils.damp(weaponClearance, clearanceGoal, 22, dt);
     const aimGoal = Number(aimHeld && active && !refilledAt && weaponClearance < .24 && time >= switchStarted + switchDuration);
+    if (activeMode === 'battle' && aimGoal && aim === 0) playerFoley('aim-in', .4);
     aim = THREE.MathUtils.damp(aim, aimGoal, 18, dt);
     if (Math.abs(aim - aimGoal) < 0.001) aim = aimGoal;
-    const fov = 78 - 24 * aim;
+    const fov = 78 - (weaponId === 'l96' ? 53 : 24) * aim;
     if (camera.fov !== fov) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -934,12 +1094,19 @@ export async function startGame(settings, progress) {
     kick = decay * (kick * Math.cos(phase) + springY * Math.sin(phase));
     impacts.update(dt);
     explosions.update(dt);
-    const fired = active &&
-      (firePressed || (fireHeld && weapon.automatic)) && fire(time);
+    const inBattle = activeMode === 'battle';
+    burstHeat = Math.max(0, burstHeat - dt*1.9);
+    // Preserve a quick tap just before a weapon is ready, including the end of sprint.
+    if(inBattle && firePressed) bufferedTriggerUntil=time+95;
+    const fired = active && (firePressed || (inBattle && time<bufferedTriggerUntil) || (fireHeld && weapon.automatic)) && fire(time);
     firePressed = false;
     recoilPitch *= Math.exp(-15 * recoilDt);
     if (fired) {
-      const strength = weapon.recoil * (1 - 0.4 * aim);
+      bufferedTriggerUntil=0;
+      if(inBattle){
+        burstHeat=Math.min(1.6,burstHeat+(weapon.automatic ? .33 : .75));
+      }
+      const strength = weapon.recoil * (1 - 0.4 * aim) * (inBattle ? .89 + burstHeat*.23 : 1);
       kick = Math.min(strength, kick + 0.31 * strength);
       kickVelocity = Math.min(52 * strength, kickVelocity + 32 * strength);
       recoilPitch = Math.min(0.034 * strength, recoilPitch + 0.022 * strength);
@@ -987,13 +1154,24 @@ export async function startGame(settings, progress) {
     blaster.rotation.x -= weaponClearance * .44;
     blaster.rotation.x -= lowered * .45;
     blaster.rotation.z -= lowered * .29;
-    blaster.visible = lowered < .96;
+    if (activeMode === 'battle' && battle && time >= flashStarted && time - flashStarted < 450) {
+      shotMotion(muzzleMotion, weaponId, (time - flashStarted) / 1000, aim, battle.player.lastShot);
+      blaster.position.y += muzzleMotion.y;
+      blaster.position.z += muzzleMotion.z;
+      blaster.rotation.x += muzzleMotion.pitch;
+      blaster.rotation.y += muzzleMotion.yaw;
+      blaster.rotation.z += muzzleMotion.roll;
+    }
+    const scoped = weaponId === 'l96' && aim >= .85 && !battleHud?.watchingKillcam && state === 'playing';
+    range.classList.toggle('scoped', scoped);
+    blaster.visible = lowered < .96 && !scoped;
     poseReload(renderReload, aim, kick, time / 1000);
     worstWristError = Math.max(worstWristError, rig.wristError);
   }
 
   function updateHud() {
-    const canReload = !mission.active || reserves[weaponId] > 0;
+    if(activeMode === 'battle' && state === 'playing') battleHud.update(battle);
+    const canReload = activeMode === 'training' || reserves[weaponId] > 0;
     const ammoPrompt = refilledAt ? '正在换弹' : state !== 'playing' || ammo > Math.ceil(weapon.capacity * .2) ? ''
       : canReload ? 'R  换弹' : '备弹耗尽';
     writeText(reloadHint, ammoPrompt);
@@ -1002,7 +1180,7 @@ export async function startGame(settings, progress) {
     if (mission.active && (elapsed >= nextMissionHud || state === 'finished')) {
       nextMissionHud = elapsed + 100;
       const data = mission.snapshot(player);
-      const left = Math.max(0, Math.ceil(480 - data.time));
+      const left = Math.max(0, Math.ceil(missionSeconds - data.time));
       const clock = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
       writeText(waveLabel, '码头撤离　·　第 ' + data.wave + '/3 波');
       writeText(clockLabel, '行动剩余 ' + clock);
@@ -1079,7 +1257,7 @@ export async function startGame(settings, progress) {
     const frameMs = Math.max(0, now - lastFrame);
     const dt = Math.min(frameMs / 1000, .10);
     lastFrame = now;
-    if ((state === 'paused' || state === 'finished') && !needsRender) return;
+    if ((state === 'paused' || state === 'finished') && !needsRender && !battleHud?.watchingKillcam) return;
     renderer.info.reset();
     if (state === 'playing' && !simulatedInput) {
       accumulator += dt;
@@ -1101,11 +1279,19 @@ export async function startGame(settings, progress) {
     updateHud();
     const aimed = aim >= .8;
     const reticleHidden = aimed || elapsed < switchStarted + switchDuration;
+    if (activeMode === 'battle' && !reticleHidden) {
+      const focal = range.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      crosshair.style.setProperty('--spread', Math.min(60, 3 + currentSpread() * focal).toFixed(1) + 'px');
+    }
     dot.visible = aimed;
     if (crosshair.hidden !== reticleHidden) crosshair.hidden = reticleHidden;
     needsRender = false;
     rainTime.value = now / 1000;
     updateHarbor(now / 1000);
+    if(battleHud?.killerFrame && activeMode==='battle'){
+      try { if(renderKillerView(battle,battleHud.killerFrame)) return; }
+      catch { battleHud.close(); }
+    }
     reflection.render(camera, now);
     const nextShadowTick = mission.active ? 0 : Math.floor(elapsed / 100);
     if (nextShadowTick !== shadowTick) {
@@ -1117,13 +1303,18 @@ export async function startGame(settings, progress) {
 
   if (debugEnabled) {
     window.rangeDebug = {
-      reset(selected = 'training', difficulty = 'normal', seed = 42) {
+      startBattle(difficulty=selectedDifficulty,seed=42){this.reset('battle',difficulty,seed);},
+      spawnBot(team){return activeMode==='battle' && battle.spawnBot(team);},
+      forceKill(id){return activeMode==='battle' && battle.forceKill(id);},
+      damageActor(id,by,amount){return activeMode==='battle' && battle.damageActor(id,by,amount);},
+      getScoreboard(){return battle?.getScoreboard();},
+      getMatchState(){return battle?.getMatchState();},
+      getBattleStats(){return battle?.player.stats;},
+      getReplayState(){return {frames:battle?.replay.length??0,playing:battleHud?.playing??false};},
+      playKillcam(){if(battle)battleHud.startKillcam(battle.clip??battle.replay.clip(4.5));},
+      reset(selected = selectedMode === 'battle' ? 'battle' : 'training', difficulty = 'normal', seed = 42) {
         simulatedInput = true;
-        let randomState = seed >>> 0;
-        random = () => {
-          randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
-          return randomState / 4294967296;
-        };
+        seedRandom(seed);
         reset(selected, difficulty);
         state = 'playing';
         overlay.hidden = settlement.hidden = true;
@@ -1131,7 +1322,7 @@ export async function startGame(settings, progress) {
       },
       step(ticks = 1) {
         if (!simulatedInput) return;
-        const count = THREE.MathUtils.clamp(Math.trunc(ticks), 0, 36000);
+        const count = THREE.MathUtils.clamp(Math.round(activeMode==='battle'?ticks*60:ticks), 0, 36000);
         for (let i = 0; i < count && state === 'playing'; i++) {
           simulate(fixedStep);
           pose();
@@ -1195,7 +1386,7 @@ export async function startGame(settings, progress) {
   if (!canvas.requestPointerLock || matchMedia('(pointer: coarse)').matches) {
     showMenu(missionTitle, '进入游戏', '请使用带键盘和鼠标的桌面浏览器。');
   } else {
-    showMenu(missionTitle, '进入游戏', selectedMode === 'mission'
+    showMenu(missionTitle, '进入游戏', selectedMode === 'battle' ? '蓝队出战 · '+describeRule(battle.match)+'。按住 Tab 查看记分板，F 跳过阵亡回放。' : selectedMode === 'mission'
       ? '先到西侧读取数据终端，再去东侧关闭警报、到后场取电池。返回出发点的绿圈，守住 32 秒即可离港。按 M 查看路线。'
       : '场景已就绪。点击进入以锁定鼠标。');
     action.disabled = false;

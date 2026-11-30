@@ -5,10 +5,8 @@ import { missionRecord, missionStorageKey } from './local-records.js';
 import { createHostiles } from './hostile-soldiers.js';
 import { createDroneDesigns, createMissionProps } from './mission-visuals.js';
 
-export const weapons = {
-  carbine: { label: '卡宾枪', damage: 39, interval: 100, spread: .009, recoil: 1.3, capacity: 30, reserve: 210, reload: 1650, pellets: 1, automatic: true },
-  shotgun: { label: '霰弹枪', damage: 24, interval: 680, spread: .066, recoil: 2.5, capacity: 6, reserve: 42, reload: 2050, pellets: 8, automatic: false },
-};
+import {weapons} from './weapons.js';
+export {weapons};
 
 const types = {
   drone: { color: 0xfac17e, hp: 110, speed: 2.1, radius: .43, damage: 8, cadence: 2.8 },
@@ -30,6 +28,7 @@ const objectiveData = [
   ['返回撤离区', '出发点', 0, 3.4, 'exit', '撤离区', '#a0d8ad'],
 ];
 const holdSeconds = 32;
+export const missionSeconds = 480;
 const unlockAt = [80, 175, 270];
 const interactionRadius = 1.8, exitRadius = 1.5;
 
@@ -246,6 +245,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
 
   function tick(dt, player) {
     time += dt;
+    if (time >= missionSeconds - 1e-8) time = missionSeconds;
     hostiles.tick(dt, time, player, difficulties[difficulty]);
     const waveIndex = Math.min(2, Math.floor((time + .001) / 95));
     if (wave !== waveIndex) {
@@ -273,7 +273,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
       else extraction = Math.max(0, extraction - dt * .5);
       if (extraction >= holdSeconds && status === 'playing') status = 'won';
     }
-    if (time >= 480 && status === 'playing') status = 'timeout';
+    if (time === missionSeconds && status === 'playing') status = 'timeout';
     return status;
   }
 

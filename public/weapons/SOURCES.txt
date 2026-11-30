@@ -1,0 +1,5 @@
+M4A1 (m4) and L96A1 (l96) exported from the original Riposte: Frontline model builders.
+BenDBSS, MIT. Revision 31ca050d8ce59f4885c01a3237f68cdf186c9b60.
+https://github.com/BenDBSS/Riposte-Frontline-Source/blob/31ca050d8ce59f4885c01a3237f68cdf186c9b60/src/06k-modeles-base.js
+Meshes batched by material, with a separate magazine and original grip, sight and muzzle anchors.
+License: ../credits/riposte-frontline/LICENSE

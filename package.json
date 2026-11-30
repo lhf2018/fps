@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test:battle": "node --test scripts/battle.test.mjs",
+    "smoke:battle": "node scripts/browser-battle.mjs",
     "smoke": "node scripts/browser-smoke.mjs",
     "benchmark": "node scripts/browser-benchmark.mjs"
   },

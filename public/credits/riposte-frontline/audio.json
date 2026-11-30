@@ -1,0 +1,329 @@
+{
+  "upstream": "31ca050d8ce59f4885c01a3237f68cdf186c9b60",
+  "sources": {
+    "ffsl": {
+      "nom": "The Free Firearm Sound Library (pistes « Master Tracks » de maniement)",
+      "auteur": "Ben Jaszczak et al. (Still North Media)",
+      "licence": "CC0 1.0",
+      "url": "https://github.com/buddingmonkey/FreeFirearmsSFXLibrary",
+      "preuve": "LICENSE du dépôt : texte intégral « CC0 1.0 Universal » ; page OpenGameArt : « The team holds CC0 NO RIGHTS RESERVED for this library. It may be used without royalty or credit »"
+    },
+    "ffsl_tirs": {
+      "nom": "The Free Firearm Sound Library (pistes « Master Tracks » de tir)",
+      "auteur": "Ben Jaszczak et al. (Still North Media)",
+      "licence": "CC0 1.0",
+      "url": "https://github.com/buddingmonkey/FreeFirearmsSFXLibrary",
+      "preuve": "LICENSE du dépôt : texte intégral « CC0 1.0 Universal » ; page OpenGameArt : « The team holds CC0 NO RIGHTS RESERVED for this library, and it may be used without royalty or credit for any application, personal or professional »"
+    },
+    "filmmakersmanual": {
+      "nom": "« Bullet - Concrete Hit », « Bullet - Metal Hit », « Bullet - Hit Body » (bibliothèque « Valhalla », freesound 522307 à 522509)",
+      "auteur": "FilmmakersManual",
+      "licence": "CC0 1.0",
+      "url": "https://freesound.org/people/FilmmakersManual/",
+      "preuve": "README d'ArmorAlley (scottschiller) : « Bullet - Concrete Hit (2-4) ... by FilmmakersManual (CC0) », « Bullet - Metal Hit (2-4) ... (CC0) » ; fichiers *_license.txt de Mooses2k/SecretHistories ; sound/attributions.txt d'Aurora.3 : « part of \"Valhalla\", licensed under CC0 1.0 Universal »"
+    },
+    "hypersomnia": {
+      "nom": "Hypersomnia (dossier content/sfx)",
+      "auteur": "TeamHypersomnia",
+      "licence": "CC0 1.0",
+      "url": "https://github.com/TeamHypersomnia/Hypersomnia/tree/master/hypersomnia/content/sfx",
+      "preuve": "hypersomnia/content/README.md : « All Hypersomnia game assets (i.e. *everything* under content/) are CC0 (Public Domain) »"
+    },
+    "kenney": {
+      "nom": "Kenney « RPG Audio », « Foley Sounds », « Impact Sounds »",
+      "auteur": "Kenney (www.kenney.nl)",
+      "licence": "CC0 1.0",
+      "url": "https://github.com/series-ai/jam-ready-assets",
+      "preuve": "License.txt de chaque pack : « License: (Creative Commons Zero, CC0) http://creativecommons.org/publicdomain/zero/1.0/ »"
+    },
+    "kenney_ui_audio": {
+      "nom": "Kenney « UI Audio » (miroir Godot de Calinou)",
+      "auteur": "Kenney (www.kenney.nl)",
+      "licence": "CC0 1.0",
+      "url": "https://github.com/Calinou/kenney-ui-audio",
+      "preuve": "addons/kenney_ui_audio/LICENSE.txt : « UI SFX Set by Kenney Vleugels (Kenney.nl) ... License (Creative Commons Zero, CC0) http://creativecommons.org/publicdomain/zero/1.0/ »"
+    },
+    "mlsulli": {
+      "nom": "« Body Hits_Concrete » (freesound 234853)",
+      "auteur": "mlsulli",
+      "licence": "CC0 1.0",
+      "url": "https://freesound.org/people/mlsulli/sounds/234853/",
+      "preuve": "README d'ArmorAlley (scottschiller), section Sounds : « Body Hits_Concrete.wav by mlsulli (CC0) »"
+    },
+    "nox": {
+      "nom": "NOX SOUND « Footsteps - Essentials »",
+      "auteur": "Nox_Sound",
+      "licence": "CC0 1.0",
+      "url": "https://github.com/helzpont/home4/tree/main/assets/audio/Footsteps_Essentials_NOX_SOUND",
+      "preuve": "Essentials_Series_README.pdf livré avec le pack : « All these sounds are under CC0 license. »"
+    }
+  },
+  "sons": [
+    {
+      "id": "g_far_rifle-1",
+      "pack": "armes",
+      "source": "ffsl_tirs",
+      "fichier": "Master Tracks/AR-15/D_25.wav",
+      "detail": "prise « far distance, front of shooter », tir à 0,745 s (canal gauche), 2,4 s au plus ; passe-haut 45 Hz, pointe rabotée de 3 dB, fin coupée sous -75 dB, fondu"
+    },
+    {
+      "id": "g_far_shotgun-1",
+      "pack": "armes",
+      "source": "ffsl_tirs",
+      "fichier": "Master Tracks/Nova/O_15.wav",
+      "detail": "prise « far distance, front of shooter », tir à 1,092 s (canal droit), 2,4 s au plus ; passe-haut 45 Hz, pointe rabotée de 3 dB, fin coupée sous -75 dB, fondu"
+    },
+    {
+      "id": "f_magout_rifle-1",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "AR-15/D_5.wav",
+      "detail": "AR-15 : bouton puis chargeur plein retiré (D_5, 1,226-1,83 s) ; passe-haut 80 Hz, mono, début à l'attaque, fondu ; niveau aligné sur les autres variantes (-2,2 dB)"
+    },
+    {
+      "id": "f_magout_rifle-2",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "AK-47/C_11.wav",
+      "detail": "AK-47 : levier puis chargeur retiré (C_11, 0,29-0,91 s) ; passe-haut 80 Hz, mono, début à l'attaque, fondu"
+    },
+    {
+      "id": "f_magin_rifle-1",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "AR-15/D_4.wav",
+      "detail": "AR-15 : chargeur plein enclenché (D_4, extrait 1,24-1,79 s, début sur le premier clac, second clac 22 ms plus tard) ; passe-haut 80 Hz, mono, début à l'attaque, fondu"
+    },
+    {
+      "id": "f_magin_rifle-2",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "AK-47/C_10.wav",
+      "detail": "AK-47 : chargeur enclenché (C_10, extrait 0,27-0,82 s coupé à l'attaque : le clac ouvre le son) ; passe-haut 80 Hz, mono, début à l'attaque, fondu"
+    },
+    {
+      "id": "f_pump-1",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "Nova/O_6.wav",
+      "detail": "Benelli Nova : pompe aller-retour (O_6, 1,01-1,61 s) ; passe-haut 80 Hz, mono, début à l'attaque, fondu"
+    },
+    {
+      "id": "f_bolt-1",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "Tikka/W_16.wav",
+      "detail": "Tikka T3 : cycle complet du verrou (W_16, 0,27-1,67 s) ; silences entre les 4 temps raccourcis à 50 ms, passe-haut 80 Hz ; niveau aligné sur les autres variantes (-0,1 dB)"
+    },
+    {
+      "id": "f_bolt-2",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "Mosin Nagant/M_14.wav",
+      "detail": "Mosin-Nagant : cycle complet du verrou (M_14, 0,53-1,88 s) ; silences entre les 4 temps raccourcis à 50 ms, passe-haut 80 Hz"
+    },
+    {
+      "id": "f_shell-1",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "Nova/O_3.wav",
+      "detail": "Benelli Nova : cartouche poussée dans le tube (O_3, prise 1, 1,53-1,95 s) ; silences raccourcis, passe-haut 80 Hz"
+    },
+    {
+      "id": "f_shell-2",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "Nova/O_3.wav",
+      "detail": "Benelli Nova : cartouche poussée dans le tube (O_3, prise 3, 11,76-12,26 s) ; silences raccourcis, passe-haut 80 Hz"
+    },
+    {
+      "id": "f_draw-1",
+      "pack": "foley",
+      "source": "hypersomnia",
+      "fichier": "standard_gun_draw.ogg",
+      "detail": "Hypersomnia standard_gun_draw + sangle Kenney clothBelt2 (-10 dB) ; passe-haut, 0,5 s"
+    },
+    {
+      "id": "f_draw-1",
+      "pack": "foley",
+      "source": "kenney",
+      "fichier": "kenney-rpg-audio/audio/Audio/clothBelt2.ogg",
+      "detail": "couche de sangle"
+    },
+    {
+      "id": "f_stow-1",
+      "pack": "foley",
+      "source": "hypersomnia",
+      "fichier": "standard_holster.ogg",
+      "detail": "standard_holster, passe-haut 90 Hz, 0,5 s"
+    },
+    {
+      "id": "f_ads-1",
+      "pack": "foley",
+      "source": "kenney",
+      "fichier": "kenney-rpg-audio/audio/Audio/cloth2.ogg",
+      "detail": "tissu Kenney cloth2 + clic de sûreté AR-15 (D_20) (-9 dB, à 60 ms), passe-haut 250 Hz"
+    },
+    {
+      "id": "f_ads-1",
+      "pack": "foley",
+      "source": "ffsl",
+      "fichier": "AR-15/D_20.wav",
+      "detail": "couche de clic"
+    },
+    {
+      "id": "s_concrete-1",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Tile/Footsteps_Tile_Run/Footsteps_Tile_Run_01.wav",
+      "detail": "un pas, béton/carrelage, aigus relevés (+5 dB à 3,5 kHz) ; passe-haut 90 Hz, 0,30 s"
+    },
+    {
+      "id": "s_concrete-2",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Tile/Footsteps_Tile_Run/Footsteps_Tile_Run_02.wav",
+      "detail": "un pas, béton/carrelage, aigus relevés (+5 dB à 3,5 kHz) ; passe-haut 90 Hz, 0,30 s ; niveau aligné sur les autres variantes (-0,9 dB)"
+    },
+    {
+      "id": "s_concrete-3",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Tile/Footsteps_Tile_Run/Footsteps_Tile_Run_05.wav",
+      "detail": "un pas, béton/carrelage, aigus relevés (+5 dB à 3,5 kHz) ; passe-haut 90 Hz, 0,30 s"
+    },
+    {
+      "id": "s_water-1",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Water/Footsteps_Water_Walk/Footsteps_WaterV1_Walk_03.wav",
+      "detail": "un pas, pataugeage dans une flaque ; passe-haut 80 Hz, 0,35 s ; niveau aligné sur les autres variantes (-1,9 dB)"
+    },
+    {
+      "id": "s_water-2",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Water/Footsteps_Water_Walk/Footsteps_WaterV1_Walk_05.wav",
+      "detail": "un pas, pataugeage dans une flaque ; passe-haut 80 Hz, 0,35 s ; niveau aligné sur les autres variantes (-1,9 dB)"
+    },
+    {
+      "id": "s_metal-1",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Metal/Footsteps_Metal_Run/Footsteps_MetalV1_Run_03.wav",
+      "detail": "un pas sur tôle : passe-haut 110 Hz, +5 dB à 2,5 kHz, -3 dB à 180 Hz + cliquetis de grillage footstep_fence_1.ogg (passe-haut 1,8 kHz, -12 dB)"
+    },
+    {
+      "id": "s_metal-1",
+      "pack": "foley",
+      "source": "hypersomnia",
+      "fichier": "footstep_fence_1.ogg",
+      "detail": "couche de grillage"
+    },
+    {
+      "id": "s_metal-2",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Metal/Footsteps_Metal_Run/Footsteps_MetalV1_Run_08.wav",
+      "detail": "un pas sur tôle : passe-haut 110 Hz, +5 dB à 2,5 kHz, -3 dB à 180 Hz + cliquetis de grillage footstep_fence_2.ogg (passe-haut 1,8 kHz, -12 dB)"
+    },
+    {
+      "id": "s_metal-2",
+      "pack": "foley",
+      "source": "hypersomnia",
+      "fichier": "footstep_fence_2.ogg",
+      "detail": "couche de grillage"
+    },
+    {
+      "id": "s_jump-1",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Tile/Footsteps_Tile_Jump/Footsteps_Tile_Jump_Start_03.wav",
+      "detail": "impulsion NOX Jump_Start (début au premier appui franc) + cliquetis d'équipement (-8 dB)"
+    },
+    {
+      "id": "s_jump-1",
+      "pack": "foley",
+      "source": "kenney",
+      "fichier": "kenney-rpg-audio/audio/Audio/clothBelt2.ogg",
+      "detail": "couche d'équipement"
+    },
+    {
+      "id": "s_land-2",
+      "pack": "foley",
+      "source": "nox",
+      "fichier": "Footsteps_Rock/Footsteps_Rock_Jump/Footsteps_Rock_Jump_Land_03.wav",
+      "detail": "réception NOX Jump_Land + cliquetis d'équipement (-9 dB)"
+    },
+    {
+      "id": "s_land-2",
+      "pack": "foley",
+      "source": "kenney",
+      "fichier": "kenney-rpg-audio/audio/Audio/beltHandle2.ogg",
+      "detail": "couche d'équipement"
+    },
+    {
+      "id": "s_land-2",
+      "pack": "foley",
+      "source": "kenney",
+      "fichier": "kenney-rpg-audio/audio/Audio/cloth4.ogg",
+      "detail": "couche d'équipement"
+    },
+    {
+      "id": "p_hurt-1",
+      "pack": "foley",
+      "source": "filmmakersmanual",
+      "fichier": "522316__filmmakersmanual__bullet-hit-body-2.wav",
+      "detail": "balle dans la chair (passe-bande 90 Hz-2,2 kHz, décroissance 70 ms) + coup de poing Kenney kenney-impact-sounds/audio/Audio/impactPunch_heavy_000.ogg (passe-bas 1,5 kHz, -3 dB) + cuir lâché Kenney dropLeather (gilet, -9 dB) + harmoniques 180-900 Hz (-10 dB)"
+    },
+    {
+      "id": "p_hurt-1",
+      "pack": "foley",
+      "source": "kenney",
+      "fichier": "kenney-impact-sounds/audio/Audio/impactPunch_heavy_000.ogg",
+      "detail": "couches de coup et de gilet (dropLeather)"
+    },
+    {
+      "id": "p_hurt-2",
+      "pack": "foley",
+      "source": "filmmakersmanual",
+      "fichier": "522315__filmmakersmanual__bullet-hit-body-3.wav",
+      "detail": "balle dans la chair (passe-bande 90 Hz-2,2 kHz, décroissance 70 ms) + coup de poing Kenney kenney-impact-sounds/audio/Audio/impactPunch_heavy_001.ogg (passe-bas 1,5 kHz, -3 dB) + cuir lâché Kenney dropLeather (gilet, -9 dB) + harmoniques 180-900 Hz (-10 dB)"
+    },
+    {
+      "id": "p_hurt-2",
+      "pack": "foley",
+      "source": "kenney",
+      "fichier": "kenney-impact-sounds/audio/Audio/impactPunch_heavy_001.ogg",
+      "detail": "couches de coup et de gilet (dropLeather)"
+    },
+    {
+      "id": "p_down",
+      "pack": "foley",
+      "source": "mlsulli",
+      "fichier": "234853__mlsulli__body-hits-concrete_4.wav",
+      "detail": "coup final : corps sur béton -3 demi-tons + coup de poing Kenney -4 demi-tons + choc mou Kenney, passe-bas 2,5 kHz + harmoniques 110-500 Hz (-9 dB)"
+    },
+    {
+      "id": "p_down",
+      "pack": "foley",
+      "source": "kenney",
+      "fichier": "kenney-impact-sounds/audio/Audio/impactPunch_heavy_000.ogg",
+      "detail": "couches graves"
+    },
+    {
+      "id": "ui_tab-1",
+      "pack": "ui",
+      "source": "kenney_ui_audio",
+      "fichier": "switch1.wav",
+      "detail": "switch1 (tic) + glissement de crosse AR-15 FFSL D_17 (11,605-11,745 s, passe-bande 700 Hz-9 kHz, -10 dB, à 10 ms)"
+    },
+    {
+      "id": "ui_tab-1",
+      "pack": "ui",
+      "source": "ffsl",
+      "fichier": "AR-15/D_17.wav",
+      "detail": "couche de glissement"
+    }
+  ]
+}

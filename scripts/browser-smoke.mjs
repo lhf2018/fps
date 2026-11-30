@@ -44,13 +44,14 @@ try {
   const requests = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   await screenshot(page, 'verified-launcher-night');
-  await page.locator('#mode').selectOption('mission');
-  await page.locator('#difficulty').selectOption('easy');
-  await page.getByRole('radio', { name: '白天' }).check();
-  await page.locator('#graphics summary').click();
+  await page.getByRole('button', {name:'画面设置'}).click();
+  await page.getByRole('radio', { name:'白天' }).check();
   await page.locator('select[name="quality"]').selectOption('performance');
   await page.locator('select[name="quality"]').selectOption('high');
-  await page.locator('#graphics summary').click();
+  await page.getByRole('button', {name:'返回',exact:true}).click();
+  await page.getByRole('button', {name:'单人游戏'}).click();
+  await page.locator('[data-mode="mission"]').click();
+  await page.locator('#difficulty').selectOption('easy');
   assert.equal(await page.locator('canvas').count(), 0);
   assert.ok(!requests.some(url => /\/game\.js|\/materials\/|\/characters\/|\/hands\//.test(url)));
   const initialRequests = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name));
@@ -113,9 +114,12 @@ try {
   await screenshot(page, 'verified-custom-gloves-ads');
 
   await page.goto(new URL('./?quality=high&debug=1', base).href);
+  await page.getByRole('button',{name:'画面设置'}).click();
   assert.equal(await page.getByRole('radio', { name: '白天' }).isChecked(), true);
   await page.getByRole('radio', { name: '夜晚' }).check();
-  await page.locator('#mode').selectOption('training');
+  await page.locator('.menu-back').click();
+  await page.getByRole('button', {name:'单人游戏'}).click();
+  await page.locator('[data-mode="training"]').click();
   await page.locator('#launch').click();
   await page.locator('#action:enabled').waitFor({ timeout: 90000 });
   assert.equal(await page.evaluate(() => rangeDebug.stats().light), 'night');
@@ -442,7 +446,7 @@ try {
   assert.ok(exploration.edge[0] < -26 && exploration.edge[0] > -27, JSON.stringify(exploration));
   await screenshot(page, 'verified-quay-fence');
 
-  const victory = await page.evaluate(() => {
+  function playMission(completeObjectives) {
     const d = rangeDebug;
     d.reset('mission', 'easy');
     const stations = [[-5.3, -3], [14, -16], [-13.2, -28.4]];
@@ -466,8 +470,14 @@ try {
       const live = d.stats();
       const mission = live.mission;
       if (live.state !== 'playing') break;
+      if (!completeObjectives && live.elapsed >= 480000 - 100) {
+        while (d.stats().elapsed < 480000 - 1000 / 60 - .01) d.step();
+        const beforeDeadline = d.stats();
+        d.step();
+        return { beforeDeadline, final: d.stats() };
+      }
       waves.add(mission.wave);
-      if (mission.objective < 3 && mission.time >= 81 + 95 * mission.objective) {
+      if (completeObjectives && mission.objective < 3 && mission.time >= 81 + 95 * mission.objective) {
         const station = stations[mission.objective];
         if (!d.place(...station)) throw Error('Station is blocked: ' + station);
         if (d.stats().mission.hint !== '按 E ' + mission.task) throw Error('Missing interaction prompt');
@@ -510,7 +520,8 @@ try {
     }
     return { shotgun, seen: [...seen], waves: [...waves], visited, extractionArrivals, witness,
       final: d.stats(), record: localStorage.getItem('range60.mission.v1') };
-  });
+  }
+  const victory = await page.evaluate(playMission, true);
   assert.equal(victory.shotgun.weapon, 'shotgun');
   assert.equal(victory.shotgun.ammo, 5);
   assert.ok(victory.shotgun.confirmedHits > 0);
@@ -534,6 +545,17 @@ try {
   });
   assert.equal(death.state, 'finished');
   assert.equal(death.mission.status, 'dead');
+  assert.equal(await page.locator('#settlement-reason').isVisible(), false);
+  const timeout = await page.evaluate(playMission, false);
+  assert.equal(timeout.beforeDeadline.state, 'playing');
+  assert.ok(Math.abs(timeout.beforeDeadline.elapsed - (480000 - 1000 / 60)) < .01);
+  assert.equal(timeout.final.mission.time, 480);
+  assert.equal(timeout.final.mission.status, 'timeout');
+  assert.equal(await page.locator('#settlement-title').textContent(), '任务失败 · 超时');
+  assert.match(await page.locator('#settlement-reason').textContent(), /8 分钟.*未能撤离.*读取终端/);
+  assert.equal(await page.locator('#next-round').textContent(), '重试任务');
+  assert.equal(await page.locator('#return-menu').isVisible(), true);
+  await screenshot(page, 'verified-mission-timeout');
   if (!process.env.RANGE_HEADLESS) {
     await enter(page, '#next-round');
     assert.equal(await page.evaluate(() => rangeDebug.stats().mission.health), 100);
@@ -545,7 +567,7 @@ try {
   } else {
     await page.locator('#return-menu').click();
   }
-  await page.locator('#launch:visible').waitFor();
+  await page.getByRole('button',{name:'单人游戏'}).waitFor();
   assert.equal(await page.locator('canvas').count(), 0);
   await page.close();
 

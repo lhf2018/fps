@@ -149,8 +149,8 @@ export async function createDockMaterials(renderer) {
     }, { metalness: 1, bumpScale: 0.014, paint: (ctx, w, h) => paintContainer(ctx, w, h, label, number) });
   }
 
-  const floor = new THREE.MeshStandardMaterial({...paving, roughness:1, envMapIntensity:.68});
-  floor.normalScale.set(.64,.64);
+  const floor = new THREE.MeshStandardMaterial({...paving, color:0xbdbbb5, roughness:.93, envMapIntensity:.77});
+  floor.normalScale.set(.9,.9);
   const wall = new THREE.MeshStandardMaterial({...concrete, color:0xa1acaf, roughness:.88});
   const galvanized = new THREE.MeshStandardMaterial({...sheet, roughness:.91, metalness:.53});
   galvanized.normalScale.set(.66,.66);

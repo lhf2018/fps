@@ -1,5 +1,53 @@
 # Range 60 升级验证
 
+## 团队竞技验收（2026-11-30）
+
+基线在现有工作树上执行。依赖安装和生产构建成功，原有碎片物理测试 3/3 通过。Vite 构建保留游戏主包超过 500 kB 的提示。
+
+### 复现
+
+启动开发服务器后，依次运行以下命令。浏览器脚本使用已安装的 Playwright Chromium。多个有界面浏览器同时运行时会争夺窗口焦点。
+
+```sh
+npm run build
+node --test scripts/debris-physics.test.mjs scripts/battle.test.mjs
+npm run smoke
+npm run smoke:battle
+npm run benchmark
+```
+
+团队规则测试 8/8 通过，覆盖距离与部位伤害、友伤、保护、助攻时窗、立即计分、复活参数、胜负与平局、出生点评分、环形缓冲覆盖、版本与容量检查、损坏和配额失败回退，旧撤离战绩读取，以及 AI 脱离视线后的目标记忆与巡逻。
+
+Playwright 使用真实启动页、鼠标锁定和 Tab 键。为复现特定战况，脚本固定种子、调整测试机位、使用真实武器的射线判定取得玩家击杀，再通过调试接口触发玩家阵亡。阵亡后 0.10 秒仍处于死亡状态，累计 0.24 秒已恢复生命且带有保护，击杀者视角铺满整个游戏窗口。脚本验证了跳过和自动退出回放，并检查敌兵倒地后在 AI 复活时仍留在死亡位置。一次 12 人对局在模拟时间 144.4 秒以蓝队 50 比 43 结束，结算、战绩写入、回放控制通过断言。
+
+原有浏览器冒烟通过，撤离在模拟时间 303.1 秒完成，浏览器错误为零。性能脚本在 RTX 3080 / ANGLE D3D11 上验证 60 秒训练和团队竞技。团队竞技等待双方开始交战并产生击杀后采样 3.5 秒。
+
+| 画质 | 帧样本 | P50 | P95 | 渲染比例 |
+| --- | ---: | ---: | ---: | ---: |
+| 1280×720 性能档 | 211 | 16.7 ms | 16.8 ms | 0.68 |
+| 1920×1080 高画质 | 211 | 16.7 ms | 16.7 ms | 1.0 |
+
+### 截图
+
+| 场景 | 截图 |
+| --- | --- |
+| 入口及实战 | [启动页](docs/battle/battle-01-launcher.jpg) · [HUD](docs/battle/battle-02-hud.jpg) · [AI 交战](docs/battle/battle-03-engagement.jpg) · [玩家击杀](docs/battle/battle-04-player-kill.jpg) · [敌兵倒地](docs/battle/battle-04-enemy-down.jpg) |
+| 死亡与复活 | [阵亡](docs/battle/battle-05-death.jpg) · [复活保护](docs/battle/battle-06-protection.jpg) · [Killcam](docs/battle/battle-07-killcam.jpg) |
+| 战绩与回放 | [Tab 记分板](docs/battle/battle-08-scoreboard.jpg) · [结算](docs/battle/battle-09-settlement.jpg) · [最近回放](docs/battle/battle-10-replay.jpg) |
+| 原有模式 | [60 秒训练](docs/battle/11-training.jpg) · [码头撤离](docs/battle/12-extraction.jpg) |
+
+### 调试接口与文件
+
+在开发服务器打开 `/play.html?mode=battle&debug=1` 后，使用 `window.rangeDebug.startBattle('normal', 42)` 启动固定种子的比赛。`step(seconds)` 在团队模式按秒推进，其他模式保留原有的帧数参数。玩家 ID 为 0。`getMatchState()` 返回生命、队伍、位置、保护截止时间与比分。`getScoreboard()` 和 `getBattleStats()` 提供排名和武器统计。`damageActor(targetId, attackerId, amount)` 经过正常伤害规则。`forceKill(id)` 可直接制造阵亡以检查复活。`playKillcam()`、`getReplayState()` 用于检查回放。完整调用示例见 `scripts/browser-battle.mjs`。
+
+- 模式入口和原有循环接入在 `index.html`、`launch-settings.js`、`launcher.js`、`game.js`。
+- 比赛、计分、AI、地图与复活在 `battle-mode.js`、`battle-combat.js`、`battle-ai.js`、`battle-map.js`、`battle-spawn.js`。行走网格由 `hostile-soldiers.js` 和 `mission.js` 提供。
+- 武器参数在 `weapons.js`，人物与世界武器模型复用 `dock-soldiers.js`、`viewmodel.js`。
+- HUD、战绩和回放在 `battle-hud.js`、`style.css`、`local-records.js`、`battle-replay.js`、`battle-killcam.js`、`battle-archive.js`。比赛按 60 Hz 推进，位置与视角按约 30 Hz 采样，全屏回放在相邻采样之间插值，致命一击后短暂停留以显示倒地动作。最近回放保留至多 1800 帧和 8192 个事件，序列化结果限制在 160 万字符。
+- `package.json` 增加逻辑与浏览器测试入口，`scripts/browser-benchmark.mjs` 增加两档画质的团队交战采样。
+
+人工体验项包括连续游玩时的鼠标手感、交战音量、各难度平衡与出生点受压频率。浏览器验证已覆盖桌面 Pointer Lock。
+
 ## Three.js r180 实测
 
 在 RTX 3080、Chromium、ANGLE D3D11 上分别用 r170 和 r180 截取 1440×900 日间任务画面。相同机位、同一名士兵、渲染比例 1，升级前单帧为 436 次绘制、352194 个三角形，升级后为 447 次绘制、371038 个三角形。

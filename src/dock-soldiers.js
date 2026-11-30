@@ -57,7 +57,18 @@ function createRig(model, root) {
   const axis = new THREE.Vector3(), bend = new THREE.Vector3(), first = new THREE.Vector3(), second = new THREE.Vector3();
   const endGoal = new THREE.Vector3(), rigGoal = new THREE.Vector3(), pole = new THREE.Vector3();
   const worldTurn = new THREE.Quaternion(), parentTurn = new THREE.Quaternion();
-  const muzzlePoint = new THREE.Vector3();
+  const muzzlePoint = new THREE.Vector3(), footGoal = new THREE.Vector3();
+  const footRotation = new THREE.Quaternion(), rootRotation = new THREE.Quaternion();
+  const pitchAxis = new THREE.Vector3(1,0,0), yawAxis = new THREE.Vector3(0,1,0);
+  for(const leg of legs){
+    if(!leg)continue;
+    leg.restFoot = leg.tip.getWorldQuaternion(new THREE.Quaternion());
+    const toe = leg.tip.children.find(child=>child.isBone);
+    if(toe){
+      const forward = root.worldToLocal(toe.getWorldPosition(new THREE.Vector3())).sub(leg.floor);
+      leg.restFoot.premultiply(footRotation.setFromAxisAngle(yawAxis,-.72*Math.atan2(forward.x,forward.z)));
+    }
+  }
 
   function chain(upper, lower, tip) {
     if (!upper || !lower || !tip) return null;
@@ -85,7 +96,7 @@ function createRig(model, root) {
     const length = axis.length();
     if (length < 1e-5) return;
     axis.multiplyScalar(1 / length);
-    const reach = THREE.MathUtils.clamp(length, Math.abs(a - b) + .008, a + b - .008);
+    const reach = THREE.MathUtils.clamp(length, Math.abs(a - b) + .002, a + b - .002);
     const along = (a * a - b * b + reach * reach) / (2 * reach);
     bend.copy(poleDirection).addScaledVector(axis, -poleDirection.dot(axis)).normalize();
     rigGoal.copy(shoulder).addScaledVector(axis, along).addScaledVector(bend, Math.sqrt(Math.max(0, a * a - along * along)));
@@ -96,17 +107,27 @@ function createRig(model, root) {
     turn(lower, first.subVectors(end, joint), second.subVectors(endGoal, joint));
   }
 
-  return function pose(gun, gait, moving, crouch, pitch) {
+  return function pose(gun, gait, moving, crouch, pitch, travelX, travelZ, cycleLength) {
+    root.getWorldQuaternion(rootRotation);
     for (let i = 0; i < legs.length; i++) {
       const leg = legs[i];
       if (!leg) continue;
-      const step = gait + i * Math.PI;
-      const goal = rigGoal.copy(leg.floor);
-      goal.z += Math.cos(step) * .27 * moving;
-      goal.y += Math.max(0, Math.sin(step)) * .15 * moving;
-      root.localToWorld(goal);
+      const phase=(gait/(2*Math.PI)+i*.5)%1;
+      const swing=Math.max(0,phase*2-1);
+      // On the support half-cycle the boot travels backwards exactly as far as the root advances.
+      const along=(phase<.5 ? .25-phase : -.25+.5*swing*swing*(3-2*swing))*cycleLength*moving;
+      const lift=Math.sin(swing*Math.PI)**2;
+      footGoal.copy(leg.floor);
+      footGoal.x += travelX*along;
+      footGoal.z += travelZ*along;
+      footGoal.y += lift*.084*moving;
+      root.localToWorld(footGoal);
       pole.set(i ? .10 : -.10, .06, 1).applyQuaternion(root.quaternion);
-      solve(leg, goal, pole);
+      solve(leg, footGoal, pole);
+      leg.tip.parent.getWorldQuaternion(parentTurn).invert();
+      leg.tip.quaternion.copy(parentTurn).multiply(rootRotation)
+        .multiply(footRotation.setFromAxisAngle(pitchAxis,.16*Math.sin(swing*2*Math.PI)*moving*travelZ))
+        .multiply(leg.restFoot);
     }
     for (let i = 0; i < hands.length; i++) {
       muzzlePoint.set(i ? .016 : -.028, i ? -.046 : -.061, i ? .275 : -.045);
@@ -155,8 +176,11 @@ export async function loadDockSoldiers() {
   }
   const binding = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edgePoints,true),48,.027,6,true);
   const bindingMaterial = new THREE.MeshStandardMaterial({color:0x464637,roughness:.81});
+  const loader = new THREE.TextureLoader();
+  const [clothColor,clothNormal]=await Promise.all(['field-ripstop.webp','field-ripstop-normal.webp']
+    .map(name=>loader.loadAsync('/materials/'+name)));
   const helmetCover = new THREE.MeshStandardMaterial({
-    map: await new THREE.TextureLoader().loadAsync('/materials/field-ripstop.webp'),
+    map: clothColor, normalMap:clothNormal, normalScale:new THREE.Vector2(.42,.42),
     color:0xc0baa2, roughness:.91, side:THREE.DoubleSide,
   });
   helmetCover.map.colorSpace = THREE.SRGBColorSpace;
@@ -164,9 +188,13 @@ export async function loadDockSoldiers() {
   const bounds = new THREE.Box3().setFromObject(scene, true);
   const center = bounds.getCenter(new THREE.Vector3());
   const scale = 1.82 / (bounds.max.y - bounds.min.y);
+  // Shared geometry for the stitched band, clips and rectangular front mount.
+  const helmetTrim = new THREE.MeshStandardMaterial({color:0x373a32,roughness:.71,metalness:.22});
+  const mountShape=new RoundedBoxGeometry(.46,.32,.14,2,.035);
+  const railShape=new RoundedBoxGeometry(.11,.18,.79,2,.045);
   const shadowMaterial = new THREE.MeshBasicMaterial({ map: contactMap(), transparent: true, depthWrite: false });
   const shadowPlane = new THREE.PlaneGeometry(.89, .68);
-  return Array.from({ length: 3 }, () => {
+  function createSoldier(shotgun = null) {
     const root = new THREE.Group();
     const model = clone(scene);
     model.scale.multiplyScalar(scale);
@@ -175,6 +203,11 @@ export async function loadDockSoldiers() {
     const body = new THREE.Group();
     body.add(model);
     const weapon = rifle();
+    if(shotgun){
+      for(const part of weapon.group.children) if(part!==weapon.muzzle) part.visible=false;
+      weapon.group.add(shotgun);
+      weapon.muzzle.position.z=.63;
+    }
     body.add(weapon.group);
     root.add(body);
     root.updateMatrixWorld(true);
@@ -186,6 +219,16 @@ export async function loadDockSoldiers() {
       const size = bounds.getSize(new THREE.Vector3());
       const helmet = new THREE.Mesh(shell,helmetCover);
       helmet.add(new THREE.Mesh(binding,bindingMaterial));
+      const mount=new THREE.Mesh(mountShape,helmetTrim);
+      mount.position.set(0,.35,.86);
+      mount.rotation.x=-.24;
+      helmet.add(mount);
+      for(const side of [-1,1]){
+        const rail=new THREE.Mesh(railShape,helmetTrim);
+        rail.position.set(side*.88,.06,-.03);
+        rail.rotation.z=side*.09;
+        helmet.add(rail);
+      }
       helmet.scale.set(size.x*.67,.098,size.z*.47);
       helmet.position.set(center.x,bounds.max.y-.066,center.z-size.z*.045);
       root.add(helmet);
@@ -207,21 +250,37 @@ export async function loadDockSoldiers() {
         model.position.y = baseHeight;
         weapon.flash.visible = false;
       },
+      get fallAngle() { return body.rotation.x; },
       fall(amount, sign) {
+        body.rotation.y = 0;
         body.rotation.x = -1.43 * amount;
         body.rotation.z = sign * (.36 * amount + .11 * Math.sin(amount * Math.PI));
         body.position.y = .09 * amount;
         model.position.y = baseHeight;
         weapon.flash.visible = false;
       },
-      pose(gait, moving, crouch, pitch, recoil, flinch = 0, side = 1) {
-        body.rotation.x = -.10 * flinch;
-        body.rotation.z = side * .12 * flinch;
-        model.position.y = baseHeight - crouch * .34 + Math.abs(Math.sin(gait)) * .026 * moving;
-        weapon.group.position.set(-.15, 1.39 - crouch * .34, .135 - recoil * .049);
-        weapon.group.rotation.set(pitch + recoil * .09, crouch * .05, -.07);
-        pose(weapon.group, gait, moving, crouch, pitch);
+      pose(gait, moving, crouch, pitch, recoil, flinch = 0, side = 1, travelX=0, travelZ=1, cycleLength=1.28, ready=1) {
+        body.rotation.x = -.16 * flinch;
+        const lateral = moving * travelX;
+        body.rotation.z = side * .12 * flinch - lateral * .085;
+        body.rotation.y = -.18 * lateral;
+        body.rotation.x += .045 * moving - .045 * recoil;
+        // Riposte's procedural support-leg shift and bob, retargeted to the GLB's pelvis.
+        const mid = gait - .52 * Math.PI;
+        const rise = (Math.cos(2 * mid) * .022 * (1 - .4 * ready) - .02 - .035 * ready) * moving;
+        body.rotation.z -= Math.cos(mid) * .045 * moving;
+        model.position.y = baseHeight - crouch * .34 + rise;
+        weapon.group.position.set(-.15, 1.39 - crouch * .34 + rise*.75, .135 - recoil * .049);
+        const low = 1 - ready;
+        weapon.group.position.y -= low * .17;
+        weapon.group.rotation.set(pitch + low * .48 + recoil * .09, crouch * .05 + lateral * .18, -.07 - low * .12);
+        model.position.x = -center.x * scale - Math.cos(mid) * .02 * moving * (1 - crouch * .5);
+
+        pose(weapon.group, gait, moving, crouch, pitch, travelX, travelZ, cycleLength);
       },
     };
-  });
+  }
+  const soldiers = Array.from({length:3}, () => createSoldier());
+  soldiers.createSoldier = createSoldier;
+  return soldiers;
 }

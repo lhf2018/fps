@@ -11,16 +11,17 @@ const browser = await chromium.launch({
   args: ['--disable-background-timer-throttling', '--enable-unsafe-swiftshader'],
 });
 try {
-  for (const [width, height, quality] of [
+  for (const [width, height, quality, mode='training'] of [
     [1920, 1080, 'HIGH'], [1280, 720, 'PERFORMANCE'],
     [1280, 720, 'HIGH'], [1920, 1080, 'PERFORMANCE'],
+    [1280, 720, 'PERFORMANCE','battle'], [1920,1080,'HIGH','battle'],
   ]) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     page.on('pageerror', error => console.error('PAGEERROR', error.message));
     page.on('response', response => {
       if (response.status() >= 400) console.error('HTTP', response.status(), response.url());
     });
-    url.search = 'quality=' + quality + '&debug=1';
+    url.search = 'quality=' + quality + '&debug=1&mode='+mode;
     await page.goto(url.href);
     await page.locator('#action:enabled').waitFor({ timeout: 90000 });
     const gpu = await page.evaluate(() => {
@@ -29,11 +30,20 @@ try {
       return gl.getParameter(extension ? extension.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     });
     const mainCase = width === 1920 && quality === 'HIGH';
-    const phases = mainCase ? ['idle', 'hip', 'ads', 'fire', 'reload'] : ['idle', 'fire'];
+    const phases = mode==='battle'?['battle']: mainCase ? ['idle', 'hip', 'ads', 'fire', 'reload'] : ['idle', 'fire'];
     for (const phase of phases) {
       if (phase !== 'idle' && !(await page.evaluate(() => !!document.pointerLockElement))) {
-        await page.locator('#action').click();
-        await page.waitForFunction(() => !!document.pointerLockElement && rangeDebug.stats().state === 'playing');
+        await page.bringToFront();
+        for(let attempt=0;attempt<3;attempt++){
+          await page.locator('#action').click();
+          try {
+            await page.waitForFunction(()=>document.pointerLockElement && rangeDebug.stats().state==='playing',undefined,{timeout:3500});
+            break;
+          } catch(error){if(attempt===2)throw error;}
+        }
+      }
+      if(mode==='battle'){
+        await page.waitForFunction(()=>rangeDebug.getMatchState().time>9 && rangeDebug.getScoreboard().some(a=>a.kills>0));
       }
       if (phase === 'ads') await page.mouse.down({ button: 'right' });
       if (phase === 'fire') await page.mouse.down();
@@ -58,8 +68,8 @@ try {
             n: frames.length, calls, triangles, shaders, scale, reflection,
           });
         });
-      }), phase === 'reload' ? 600 : 1200);
-      console.log(JSON.stringify({ width, height, quality, gpu, phase, ...metrics }));
+      }), mode==='battle'?3500:phase === 'reload' ? 600 : 1200);
+      console.log(JSON.stringify({ width, height, quality, mode, gpu, phase, ...metrics }));
       if (mainCase || (quality === 'PERFORMANCE' && width === 1280)) {
         await page.screenshot({ path: join(output, 'after-' + width + '-' + quality + '-' + phase + '.jpg'), type: 'jpeg' });
       }

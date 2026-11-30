@@ -1,0 +1,399 @@
+import { weapons, shotSound } from './weapons.js';
+import { saveLastReplay, readLastReplay } from './battle-archive.js';
+import { validReplay } from './battle-replay.js';
+import { saveBattleRecord } from './local-records.js';
+
+const clock = (t) => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+
+export function createBattleHud(obstacles, playSound) {
+  const range = document.querySelector('#range');
+  const hud = document.createElement('section');
+  hud.id = 'battle-hud';
+  hud.hidden = true;
+  hud.innerHTML =
+    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section>';
+  let boardSignature;
+  const tables = {};
+  for (const team of ['blue','red']) {
+    const table = document.createElement('table');
+    table.dataset.team = team;
+    table.setAttribute('aria-label', team === 'blue' ? '蓝队' : '红队');
+    table.innerHTML = '<thead><tr><th>名称</th><th>得分</th><th>击杀</th><th>死亡</th><th>助攻</th></tr></thead>';
+    tables[team] = table.createTBody();
+    hud.querySelector('.board-columns').append(table);
+  }
+  const help = document.createElement('aside');
+  help.className = 'battle-keys';
+  help.innerHTML = '<p><kbd>H</kbd> 操作提示</p><dl hidden></dl>';
+  for (const [key, action] of [['WASD','移动'],['Shift + W','冲刺'],['C / Ctrl','蹲下'],['空格','跳跃'],['鼠标左键','射击'],['鼠标右键','瞄准'],['R','换弹'],['1 / 2','切枪'],['Tab','按住查看计分板'],['F','跳过阵亡回放'],['Esc','暂停']]) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = key; dd.textContent = action; help.lastElementChild.append(dt,dd);
+  }
+  hud.append(help);
+  range.append(hud);
+  const radar = document.createElement('figure');
+  radar.className = 'battle-radar';
+  radar.innerHTML = '<canvas width="200" height="200" aria-label="战术雷达"></canvas><figcaption>战术雷达</figcaption>';
+  const rewards = document.createElement('div');
+  rewards.className = 'battle-awards';
+  hud.append(radar, rewards);
+  const map = radar.querySelector('canvas').getContext('2d');
+  const feed = hud.querySelector('.battle-feed');
+  let previousFeed = [];
+  function updateRadar(b) {
+    const p = b.player, t = b.match.time;
+    const recon = b.match.reconUntil[p.team] > t;
+    radar.classList.toggle('scanning', recon);
+    radar.lastElementChild.textContent = recon ? '侦察在线 · ' + Math.ceil(b.match.reconUntil[p.team] - t) + 's' : '战术雷达';
+    map.clearRect(0, 0, 200, 200);
+    map.save();
+    map.translate(100, 114);
+    map.rotate(p.yaw);
+    map.scale(4, 4);
+    map.translate(-p.x, -p.z);
+    map.fillStyle = '#53656b';
+    for (const {min, max} of obstacles) map.fillRect(min.x, min.z, max.x-min.x, max.z-min.z);
+    for (const a of b.match.actors) {
+      if (!a.alive || a === p) continue;
+      const friendly = a.team === p.team, ping = !friendly && !recon;
+      if (ping && t - a.lastShot >= 1.2) continue;
+      map.fillStyle = friendly ? '#75daff' : '#ff816d';
+      map.globalAlpha = ping ? 1 - (t - a.lastShot) / 1.2 : 1;
+      map.beginPath();
+      map.arc(ping ? a.shotX : a.x, ping ? a.shotZ : a.z, friendly ? .76 : 1, 0, Math.PI*2);
+      map.fill();
+    }
+    map.restore();
+    map.fillStyle = '#fff8d8';
+    map.beginPath(); map.moveTo(100,106); map.lineTo(105,120); map.lineTo(100,117); map.lineTo(95,120); map.fill();
+  }
+  function updateFeed(b) {
+    const entries = b.feed.filter(e => b.match.time - e.time < 6);
+    if (entries.length === previousFeed.length && entries.every((e,i) => e === previousFeed[i])) return;
+    previousFeed = entries;
+    feed.replaceChildren();
+    for (const e of entries) {
+      const row = document.createElement('div');
+      row.classList.toggle('personal', e.actor === 0 || e.target === 0);
+      const name = id => {
+        const el = document.createElement('b'), actor = b.match.actors[id];
+        el.className = actor.team;
+        el.textContent = actor.name;
+        return el;
+      };
+      const weapon = document.createElement('small');
+      weapon.textContent = weapons[e.weapon].label + (e.value.head ? ' · 爆头' : '');
+      row.append(name(e.actor), weapon, name(e.target));
+      feed.append(row);
+    }
+  }
+  const health=document.createElement('div');
+  health.className='battle-health';
+  health.innerHTML='<label>我的生命 <b>100</b><meter min="0" max="100" value="100" aria-label="我的生命"></meter></label>';
+  hud.append(health);
+  const healthMeter=health.querySelector('meter');
+  const viewer = document.createElement('section');
+  viewer.className = 'battle-viewer';
+  viewer.hidden = true;
+  viewer.innerHTML =
+    '<header></header><span class="skip-killcam" hidden>按 <kbd>F</kbd> 跳过回放</span><canvas width="330" height="240"></canvas><footer><button>暂停</button><button>1×</button><button>退出</button></footer>';
+  const timeline = document.createElement('div');
+  timeline.className = 'killcam-timeline';
+  timeline.innerHTML = '<b></b><span></span><i></i>';
+  viewer.append(timeline);
+  const progress = timeline.querySelector('i');
+  const phaseLabel = timeline.querySelector('span');
+  let eventIndex = 0, victimId = 0, finalClip = null;
+  range.append(viewer);
+  const deathFx=document.createElement('div');
+  deathFx.className='battle-death-fx';
+  deathFx.textContent='阵亡';
+  deathFx.hidden=true;
+  range.append(deathFx);
+  deathFx.addEventListener('animationend',()=>{deathFx.hidden=true;});
+  const report = document.createElement('section');
+  report.className = 'battle-report';
+  report.hidden = true;
+  document.querySelector('#next-round').before(report);
+  report.innerHTML = '<p></p><div class="report-metrics"></div><button>观看最近回放</button><button class="final-kill" hidden>回看制胜击杀</button>';
+  const buttons = viewer.querySelectorAll('footer button');
+  let clip = null,
+    raf = 0,
+    cursor = 0,
+    rate = 1,
+    paused = false,
+    last = 0,
+    recent = null,
+    nextUpdate = 0;
+  let killerFrame = null,
+    killerId = null,
+    frameIndex = 0;
+  function close() {
+    deathFx.hidden=true;
+    killerFrame = null;
+    cancelAnimationFrame(raf);
+    viewer.hidden = true;
+    clip = null;
+    range.classList.remove('watching-killcam');
+  }
+  function draw(now) {
+    if (!clip) return;
+    try {
+      const remaining = clip.frames.at(-1).time - clip.frames[0].time - cursor;
+      const slow = killerId !== null && remaining <= .55 && remaining > -.32;
+      if (last && !paused) cursor += Math.min(160, now - last) * .001 * rate * (slow ? .5 : 1);
+      last = now;
+      const frames = clip.frames;
+      const time = frames[0].time + cursor;
+      while (frameIndex + 1 < frames.length && frames[frameIndex + 1].time <= time) frameIndex++;
+      const f = frames[frameIndex];
+
+      if (cursor > frames.at(-1).time - frames[0].time + (killerId === null ? .16 : .75)) {
+        close();
+        return;
+      }
+      if (killerId !== null) {
+        const end = frames.at(-1).time;
+        progress.style.transform = 'scaleX(' + Math.min(1, cursor / Math.max(.01, end - frames[0].time + .75)) + ')';
+        phaseLabel.textContent = slow ? '致命一击　0.5×' : '回放　1×';
+        let hit = false;
+        while (eventIndex < clip.events.length && clip.events[eventIndex].time <= time) {
+          const e = clip.events[eventIndex++];
+          if (e.time < frames[0].time) continue;
+          if (e.actor !== killerId) {
+            if (e.type === 'shot') {
+              const a = e.actor * clip.stride, k = killerId * clip.stride;
+              const dx = f.actors[a] - f.actors[k], dz = f.actors[a+2] - f.actors[k+2];
+              const distance = Math.hypot(dx,dz), yaw = f.actors[k+3];
+              if (distance < 35) playSound(shotSound(e.weapon,distance < 18 ? 'near' : 'far'), .3*(1-distance/35), .8*(dx*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(1,distance));
+            }
+            continue;
+          }
+          if (e.type === 'foley') playSound(e.value.name, e.value.gain * .8);
+          if (e.type === 'hit' && !hit) {
+            hit = true;
+            playSound(e.value === 'head' ? 'frontline-head' : 'battle-hit', .55);
+            viewer.dataset.hit = String(time + .13);
+          }
+          if (e.type === 'shot') playSound(shotSound(e.weapon), .65);
+          if (e.type === 'kill' && e.target === victimId) playSound('frontline-kill');
+        }
+        viewer.classList.toggle('contact', Number(viewer.dataset.hit) > time);
+        viewer.classList.toggle('fatal', time >= end && time < end + .45);
+        const next=frames[Math.min(frameIndex+1,frames.length-1)];
+        const blend=next===f?0:Math.min(1,(time-f.time)/Math.max(.001,next.time-f.time));
+        killerFrame = {frame:f,next,blend,killer:killerId,victim:victimId,stride:clip.stride,aftermath:time-frames.at(-1).time};
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      const c = viewer.querySelector('canvas').getContext('2d');
+      c.fillStyle = '#12232a';
+      c.fillRect(0, 0, 330, 240);
+      const x = (v) => ((v + 27) * 330) / 54,
+        z = (v) => ((v + 38) * 240) / 51;
+      c.fillStyle = '#384e54';
+      for (const b of obstacles)
+        c.fillRect(
+          x(b.min.x),
+          z(b.min.z),
+          ((b.max.x - b.min.x) * 330) / 54,
+          ((b.max.z - b.min.z) * 240) / 51,
+        );
+      for (let i = 0; i < f.actors.length; i += clip.stride) {
+        const [px, , pz, yaw, , alive, , shot] = f.actors.slice(i, i + 8);
+        if (!alive) continue;
+        const color = clip.teams[i / clip.stride] === 'blue' ? '#7acaff' : '#ff8574';
+        c.fillStyle = color;
+        c.beginPath();
+        c.arc(x(px), z(pz), i === 0 ? 4.5 : 3, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = f.time - shot < 0.14 ? '#ffe79c' : color;
+        const len = f.time - shot < 0.14 ? 25 : 6;
+        c.beginPath();
+        c.moveTo(x(px), z(pz));
+        c.lineTo(x(px) - Math.sin(yaw) * len, z(pz) - Math.cos(yaw) * len);
+        c.stroke();
+      }
+
+      raf = requestAnimationFrame(draw);
+    } catch {
+      close();
+    }
+  }
+  function play(data, killcam, final = false) {
+    close();
+    if (!validReplay(data)) return;
+    clip = data;
+    cursor = last = frameIndex = 0;
+    rate = 1;
+    paused = false;
+    const death = killcam && data.events.findLast(e => e.type === 'death' && (final || e.actor === 0));
+    killerId = death?.target ?? null;
+    victimId = death?.actor ?? 0;
+    delete viewer.dataset.hit;
+    viewer.classList.remove('contact');
+    if(killcam && killerId === null){close();return;}
+    eventIndex = 0;
+    viewer.classList.remove('fatal');
+    if (killcam) {
+      const kill = data.events.findLast(e => e.type === 'kill' && e.target === victimId);
+      const faction = data.teams[killerId] === 'blue' ? '蓝' : '红';
+      timeline.querySelector('b').textContent = (killerId === 0 ? '玩家' : faction + ' · ' + String(killerId).padStart(2, '0'))
+        + '　' + (weapons[kill?.weapon]?.label ?? '') + (kill?.value ? '　' + kill.value.distance + ' m' : '');
+    }
+    viewer.classList.toggle('killcam',killcam);
+    range.classList.toggle('watching-killcam',killcam);
+    viewer.querySelector('.skip-killcam').hidden=!killcam;
+    viewer.hidden = false;
+    viewer.classList.toggle('full', !killcam);
+    viewer.querySelector('header').textContent = killcam
+      ? (final ? '制胜击杀　 /　 击杀者视角' : '阵亡回放　 /　 击杀者视角')
+      : '最近一分钟 · 战术回放';
+    viewer.querySelector('footer').hidden = killcam;
+    buttons[0].textContent = '暂停';
+    buttons[1].textContent = '1×';
+    draw(performance.now());
+  }
+  buttons[0].onclick = () => {
+    paused = !paused;
+    buttons[0].textContent = paused ? '继续' : '暂停';
+  };
+  buttons[1].onclick = () => {
+    rate = rate === 4 ? 1 : rate * 2;
+    buttons[1].textContent = rate + '×';
+  };
+  buttons[2].onclick = close;
+  report.querySelector('button').onclick = () => play(recent ?? readLastReplay(), false);
+  const finalButton = report.querySelector('.final-kill');
+  finalButton.onclick = () => play(finalClip, true, true);
+  const label = (s, t) => {
+    const el = hud.querySelector(s);
+    if (el.textContent !== t) el.textContent = t;
+  };
+  function board(show) {
+    hud.querySelector('.battle-board').hidden = !show;
+    if (show) help.lastElementChild.hidden = true;
+    nextUpdate = 0;
+  }
+  return {
+    board,
+    toggleHelp() { help.lastElementChild.hidden = !help.lastElementChild.hidden; },
+    award(e, target) {
+      const row = document.createElement('div');
+      const points = document.createElement('b'), caption = document.createElement('span');
+      const assist = e.type === 'assist', v = e.value;
+      points.textContent = '+' + (assist ? 40 : v.points);
+      const result = assist ? '助攻' : [v.chain > 1 ? v.chain + ' 连击' : '', v.head ? '爆头击杀' : '击杀'].filter(Boolean).join(' · ');
+      caption.textContent = result + '　' + target.name;
+      row.append(points, caption);
+      rewards.append(row);
+      if (rewards.children.length > 3) rewards.firstChild.remove();
+      row.addEventListener('animationend', () => row.remove(), {once:true});
+    },
+    get killerFrame() {
+      return killerFrame;
+    },
+    get watchingKillcam(){return !!clip && killerId!==null;},
+    startKillcam: (data) => play(data, true),
+    playerDeath(data) {
+      play(data,true);
+      deathFx.hidden=false;
+      // Restart even when a second death arrives before the first fade ends.
+      for(const animation of deathFx.getAnimations()) animation.currentTime=0;
+    },
+    close,
+    get playing() {
+      return !!clip;
+    },
+    reset(active) {
+      close();
+      board(false);
+      help.lastElementChild.hidden = true;
+      hud.hidden = !active;
+      report.hidden = true;
+      range.classList.toggle('battle', active);
+      boardSignature = null;
+      recent = null;
+      finalClip = null;
+      rewards.replaceChildren();
+      previousFeed = [];
+      feed.replaceChildren();
+    },
+    update(b) {
+      const { time, scores, limit, goal } = b.match;
+      if (time < nextUpdate) return;
+      nextUpdate = time + 0.1;
+      const p = b.player,
+        s = p.stats;
+      label('.battle-score b', String(scores.blue));
+      label('.battle-score strong', String(scores.red));
+      label('.match-clock small',goal===null?'限时赛':goal+' 杀获胜');
+      label('time',clock(limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
+      const hp=Math.ceil(p.hp);
+      label('.battle-health b',String(hp));
+      healthMeter.value=hp;
+      health.classList.toggle('critical',hp<=30);
+      label('.battle-status span:nth-child(1) b',String(s.kills));
+      label('.battle-status span:nth-child(2) b',String(s.deaths));
+      label('.battle-status span:nth-child(3) b',String(s.assists));
+      label('.battle-status em',!p.alive?'阵亡':time<p.protectedUntil?'出生保护':s.streak>1?s.streak+' 连杀':'');
+      updateRadar(b);
+      updateFeed(b);
+      if (!hud.querySelector('.battle-board').hidden) {
+        const rows = b.getScoreboard();
+        const signature = rows.map(r => [r.id,r.score,r.kills,r.deaths,r.assists].join('/')).join('|');
+        if (signature === boardSignature) return;
+        boardSignature = signature;
+        for (const body of Object.values(tables)) body.replaceChildren();
+        for (const r of rows) {
+          const row = tables[r.team].insertRow();
+          row.dataset.team = r.team;
+          if(r.id===p.id) row.classList.add('my-score');
+          for (const v of [
+            r.id===p.id ? r.name+'（你）' : r.name,
+            r.score,
+            r.kills,
+            r.deaths,
+            r.assists,
+          ])
+            row.insertCell().textContent = v;
+        }
+      }
+    },
+    finish(b) {
+      close();
+      hud.hidden = true;
+      report.hidden = false;
+      const rows = b.getScoreboard(),
+        rank = rows.findIndex((r) => r.id === 0) + 1,
+        p = rows[rank - 1],
+        m = b.match;
+      const outcome = m.result === 'draw' ? '平局' : m.result === 'blue' ? '蓝队胜利' : '红队胜利';
+      document.querySelector('#settlement-title').textContent =
+        outcome + '　' + m.scores.blue + ' ∶ ' + m.scores.red;
+      report.querySelector('p').textContent='MVP　'+rows[0].name+'　｜　个人排名　'+rank+' / '+rows.length;
+      const metrics=report.querySelector('.report-metrics');
+      metrics.replaceChildren();
+      for(const [name,value] of [['击杀',p.kills],['死亡',p.deaths],['助攻',p.assists],['K/D',p.kd.toFixed(2)],['得分',p.score],['命中率',(p.accuracy*100).toFixed(1)+'%'],['伤害',Math.round(p.damage)],['爆头',p.headshots],['最长连杀',p.bestStreak],['复活',p.respawns]]){
+        const tile=document.createElement('div'),label=document.createElement('small'),number=document.createElement('b');
+        label.textContent=name;number.textContent=value;tile.append(label,number);metrics.append(tile);
+      }
+      saveBattleRecord({
+        ...p,
+        version: 1,
+        mode: 'battle',
+        rule: m.rule,
+        difficulty: m.difficulty,
+        outcome: m.result,
+        duration: m.time,
+        scores: { ...m.scores },
+        rank,
+      });
+      finalClip = b.finalClip;
+      finalButton.hidden = !finalClip;
+      recent = b.replay.clip(60);
+      if (saveLastReplay(recent)) recent = null;
+      if (finalClip) play(finalClip, true, true);
+    },
+  };
+}

@@ -334,10 +334,11 @@ export class RangeAudio {
     const recordings = {
       'shot-outdoor': ['carbine-1', 'carbine-2'],
       'shot-shotgun': ['shotgun'],
+      'shot-sniper': ['frontline/g_sniper_pov-1'],
     };
     await Promise.all(Object.entries(recordings).map(async ([id, names]) => {
       const buffers = await Promise.all(names.map(async name => {
-        const response = await fetch(new URL('./audio/' + name + '.wav', document.baseURI));
+        const response = await fetch(new URL('./audio/' + name + (id === 'shot-sniper' ? '.mp3' : '.wav'), document.baseURI));
         if (!response.ok) throw new Error('Unable to load gunshot: ' + name);
         return this.context.decodeAudioData(await response.arrayBuffer());
       }));
@@ -345,8 +346,45 @@ export class RangeAudio {
     }));
   }
 
-  async warmup() {
-    await Promise.all([this.loadGunshots(), this.cacheEffects()]);
+  async loadBattleAudio() {
+    const clips = {
+      'battle-carbine': ['g_rifle_pov-1', 'g_rifle_pov-2'],
+      'battle-shotgun': ['g_shotgun_pov-1', 'g_shotgun_pov-2'],
+      'near-carbine': ['g_rifle_near-1'],
+      'near-shotgun': ['g_shotgun_near-1'],
+      'foley-reload-out': ['f_magout_rifle-1', 'f_magout_rifle-2'],
+      'foley-reload-in': ['f_magin_rifle-1', 'f_magin_rifle-2'],
+      'foley-reload-bolt': ['f_bolt-1', 'f_bolt-2'],
+      'foley-shotgun-in': ['f_shell-1', 'f_shell-2'],
+      'foley-shotgun-pump': ['f_pump-1'],
+      'foley-weapon-ready': ['f_draw-1'],
+      'foley-weapon-stow': ['f_stow-1'],
+      'foley-step-concrete': ['s_concrete-1', 's_concrete-2', 's_concrete-3'],
+      'foley-step-metal': ['s_metal-1', 's_metal-2'],
+      'foley-step-water': ['s_water-1', 's_water-2'],
+      'foley-jump': ['s_jump-1'],
+      'foley-land': ['s_land-2'],
+      'foley-hurt': ['p_hurt-1', 'p_hurt-2'],
+      'foley-battle-death': ['p_down'],
+      'foley-ui-tab': ['ui_tab-1'],
+      'foley-aim-in': ['f_ads-1'],
+      'foley-far-carbine': ['g_far_rifle-1'],
+      'foley-far-shotgun': ['g_far_shotgun-1'],
+      'frontline-head': ['h_head-1'],
+      'frontline-kill': ['h_kill-1', 'h_kill-2'],
+    };
+    await Promise.all(Object.entries(clips).map(async ([id, names]) => {
+      const buffers = await Promise.all(names.map(async name => {
+        const response = await fetch(new URL('./audio/frontline/' + name + '.mp3', document.baseURI));
+        if (!response.ok) throw new Error('Unable to load ' + name);
+        return this.context.decodeAudioData(await response.arrayBuffer());
+      }));
+      this.samples.set(id, buffers);
+    }));
+  }
+
+  async warmup(battle = false) {
+    await Promise.all([this.loadGunshots(), this.cacheEffects(), battle && this.loadBattleAudio()]);
   }
 
   async cacheEffects() {
@@ -354,7 +392,7 @@ export class RangeAudio {
     const bank = [
       ['reload-out', .4], ['reload-in', .4],
       ['reload-bolt', .5], ['weapon-stow', .25], ['weapon-ready', .3], ['drone-break', .65], ['enemy-rifle', .45], ['casing', .45], ['step-concrete', .35], ['step-metal', .35],
-      ['step-water', .35], ['whiz', .45], ['ricochet', .5], ['hit-confirm', .14], ['kill-confirm', .30],
+      ['step-water', .35], ['whiz', .45], ['ricochet', .5], ['hit-confirm', .14], ['kill-confirm', .30], ['battle-hit', .16], ['battle-kill', .30],
     ];
     const offsets = [];
     let duration = 0;
@@ -387,23 +425,54 @@ export class RangeAudio {
     }
   }
 
-  play(id) {
+  play(id, gain = 1, pan = 0, pitch = 1) {
+    if (id.startsWith('foley-') && !this.samples.has(id)) {
+      id = id.slice(6);
+      if (['jump','land','hurt','ui-tab','aim-in'].includes(id)) return;
+      id = ({'shotgun-in':'reload-in','shotgun-pump':'reload-bolt','far-carbine':'enemy-rifle','far-shotgun':'enemy-rifle'})[id] ?? id;
+    }
+    if (!this.samples.has(id)) id = ({
+      'battle-carbine':'shot-outdoor', 'battle-shotgun':'shot-shotgun',
+      'near-carbine':'enemy-rifle', 'near-shotgun':'enemy-rifle',
+      'frontline-head':'battle-hit', 'frontline-kill':'battle-kill',
+    })[id] ?? id;
     const sample = this.samples.get(id);
     if (sample) {
       const voice = this.context.createBufferSource();
       voice.buffer = pick(sample);
-      voice.playbackRate.value = 1 + jitter(.065);
-      voice.connect(this.output);
+      voice.playbackRate.value = pitch * (1 + jitter(.035));
+      if (gain !== 1 || pan !== 0) {
+        const volume = this.context.createGain();
+        const stereo = this.context.createStereoPanner();
+        volume.gain.value = gain;
+        stereo.pan.value = pan;
+        voice.connect(volume).connect(stereo).connect(this.output);
+        voice.onended = () => { volume.disconnect(); stereo.disconnect(); };
+      } else voice.connect(this.output);
       voice.start();
       return;
     }
     const now = this.renderAt ?? this.context.currentTime;
     switch (id) {
+      case 'shot-sniper':
       case 'shot-outdoor': this.rifle(false); break;
       case 'shot-shotgun': this.rifle(true); this.filteredNoise(.20, .95, 180, 85, now, 0, .5); break;
       case 'shot-indoor': this.rifle(true); break;
       case 'weapon-stow': this.filteredNoise(.08, .17, 1800, 330, now, -.12); break;
       case 'weapon-ready': this.filteredNoise(.06, .23, 2600, 560, now, .12); break;
+      case 'battle-death':
+        this.oscillator(112,38,.38,.42,'sine',now);
+        this.filteredNoise(.26,.30,1050,140,now,0,.58);
+        break;
+      case 'battle-hit':
+        this.filteredNoise(.04,.27,2450,780,now,0,.55);
+        this.oscillator(150,82,.064,.18,'sine',now);
+        break;
+      case 'battle-kill':
+        this.filteredNoise(.055,.34,2000,540,now,0,.56);
+        this.oscillator(147,57,.14,.30,'sine',now);
+        this.filteredNoise(.07,.25,1350,300,now+.065,0,.58);
+        break;
       case 'hit-confirm':
         this.filteredNoise(.038,.24,2280,750,now,0,.5);
         break;

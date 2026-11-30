@@ -5,3 +5,14 @@ https://creativecommons.org/licenses/by/3.0/
 carbine-1.wav and carbine-2.wav are excerpts from sks.wav.
 shotgun.wav is an excerpt from shotty.wav.
 Edits: isolated single shots, mixed to mono, normalized and faded the tails.
+
+frontline/*.mp3 are unchanged game-ready clips from Riposte: Frontline.
+https://github.com/BenDBSS/Riposte-Frontline-Source/tree/31ca050d8ce59f4885c01a3237f68cdf186c9b60/assets/sfx
+Per-clip source and processing records: assets/sfx/credits.json in that repository.
+g_rifle_* and g_shotgun_*: The Free Firearm Sound Library, Ben Jaszczak et al. (Still North Media), CC0 1.0.
+h_head-* and h_kill-*: Kenney (RPG Audio, Foley Sounds, Impact Sounds), CC0 1.0.
+h_kill-* also contains Body Hits_Concrete by mlsulli, CC0 1.0, https://freesound.org/s/234853/
+
+Additional Frontline foley, UI and distant gunshots: per-file sources, authors, licenses and processing details in /credits/riposte-frontline/audio.json. MP3s copied unchanged from the same snapshot.
+
+frontline/g_sniper_pov-1.mp3: Free Firearm Sound Library, CC0 1.0, original Riposte L96 shot mix (ffsl_tirs).

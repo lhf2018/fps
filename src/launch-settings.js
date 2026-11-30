@@ -1,7 +1,11 @@
+import { battleRules } from './battle-rules.js';
+
 const values = {
-  mode: ['training', 'mission'],
+  battleRule: Object.keys(battleRules),
+  mode: ['training', 'mission', 'battle'],
   difficulty: ['normal', 'easy', 'hard'],
   light: ['night', 'day'],
+  primary: ['carbine', 'm4a1', 'l96'],
   rifle: ['classic', 'sand'],
   quality: ['', 'performance', 'high', 'ultra'],
   aa: ['1', '0'],

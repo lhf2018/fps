@@ -9,7 +9,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 const profiles = {
   ULTRA: {scale:1.5, samples:0, ao:1, shadow:2048, mirror:960, mirrorHz:30, bloom:.20},
-  HIGH: {scale:1, samples:0, ao:.65, shadow:1024, mirror:640, mirrorHz:20, bloom:.17},
+  HIGH: {scale:1, samples:0, ao:.72, shadow:2048, mirror:640, mirrorHz:20, bloom:.17},
   PERFORMANCE: {scale:.68, samples:0, ao:0, shadow:512, mirror:320, mirrorHz:15, bloom:0}
 };
 export function selectQuality(renderer, options) {

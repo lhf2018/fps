@@ -15,6 +15,23 @@ export function createMissionProps(dockConcrete) {
   concrete.color.set(0xe7e4d8);
   concrete.normalScale.set(.67,.67);
   concrete.vertexColors = true;
+  // Use the scanned albedo for irregular edges in the faded paint and rain stains.
+  concrete.onBeforeCompile = shader => {
+    shader.vertexShader='varying vec3 castPosition;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\ncastPosition=position;');
+    shader.fragmentShader='varying vec3 castPosition;\n'+shader.fragmentShader.replace(
+      '#include <map_fragment>',`#include <map_fragment>
+        float grain=dot(diffuseColor.rgb,vec3(.30,.59,.11));
+        float face=smoothstep(.15,.20,abs(castPosition.z));
+        float band=1.-smoothstep(.078,.088,abs(castPosition.y-.91));
+        float stripe=smoothstep(.43,.49,fract(castPosition.x*2.1-castPosition.y*2.6));
+        float paint=face*band*smoothstep(.10,.33,grain);
+        diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.065,.067,.059),vec3(.61,.42,.13),stripe),.65*paint);
+        float seam=exp(-abs(abs(castPosition.x)-.82)*25.);
+        float stain=seam*smoothstep(.25,1.34,castPosition.y)*face;
+        diffuseColor.rgb*=vec3(1.)-vec3(.15,.24,.28)*stain;
+      `);
+  };
   const reflectors = standard(0xc09242, .63, .14);
   const box = new THREE.BoxGeometry(1, 1, 1);
   function part(group, material, x, y, z, width, height, depth) {

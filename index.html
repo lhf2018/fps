@@ -14,27 +14,54 @@
           <p class="launch-brand">RANGE 60</p>
           <h1 id="title">码头靶场</h1>
           <form id="launch-settings" action="./play.html" method="get">
-            <div id="mode-settings">
-              <label class="rifle-picker">模式
-                <select id="mode" name="mode"><option value="training">60 秒训练</option><option value="mission">码头撤离</option></select>
+            <section data-page="home" class="menu-list">
+              <button type="button" data-go="modes">单人游戏</button>
+              <button type="button" data-go="graphics">画面设置</button>
+            </section>
+            <section data-page="modes" class="menu-list" hidden>
+              <button type="button" data-mode="training">60 秒训练</button>
+              <button type="button" data-mode="mission">撤离</button>
+              <button type="button" data-mode="battle">团队竞技</button>
+            </section>
+            <input id="mode" type="hidden" name="mode">
+            <section data-page="loadout" hidden>
+              <img id="weapon-preview" width="560" height="160" alt="">
+              <fieldset class="weapon-picker">
+                <legend>主武器</legend>
+                <label><input type="radio" name="primary" value="carbine"><span>AX 卡宾枪</span></label>
+                <label><input type="radio" name="primary" value="m4a1"><span>M4A1</span></label>
+                <label><input type="radio" name="primary" value="l96"><span>L96A1 狙击步枪</span></label>
+              </fieldset>
+              <label class="rifle-picker" id="stock-picker">卡宾枪外观
+                <select id="rifle" name="rifle">
+                  <option value="classic">AX–01 · 胡桃木枪托</option>
+                  <option value="sand">AX–02 · 沙色复合枪托</option>
+                </select>
               </label>
               <label class="rifle-picker" id="difficulty-label" hidden>难度
                 <select id="difficulty" name="difficulty"><option value="easy">简单</option><option value="normal" selected>标准</option><option value="hard">困难</option></select>
               </label>
+              <label class="rifle-picker" id="battle-rule-label" hidden>胜利条件
+                <select name="battleRule" id="battle-rule"></select>
+              </label>
               <p id="mode-detail"></p>
+              <details id="controls">
+                <summary>操作说明</summary>
+                <div class="key-guide">
+                  <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 射击 / 瞄准</span>
+                  <span><kbd>R</kbd> 换弹</span><span><kbd>Esc</kbd> 暂停</span>
+                  <span data-combat><kbd>1 / 2</kbd> 切枪</span><span data-mission><kbd>E</kbd> 互动</span>
+                  <span data-battle><kbd>Tab</kbd> 计分板</span><span data-battle><kbd>F</kbd> 跳过回放</span>
+                </div>
+              </details>
+              <button id="launch" type="submit">开始训练</button>
+            </section>
+            <section id="graphics" data-page="graphics" hidden>
               <fieldset id="lighting-mode">
                 <legend>场景光线</legend>
                 <label><input type="radio" name="light" value="day"> 白天</label>
                 <label><input type="radio" name="light" value="night" checked> 夜晚</label>
               </fieldset>
-            </div>
-            <label class="rifle-picker">卡宾枪外观
-              <select id="rifle" name="rifle">
-                <option value="classic">AX–01 · 胡桃木枪托</option>
-                <option value="sand">AX–02 · 沙色复合枪托</option>
-              </select>
-            </label>
-            <details id="graphics"><summary>图形设置</summary>
               <div class="graphics-options">
                 <label>画质 <select name="quality"><option value="">自动</option><option value="performance">性能</option><option value="high">高</option><option value="ultra">超高</option></select></label>
                 <label>抗锯齿 <select name="aa"><option value="1">开</option><option value="0">关</option></select></label>
@@ -44,16 +71,9 @@
                 <label>湿地反射 <select name="reflection"><option value="1">开</option><option value="0">关</option></select></label>
                 <label>远景雾 <select name="volume"><option value="0">低</option><option value="1">高</option></select></label>
               </div>
-            </details>
-            <div class="menu-actions"><button id="launch" type="submit">开始训练</button></div>
+            </section>
+            <button type="button" class="menu-back" hidden>返回</button>
           </form>
-          <details id="controls"><summary>操作说明</summary>
-            <div class="key-guide">
-              <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 射击 / 瞄准</span>
-              <span><kbd>R</kbd> 换弹</span><span><kbd>1</kbd> <kbd>2</kbd> 切枪</span>
-              <span><kbd>E</kbd> 互动</span><span><kbd>Esc</kbd> 暂停</span>
-            </div>
-          </details>
         </div>
       </section>
     </main>

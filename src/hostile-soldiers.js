@@ -9,6 +9,14 @@ const columns = Math.ceil((dockBounds.right - dockBounds.left) / gridStep);
 const rows = Math.ceil((dockBounds.front - dockBounds.back) / gridStep);
 const gridSize = columns * rows;
 
+export function isDockWalkable(obstacles,x,z) {
+    return x > dockBounds.left + .35 && x < dockBounds.right - .35
+      && z > dockBounds.back + .35 && z < dockBounds.front - .35
+      && !obstacles.some(({ min, max }) => min.y < 1.57 && max.y > .24
+        && x > min.x - bodyRadius && x < max.x + bodyRadius
+        && z > min.z - bodyRadius && z < max.z + bodyRadius);
+  }
+
 export function createHostiles(soldiers, root, obstacles, staticHit, damage, onFire, random) {
   const tracerMaterial = new THREE.MeshBasicMaterial({ color: 0xfbb466 });
   const tracerGeometry = new THREE.BoxGeometry(.019, .019, 1);
@@ -29,13 +37,7 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
   const fromCell = new Int16Array(gridSize), queue = new Int16Array(gridSize);
   let shotCount = 0, entryCursor = 0, gridDirty = true;
 
-  function open(x, z) {
-    return x > dockBounds.left + .35 && x < dockBounds.right - .35
-      && z > dockBounds.back + .35 && z < dockBounds.front - .35
-      && !obstacles.some(({ min, max }) => min.y < 1.57 && max.y > .24
-        && x > min.x - bodyRadius && x < max.x + bodyRadius
-        && z > min.z - bodyRadius && z < max.z + bodyRadius);
-  }
+  const open=(x,z)=>isDockWalkable(obstacles,x,z);
 
   function blocksPlayer(x, z) {
     return units.some(unit => unit.phase !== 'dead' && (unit.model.root.position.x - x) ** 2
@@ -276,7 +278,7 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
           const x = pos.x + delta.x, z = pos.z + delta.z;
           if (open(x, z)) {
             pos.set(x, 0, z);
-            unit.gait += delta.length() * 11.8;
+            unit.gait += delta.length() * 2*Math.PI/1.28;
             moving = 1;
           } else {
             unit.path.length = 0;
@@ -289,13 +291,20 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
       const difference = heading - unit.model.root.rotation.y;
       const angle = Math.atan2(Math.sin(difference), Math.cos(difference));
       unit.model.root.rotation.y += angle * (1 - Math.exp(-13 * dt));
+      if(moving){
+        const yaw=unit.model.root.rotation.y;
+        const length=delta.length();
+        unit.travelX=(delta.x*Math.cos(yaw)-delta.z*Math.sin(yaw))/length;
+        unit.travelZ=(delta.x*Math.sin(yaw)+delta.z*Math.cos(yaw))/length;
+      }
       unit.crouch = THREE.MathUtils.damp(unit.crouch, Number(unit.phase === 'cover'), 11, dt);
       unit.movement = THREE.MathUtils.damp(unit.movement, moving, 13, dt);
       unit.recoil *= Math.exp(-20 * dt);
       unit.flinch *= Math.exp(-11 * dt);
       const pitch = Math.atan2(1.39 - unit.crouch * .34 - eye.y, Math.max(.35, gap));
       unit.model.pose(unit.gait, unit.movement, unit.crouch,
-        aiming ? THREE.MathUtils.clamp(pitch, -.31, .42) : .17, unit.recoil, unit.flinch, unit.impactSide);
+        aiming ? THREE.MathUtils.clamp(pitch, -.31, .42) : .17, unit.recoil, unit.flinch, unit.impactSide,
+        unit.travelX ?? 0, unit.travelZ ?? 1);
       updateTargets(unit);
       if (aiming && time >= unit.nextFire && Math.abs(angle) < .43 && fire(unit, time, eye, difficulty)) {
         unit.burst = (unit.burst + 1) % 3;

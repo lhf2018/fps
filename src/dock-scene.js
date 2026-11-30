@@ -182,6 +182,13 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     const root = group(x, y, z, rotation);
     box(root, frame, 0, 1.32, -1.22, length, 2.63, 2.35);
     mesh(corrugatedPanel(length - 0.2, 2.47), cladding, 0, 0.095, 0, root);
+    // The rear skin and closed end are visible from the quay's flanking lanes.
+    const rear = mesh(corrugatedPanel(length - .2, 2.47), cladding, 0, .095, -2.42, root);
+    rear.rotation.y = Math.PI;
+    for (const h of [.09,2.60]) box(root,frame,0,h,-2.43,length+.12,.16,.18);
+    for(const side of [-1,1]) box(root,frame,side*length/2,1.32,-2.43,.17,2.64,.18);
+    const closedEnd=mesh(corrugatedPanel(2.29,2.47),cladding,-length/2-.02,.095,-1.17,root);
+    closedEnd.rotation.y=-Math.PI/2;
     const end = mesh(corrugatedPanel(2.29, 2.47), frame, length / 2 + 0.02, 0.095, -1.17, root);
     end.rotation.y = Math.PI / 2;
     for (const height of [0.09, 2.60]) {
@@ -208,6 +215,10 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     for (const side of [-1,1]) for(const h of [.39,1.35,2.31]) {
       const rivet=tube(root,hardware,side*(length/2-.025),h,.196,.031,.021);
       rivet.rotation.x=Math.PI/2;
+    }
+    for(const z of [-.30,-1.45]){
+      const lever=box(root,hardware,length/2+.17,.96,z-.14,.06,.048,.34);
+      lever.rotation.x=.09;
     }
     block(root);
   }
@@ -541,10 +552,10 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   scene.fog.density = isDay ? (quality.atmosphere ? .008 : .0031) : (quality.atmosphere ? .012 : .0065);
   fill.color.set(isDay ? 0xc2e1ff : 0xb4d5ff);
   fill.groundColor.set(isDay ? 0xa89a83 : 0x615247);
-  fill.intensity = isDay ? 1.27 : .76;
+  fill.intensity = isDay ? .85 : .68;
   moonlight.color.set(isDay ? 0xffedd3 : 0xaecfff);
-  moonlight.intensity = isDay ? 2.32 : .82;
-  moonlight.position.set(...(isDay ? [-25, 36, -22] : [-8, 11, -12]));
+  moonlight.intensity = isDay ? 2.78 : .94;
+  moonlight.position.set(...(isDay ? [-32, 30, -18] : [-8, 11, -12]));
   for (const { light, power, emitter } of localLights) {
     light.intensity = quality.lighting ? power * (isDay ? .02 : 1) : 0;
     emitter.emissiveIntensity = isDay ? .12 : 3.7;
