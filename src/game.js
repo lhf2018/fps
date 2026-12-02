@@ -79,7 +79,7 @@ export async function startGame(settings, progress) {
   const teamSize = battleTeamSize(settings.get('battleSize'));
   const selectedDifficulty = settings.get('difficulty');
   const daylightMode = settings.get('light');
-  const missionTitle = selectedMode === 'battle' ? (settings.get('battleRule')==='hardpoint' ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
+  const missionTitle = selectedMode === 'battle' ? (settings.get('battleRule').startsWith('hardpoint') ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
   await progress(12, '正在初始化 3D 渲染');
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

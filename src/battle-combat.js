@@ -32,7 +32,7 @@ export function createStats() {
 export function createMatch(difficulty = 'normal', rule = 'classic') {
   if(!Object.hasOwn(battleRules,rule)) rule='classic';
   const {goal,limit}=battleRules[rule];
-  return { difficulty, rule, hardpoint: rule === 'hardpoint' ? createHardpoint() : null, time: 0, limit, goal, result: null, scores: { blue: 0, red: 0 }, reconUntil: {blue: 0, red: 0}, actors: [] };
+  return { difficulty, rule, hardpoint: battleRules[rule].rule === 'hardpoint' ? createHardpoint() : null, time: 0, limit, goal, result: null, scores: { blue: 0, red: 0 }, reconUntil: {blue: 0, red: 0}, actors: [] };
 }
 
 export function decideResult(match) {

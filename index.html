@@ -15,39 +15,71 @@
           <h1 id="title">码头靶场</h1>
           <form id="launch-settings" action="./play.html" method="get">
             <section data-page="home" class="menu-list">
-              <button type="button" data-rule="hardpoint">码头热点 <small>· 据点争夺</small></button>
-              <button type="button" data-go="modes">单人游戏</button>
-              <button type="button" data-go="graphics">画面设置</button>
+              <button type="button" data-go="modes"><span class="entry"><span class="entry-title">单人游戏</span><small>训练 / 撤离 / 热点 / 竞技</small></span></button>
+              <button type="button" data-go="graphics"><span class="entry"><span class="entry-title">画面设置</span><small>光线 / 画质</small></span></button>
             </section>
             <section data-page="modes" class="menu-list" hidden>
-              <button type="button" data-mode="training">60 秒训练</button>
-              <button type="button" data-mode="mission">撤离</button>
-              <button type="button" data-mode="battle">团队竞技</button>
+              <button type="button" data-mode="training"><span class="entry"><span class="entry-title">60 秒训练</span><small>悬浮靶</small></span></button>
+              <button type="button" data-mode="mission"><span class="entry"><span class="entry-title">码头撤离</span><small>终端 / 警报 / 守点</small></span></button>
+              <button type="button" data-rule="hardpoint"><span class="entry"><span class="entry-title">码头热点</span><small>据点争夺</small></span></button>
+              <button type="button" data-mode="battle"><span class="entry"><span class="entry-title">团队竞技</span><small>蓝红对抗</small></span></button>
             </section>
             <input id="mode" type="hidden" name="mode">
             <section data-page="loadout" hidden>
-              <img id="weapon-preview" width="560" height="160" alt="">
               <fieldset class="weapon-picker">
                 <legend>主武器</legend>
-                <label><input type="radio" name="primary" value="carbine"><span>AX 卡宾枪</span></label>
-                <label><input type="radio" name="primary" value="m4a1"><span>M4A1</span></label>
-                <label><input type="radio" name="primary" value="l96"><span>AWM 狙击步枪</span></label>
+                <div class="weapon-grid">
+                  <label>
+                    <input type="radio" name="primary" value="carbine">
+                    <span class="card">
+                      <img id="carbine-preview" src="./weapons/ax-classic.webp" alt="AX 卡宾枪">
+                      <span class="name">AX 卡宾枪</span>
+                      <small>30 发 · 自动</small>
+                    </span>
+                  </label>
+                  <label>
+                    <input type="radio" name="primary" value="m4a1">
+                    <span class="card">
+                      <img src="./weapons/m4a1.webp" alt="M4A1">
+                      <span class="name">M4A1</span>
+                      <small>30 发 · 自动</small>
+                    </span>
+                  </label>
+                  <label>
+                    <input type="radio" name="primary" value="l96">
+                    <span class="card">
+                      <img src="./weapons/l96.webp" alt="AWM 狙击步枪">
+                      <span class="name">AWM 狙击步枪</span>
+                      <small>5 发 · 栓动</small>
+                    </span>
+                  </label>
+                  <label>
+                    <input type="radio" name="primary" value="shotgun">
+                    <span class="card">
+                      <img src="./weapons/shotgun.webp" alt="霰弹枪">
+                      <span class="name">霰弹枪</span>
+                      <small>6 发 · 8 弹丸</small>
+                    </span>
+                  </label>
+                </div>
               </fieldset>
-              <label class="rifle-picker" id="stock-picker">卡宾枪外观
-                <select id="rifle" name="rifle">
-                  <option value="classic">AX–01 · 胡桃木枪托</option>
-                  <option value="sand">AX–02 · 沙色复合枪托</option>
-                </select>
-              </label>
-              <label class="rifle-picker" id="difficulty-label" hidden>难度
-                <select id="difficulty" name="difficulty"><option value="easy">简单</option><option value="normal" selected>标准</option><option value="hard">困难</option></select>
-              </label>
-              <label class="rifle-picker" id="battle-rule-label" hidden>胜利条件
-                <select name="battleRule" id="battle-rule"></select>
-              </label>
-              <label class="rifle-picker" id="battle-size-label" hidden>Bot 数量
-                <select name="battleSize" id="battle-size"></select>
-              </label>
+              <div class="loadout-options">
+                <label class="rifle-picker" id="stock-picker">卡宾枪外观
+                  <select id="rifle" name="rifle">
+                    <option value="classic">AX–01 · 胡桃木枪托</option>
+                    <option value="sand">AX–02 · 沙色复合枪托</option>
+                  </select>
+                </label>
+                <label class="rifle-picker" id="difficulty-label" hidden>难度
+                  <select id="difficulty" name="difficulty"><option value="easy">简单</option><option value="normal" selected>标准</option><option value="hard">困难</option></select>
+                </label>
+                <label class="rifle-picker" id="battle-rule-label" hidden>胜利条件
+                  <select name="battleRule" id="battle-rule"></select>
+                </label>
+                <label class="rifle-picker" id="battle-size-label" hidden>Bot 数量
+                  <select name="battleSize" id="battle-size"></select>
+                </label>
+              </div>
               <p id="mode-detail"></p>
               <details id="controls">
                 <summary>操作说明</summary>

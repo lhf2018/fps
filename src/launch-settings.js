@@ -6,7 +6,7 @@ const values = {
   mode: ['training', 'mission', 'battle'],
   difficulty: ['normal', 'easy', 'hard'],
   light: ['night', 'day'],
-  primary: ['carbine', 'm4a1', 'l96'],
+  primary: ['carbine', 'm4a1', 'l96', 'shotgun'],
   rifle: ['classic', 'sand'],
   quality: ['', 'performance', 'medium', 'high', 'ultra'],
   aa: ['1', '0'],
