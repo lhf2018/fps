@@ -26,6 +26,7 @@ export function saveLastReplay(clip, storage) {
       version: 1,
       stride: clip.stride,
       teams: clip.teams,
+      names: clip.names,
       times,
       counts,
       events: clip.events,
@@ -44,7 +45,7 @@ export function readLastReplay(storage) {
     const raw = (storage ?? localStorage).getItem(key);
     if (!raw || raw.length > maxBytes) return null;
     const archive = JSON.parse(raw);
-    const { version, stride, teams, times, counts, events, states } = archive;
+    const { version, stride, teams, names, times, counts, events, states } = archive;
     if (
       version !== 1 ||
       stride !== scale.length ||
@@ -71,7 +72,7 @@ export function readLastReplay(storage) {
       });
       return { time, actors };
     });
-    const clip = { version, stride, teams, events, frames };
+    const clip = { version, stride, teams, names, events, frames };
     return validReplay(clip) ? clip : null;
   } catch {
     return null;

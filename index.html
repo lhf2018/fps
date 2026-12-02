@@ -15,6 +15,7 @@
           <h1 id="title">码头靶场</h1>
           <form id="launch-settings" action="./play.html" method="get">
             <section data-page="home" class="menu-list">
+              <button type="button" data-rule="hardpoint">码头热点 <small>· 据点争夺</small></button>
               <button type="button" data-go="modes">单人游戏</button>
               <button type="button" data-go="graphics">画面设置</button>
             </section>
@@ -30,7 +31,7 @@
                 <legend>主武器</legend>
                 <label><input type="radio" name="primary" value="carbine"><span>AX 卡宾枪</span></label>
                 <label><input type="radio" name="primary" value="m4a1"><span>M4A1</span></label>
-                <label><input type="radio" name="primary" value="l96"><span>L96A1 狙击步枪</span></label>
+                <label><input type="radio" name="primary" value="l96"><span>AWM 狙击步枪</span></label>
               </fieldset>
               <label class="rifle-picker" id="stock-picker">卡宾枪外观
                 <select id="rifle" name="rifle">
@@ -43,6 +44,9 @@
               </label>
               <label class="rifle-picker" id="battle-rule-label" hidden>胜利条件
                 <select name="battleRule" id="battle-rule"></select>
+              </label>
+              <label class="rifle-picker" id="battle-size-label" hidden>Bot 数量
+                <select name="battleSize" id="battle-size"></select>
               </label>
               <p id="mode-detail"></p>
               <details id="controls">
@@ -63,7 +67,7 @@
                 <label><input type="radio" name="light" value="night" checked> 夜晚</label>
               </fieldset>
               <div class="graphics-options">
-                <label>画质 <select name="quality"><option value="">自动</option><option value="performance">性能</option><option value="high">高</option><option value="ultra">超高</option></select></label>
+                <label>画质 <select name="quality"><option value="">自动</option><option value="performance">性能</option><option value="medium">中</option><option value="high">高</option><option value="ultra">超高</option></select></label>
                 <label>抗锯齿 <select name="aa"><option value="1">开</option><option value="0">关</option></select></label>
                 <label>局部光 <select name="lighting"><option value="1">开</option><option value="0">关</option></select></label>
                 <label>泛光 <select name="bloom"><option value="">随画质</option><option value="1">开</option><option value="0">关</option></select></label>

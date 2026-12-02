@@ -1,3 +1,6 @@
+import {soldierFall, walkSwing, runSwing} from './character-motion.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {world, rifleAnchors} from './world-scale.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -20,10 +23,21 @@ function rifle() {
   part(steel, 0, .003, .494, .043, .043, .065);
   part(polymer, 0, -.027, -.212, .063, .077, .24);
   part(polymer, 0, -.069, -.036, .054, .104, .061).rotation.x = .24;
-  part(receiver, 0, -.081, .120, .062, .134, .085).rotation.x = -.18;
+  const magazine = part(receiver, 0, -.081, .120, .062, .134, .085);
+  magazine.rotation.x = -.18;
   part(receiver, 0, .05, .021, .036, .037, .079);
+  for (const material of [receiver,polymer,steel]) {
+    const parts = group.children.filter(mesh=>mesh.material===material && mesh!==magazine);
+    for (const mesh of parts) {
+      mesh.updateMatrix();
+      mesh.geometry.applyMatrix4(mesh.matrix);
+      group.remove(mesh);
+    }
+    group.add(new THREE.Mesh(mergeGeometries(parts.map(mesh=>mesh.geometry)),material));
+    for (const mesh of parts) mesh.geometry.dispose();
+  }
   const muzzle = new THREE.Object3D();
-  muzzle.position.z = .536;
+  muzzle.position.fromArray(rifleAnchors.muzzle);
   const flash = new THREE.Mesh(new THREE.IcosahedronGeometry(.096, 0), new THREE.MeshBasicMaterial({
     color: new THREE.Color(3.2, 1.18, .39), transparent: true, opacity: .87, depthWrite: false,
   }));
@@ -31,7 +45,7 @@ function rifle() {
   flash.visible = false;
   muzzle.add(flash);
   group.add(muzzle);
-  return { group, muzzle, flash };
+  return { group, muzzle, flash, magazine };
 }
 
 function contactMap() {
@@ -53,6 +67,21 @@ function createRig(model, root) {
   const legs = ['Right', 'Left'].map(side => chain(find(side + 'UpLeg_'), find(side + 'Leg_'), find(side + 'Foot_')));
   const head = find('Head_');
   const headRest = head?.quaternion.clone();
+  // Map actor-space yaw, roll and pitch to each joint's rest axes once.
+  const localTurn = new THREE.Quaternion(), angles = new THREE.Euler(0,0,0,'YXZ');
+  function jointDriver(name) {
+    const bone = find(name);
+    if (!bone) return () => {};
+    const rest = bone.quaternion.clone();
+    const basis = bone.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(root.getWorldQuaternion(new THREE.Quaternion()));
+    const inverse = basis.clone().invert();
+    return (pitch,yaw,roll) => {
+      localTurn.setFromEuler(angles.set(pitch,yaw,roll,'YXZ'));
+      bone.quaternion.copy(rest).multiply(basis).multiply(localTurn).multiply(inverse);
+    };
+  }
+  const pelvis = jointDriver('Hips_'), spine = jointDriver('Spine1_');
+  const chest = jointDriver('Spine2_'), neck = jointDriver('Neck_');
   const shoulder = new THREE.Vector3(), joint = new THREE.Vector3(), end = new THREE.Vector3();
   const axis = new THREE.Vector3(), bend = new THREE.Vector3(), first = new THREE.Vector3(), second = new THREE.Vector3();
   const endGoal = new THREE.Vector3(), rigGoal = new THREE.Vector3(), pole = new THREE.Vector3();
@@ -107,7 +136,16 @@ function createRig(model, root) {
     turn(lower, first.subVectors(end, joint), second.subVectors(endGoal, joint));
   }
 
-  return function pose(gun, gait, moving, crouch, pitch, travelX, travelZ, cycleLength) {
+  const walk = walkSwing.sampler(), run = runSwing.sampler();
+  const walkFrame = [], runFrame = [];
+  return function pose(gun, gait, moving, crouch, pitch, travelX, travelZ, cycleLength, reload, headHit, ready, breath, recoil) {
+    const swingYaw = Math.sin(gait) * moving * travelZ;
+    const transfer = Math.cos(gait) * moving;
+    const settle = Math.sin(Math.PI*reload);
+    pelvis(.025*moving + .10*crouch, .115*swingYaw, -.055*transfer);
+    spine(.065*ready + .045*moving - .06*crouch + .013*breath, -.085*swingYaw, .037*transfer);
+    chest(.055*ready - .11*recoil, -.10*ready - .065*swingYaw + .14*settle, .035*ready);
+    neck(-.075*ready - .014*breath, .075*ready + .035*swingYaw, -.03*ready);
     root.getWorldQuaternion(rootRotation);
     for (let i = 0; i < legs.length; i++) {
       const leg = legs[i];
@@ -115,29 +153,40 @@ function createRig(model, root) {
       const phase=(gait/(2*Math.PI)+i*.5)%1;
       const swing=Math.max(0,phase*2-1);
       // On the support half-cycle the boot travels backwards exactly as far as the root advances.
-      const along=(phase<.5 ? .25-phase : -.25+.5*swing*swing*(3-2*swing))*cycleLength*moving;
-      const lift=Math.sin(swing*Math.PI)**2;
+      walk(swing, walkFrame);
+      run(swing, runFrame);
+      const runWeight = THREE.MathUtils.smoothstep(cycleLength, 1.15, 1.65);
+      const reach = THREE.MathUtils.lerp(walkFrame[0],runFrame[0],runWeight);
+      const lift = THREE.MathUtils.lerp(walkFrame[1],runFrame[1],runWeight);
+      const ankle = phase < .5 ? .19 - .43 * phase * 2 : THREE.MathUtils.lerp(walkFrame[2],runFrame[2],runWeight);
+      const along=(phase<.5 ? .25-phase : -.25+.5*reach)*cycleLength*moving;
       footGoal.copy(leg.floor);
       footGoal.x += travelX*along;
       footGoal.z += travelZ*along;
-      footGoal.y += lift*.084*moving;
+      footGoal.x += (i ? -.024 : .024)*lift*moving;
+      footGoal.y += lift*(.074 + .057*Math.min(1,cycleLength/1.5))*moving;
       root.localToWorld(footGoal);
       pole.set(i ? .10 : -.10, .06, 1).applyQuaternion(root.quaternion);
       solve(leg, footGoal, pole);
       leg.tip.parent.getWorldQuaternion(parentTurn).invert();
       leg.tip.quaternion.copy(parentTurn).multiply(rootRotation)
-        .multiply(footRotation.setFromAxisAngle(pitchAxis,.16*Math.sin(swing*2*Math.PI)*moving*travelZ))
+        .multiply(footRotation.setFromAxisAngle(pitchAxis,ankle*moving*travelZ))
         .multiply(leg.restFoot);
     }
     for (let i = 0; i < hands.length; i++) {
-      muzzlePoint.set(i ? .016 : -.028, i ? -.046 : -.061, i ? .275 : -.045);
+      muzzlePoint.fromArray(i ? rifleAnchors.support : rifleAnchors.grip);
+      if (i && reload > 0) {
+        const reach = Math.min(1, reload*6, (1-reload)*6);
+        muzzlePoint.lerp(rigGoal.fromArray(rifleAnchors.magazine),reach);
+        muzzlePoint.y -= .13*Math.sin(Math.PI*reload)*reach;
+      }
       gun.localToWorld(muzzlePoint);
       pole.set(i ? .65 : -.65, -1, .10).applyQuaternion(root.quaternion);
       solve(hands[i], muzzlePoint, pole);
     }
     if (head) {
       head.quaternion.copy(headRest);
-      head.rotateX(.16 * crouch - pitch * .15);
+      head.rotateX(.16 * crouch - pitch * .15 - headHit*.24);
     }
   };
 }
@@ -187,13 +236,15 @@ export async function loadDockSoldiers() {
   helmetCover.map.anisotropy = 8;
   const bounds = new THREE.Box3().setFromObject(scene, true);
   const center = bounds.getCenter(new THREE.Vector3());
-  const scale = 1.82 / (bounds.max.y - bounds.min.y);
+  const scale = world.height / (bounds.max.y - bounds.min.y);
   // Shared geometry for the stitched band, clips and rectangular front mount.
   const helmetTrim = new THREE.MeshStandardMaterial({color:0x373a32,roughness:.71,metalness:.22});
   const mountShape=new RoundedBoxGeometry(.46,.32,.14,2,.035);
   const railShape=new RoundedBoxGeometry(.11,.18,.79,2,.045);
   const shadowMaterial = new THREE.MeshBasicMaterial({ map: contactMap(), transparent: true, depthWrite: false });
   const shadowPlane = new THREE.PlaneGeometry(.89, .68);
+  const rifleTemplate = rifle();
+  for(const key of ['muzzle','flash','magazine']) rifleTemplate[key].name = 'rig-' + key;
   function createSoldier(shotgun = null) {
     const root = new THREE.Group();
     const model = clone(scene);
@@ -202,7 +253,9 @@ export async function loadDockSoldiers() {
     const baseHeight = model.position.y;
     const body = new THREE.Group();
     body.add(model);
-    const weapon = rifle();
+    const group = rifleTemplate.group.clone();
+    const weapon = {group,muzzle:group.getObjectByName('rig-muzzle'),flash:group.getObjectByName('rig-flash'),
+      magazine:group.getObjectByName('rig-magazine')};
     if(shotgun){
       for(const part of weapon.group.children) if(part!==weapon.muzzle) part.visible=false;
       weapon.group.add(shotgun);
@@ -229,10 +282,11 @@ export async function loadDockSoldiers() {
         rail.rotation.z=side*.09;
         helmet.add(rail);
       }
-      helmet.scale.set(size.x*.67,.098,size.z*.47);
+      helmet.scale.set(size.x*.59,.090,size.z*.45);
       helmet.position.set(center.x,bounds.max.y-.066,center.z-size.z*.045);
       root.add(helmet);
       head.attach(helmet);
+      head.scale.multiplyScalar(.965);
       cap.visible = false;
     }
     const shadow = new THREE.Mesh(shadowPlane, shadowMaterial);
@@ -240,11 +294,19 @@ export async function loadDockSoldiers() {
     shadow.position.y = -.009;
     root.add(shadow);
     const pose = createRig(model, root);
+    const fold = model.getObjectsByProperty('isBone',true)
+      .filter(b=>/Spine1_|Head_|(?:Right|Left)(?:Leg_|ForeArm_)/.test(b.name))
+      .map(b=>({bone:b,start:b.quaternion.clone(),bend:b.name.includes('Leg_') ? .46 : b.name.includes('ForeArm_') ? -.30 : .20}));
+    let falling=false;
+    const fallClip = soldierFall.sampler(), fallFrame = [];
     return {
       root,
       muzzle: weapon.muzzle,
       showFlash(visible) { weapon.flash.visible = visible; },
       reset() {
+        if(falling) for(const {bone,start} of fold) bone.quaternion.copy(start);
+        falling=false;
+        model.position.x=-center.x*scale;
         body.position.set(0, 0, 0);
         body.rotation.set(0, 0, 0);
         model.position.y = baseHeight;
@@ -252,31 +314,42 @@ export async function loadDockSoldiers() {
       },
       get fallAngle() { return body.rotation.x; },
       fall(amount, sign) {
-        body.rotation.y = 0;
-        body.rotation.x = -1.43 * amount;
-        body.rotation.z = sign * (.36 * amount + .11 * Math.sin(amount * Math.PI));
-        body.position.y = .09 * amount;
+        if(!falling) for(const joint of fold) joint.start.copy(joint.bone.quaternion);
+        falling=true;
+        const [pitch,roll,twist,foldWeight,height] = fallClip(amount, fallFrame);
+        for(const {bone,start,bend} of fold) {
+          bone.quaternion.copy(start);
+          bone.rotateX(bend*foldWeight);
+        }
+        body.rotation.set(pitch, sign * twist, sign * roll);
+        body.position.y = height;
         model.position.y = baseHeight;
         weapon.flash.visible = false;
       },
-      pose(gait, moving, crouch, pitch, recoil, flinch = 0, side = 1, travelX=0, travelZ=1, cycleLength=1.28, ready=1) {
-        body.rotation.x = -.16 * flinch;
+      pose(gait, moving, crouch, pitch, recoil, flinch = 0, side = 1, travelX=0, travelZ=1, cycleLength=1.28, ready=1, reload=0, zone='body', time=0) {
+        const breath=Math.sin(time*2.15 + gait*.13);
+        const idle=breath*(1-moving);
+        const armHit = zone === 'arm' || zone === 'shoulder';
+        body.rotation.x = -(armHit ? .05 : .16) * flinch;
+        weapon.magazine.position.y = rifleAnchors.magazine[1] - .13*Math.sin(Math.PI*reload);
         const lateral = moving * travelX;
         body.rotation.z = side * .12 * flinch - lateral * .085;
-        body.rotation.y = -.18 * lateral;
+        body.rotation.y = -.18 * lateral + (armHit ? side*.22*flinch : 0);
         body.rotation.x += .045 * moving - .045 * recoil;
         // Riposte's procedural support-leg shift and bob, retargeted to the GLB's pelvis.
         const mid = gait - .52 * Math.PI;
         const rise = (Math.cos(2 * mid) * .022 * (1 - .4 * ready) - .02 - .035 * ready) * moving;
         body.rotation.z -= Math.cos(mid) * .045 * moving;
-        model.position.y = baseHeight - crouch * .34 + rise;
-        weapon.group.position.set(-.15, 1.39 - crouch * .34 + rise*.75, .135 - recoil * .049);
+        model.position.y = baseHeight - .021 - crouch * world.rigCrouch + rise + .006*idle;
+        const step = Math.sin(gait)*moving;
+        weapon.group.position.set(-.145+.021*step,world.shoulder-crouch*world.rigCrouch+rise*.75+.007*idle,
+          .135-recoil*.049+.014*Math.cos(2*gait)*moving);
         const low = 1 - ready;
         weapon.group.position.y -= low * .17;
-        weapon.group.rotation.set(pitch + low * .48 + recoil * .09, crouch * .05 + lateral * .18, -.07 - low * .12);
+        weapon.group.rotation.set(pitch + low * .48 + recoil * .09 + .028*step + .009*idle, crouch * .05 + lateral * .18 - .046*step, -.07 - low * .12 + .036*step + (armHit ? side*.23*flinch : 0) + .28*Math.sin(Math.PI*reload));
         model.position.x = -center.x * scale - Math.cos(mid) * .02 * moving * (1 - crouch * .5);
 
-        pose(weapon.group, gait, moving, crouch, pitch, travelX, travelZ, cycleLength);
+        pose(weapon.group, gait, moving, crouch, pitch, travelX, travelZ, cycleLength, reload, zone === 'head' ? flinch : 0, ready, breath, recoil);
       },
     };
   }

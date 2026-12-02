@@ -1,10 +1,14 @@
+import {weapons} from './weapons.js';
+import {battleDamage} from './battle-combat.js';
+import {world} from './world-scale.js';
+import {react, reactionWeight} from './hit-reactions.js';
 import * as THREE from 'three';
 import { dockBounds } from './dock-scene.js';
 
 const startPositions = [[-5.1, -6.3], [4.8, -12.7], [-11.6, -12.1], [12, -9],
   [-11.5, 3.1], [9.7, 4.5], [-6.8, -20], [6.8, -21], [-11.8, -31.5], [8, -29]];
 const gridStep = .72;
-const bodyRadius = .32;
+const bodyRadius = world.radius;
 const columns = Math.ceil((dockBounds.right - dockBounds.left) / gridStep);
 const rows = Math.ceil((dockBounds.front - dockBounds.back) / gridStep);
 const gridSize = columns * rows;
@@ -39,8 +43,8 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
 
   const open=(x,z)=>isDockWalkable(obstacles,x,z);
 
-  function blocksPlayer(x, z) {
-    return units.some(unit => unit.phase !== 'dead' && (unit.model.root.position.x - x) ** 2
+  function blocksPlayer(x, z, feet) {
+    return units.some(unit => unit.phase !== 'dead' && feet < unit.model.root.position.y + world.height && (unit.model.root.position.x - x) ** 2
       + (unit.model.root.position.z - z) ** 2 < .53 ** 2);
   }
 
@@ -139,7 +143,7 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
   function updateTargets(unit) {
     const pos = unit.model.root.position;
     unit.body.set(pos.x, 1.03 - unit.crouch * .29, pos.z);
-    unit.weak.set(pos.x, 1.64 - unit.crouch * .34, pos.z);
+    unit.weak.set(pos.x, pos.y + world.head - unit.crouch * world.rigCrouch, pos.z);
   }
 
   function reset() {
@@ -188,7 +192,7 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
     Object.assign(unit, {
       serial, phase: 'seek', hp: Math.round(108 * difficulty ** .34), shots: 0, burst: 0, drop: 0,
       nextPlan: time, nextFire: time + .74, flashUntil: 0, movement: 0, crouch: 0, gait: 0, recoil: 0,
-      evadeUntil: 0, sight: false, flinch: 0, impactSide: 1,
+      readyWeight:.55, posePitch:.17, evadeUntil: 0, sight: false, rounds:weapons.carbine.capacity,reloadEnds:0,nextSight:0, downUntil:0, flinchPower:0, flinch: 0, impactSide: 1,
     });
     unit.path.length = 0;
     unit.model.reset();
@@ -205,6 +209,7 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
     if (!visible(from.x, from.y, from.z, player)) return false;
     unit.shots++;
     shotCount++;
+    unit.rounds--;
     unit.recoil = .92;
     unit.flashUntil = time + .071;
     unit.model.showFlash(true);
@@ -220,8 +225,9 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
     unit.tracer.position.copy(from).addScaledVector(delta, .33);
     unit.tracer.scale.z = Math.min(1.45, delta.length() * .36);
     unit.tracer.quaternion.setFromUnitVectors(up, delta.normalize());
-    onFire(from);
-    if (hit) damage(Math.max(1, Math.round(7 * difficulty)));
+    onFire(from,unit,delta,range);
+    // Extraction uses its own encounter damage budget and the shared falloff curve.
+    if (hit) damage(Math.max(1,Math.round(battleDamage(weapons.carbine,range)*7/weapons.carbine.damage*difficulty)),unit);
     return true;
   }
 
@@ -241,7 +247,10 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
       }
       const gap = Math.hypot(player.x - pos.x, player.z - pos.z);
       eye.copy(player).y -= .18;
-      unit.sight = gap < 25 && visible(pos.x, 1.44 - unit.crouch * .27, pos.z, eye);
+      if (time >= unit.nextSight) {
+        unit.sight = gap < 25 && visible(pos.x, pos.y + 1.44 - unit.crouch * .27, pos.z, eye);
+        unit.nextSight = time + .10 + unit.index*.013;
+      }
       if (time >= unit.nextPlan) {
         unit.nextPlan = time + .77 + .125 * unit.index;
         const evading = time < unit.evadeUntil;
@@ -263,7 +272,7 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
       }
       const next = unit.path.at(-1);
       let moving = 0;
-      if (next !== undefined) {
+      if (next !== undefined && time >= unit.downUntil) {
         delta.set(xAt(next) - pos.x, 0, zAt(next) - pos.z);
         if (delta.lengthSq() < .075 ** 2) {
           unit.path.pop();
@@ -274,7 +283,8 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
           }
         }
         else {
-          delta.clampLength(0, dt * (unit.phase === 'dodge' ? 4.4 : 3.1));
+          const strideFactor = unit.hitZone === 'leg' ? 1 - .45*Math.min(1,reactionWeight(unit,time)) : 1;
+          delta.clampLength(0, dt * strideFactor * (unit.phase === 'dodge' ? 4.4 : 3.1));
           const x = pos.x + delta.x, z = pos.z + delta.z;
           if (open(x, z)) {
             pos.set(x, 0, z);
@@ -297,18 +307,28 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
         unit.travelX=(delta.x*Math.cos(yaw)-delta.z*Math.sin(yaw))/length;
         unit.travelZ=(delta.x*Math.sin(yaw)+delta.z*Math.cos(yaw))/length;
       }
-      unit.crouch = THREE.MathUtils.damp(unit.crouch, Number(unit.phase === 'cover'), 11, dt);
+      unit.crouch = THREE.MathUtils.damp(unit.crouch, Math.max(Number(unit.phase === 'cover'),1.8*Math.min(1,Math.max(0,unit.downUntil-time)*5)), 11, dt);
       unit.movement = THREE.MathUtils.damp(unit.movement, moving, 13, dt);
       unit.recoil *= Math.exp(-20 * dt);
-      unit.flinch *= Math.exp(-11 * dt);
+      unit.flinch = reactionWeight(unit,time);
       const pitch = Math.atan2(1.39 - unit.crouch * .34 - eye.y, Math.max(.35, gap));
+      unit.readyWeight=THREE.MathUtils.damp(unit.readyWeight,aiming ? 1 : .55,9,dt);
+      unit.posePitch=THREE.MathUtils.damp(unit.posePitch,aiming ? THREE.MathUtils.clamp(pitch,-.31,.42) : .17,13,dt);
+      unit.aimPitch = -unit.posePitch;
+      unit.reloadProgress = Math.max(0,Math.min(1,1-(unit.reloadEnds-time)*1000/weapons.carbine.reload));
+      if(time>=unit.reloadEnds) unit.reloadProgress=0;
       unit.model.pose(unit.gait, unit.movement, unit.crouch,
-        aiming ? THREE.MathUtils.clamp(pitch, -.31, .42) : .17, unit.recoil, unit.flinch, unit.impactSide,
-        unit.travelX ?? 0, unit.travelZ ?? 1);
+        unit.posePitch, unit.recoil, unit.flinch, unit.impactSide,
+        unit.travelX ?? 0, unit.travelZ ?? 1, 1.28, unit.readyWeight, unit.reloadProgress, unit.hitZone,time);
       updateTargets(unit);
       if (aiming && time >= unit.nextFire && Math.abs(angle) < .43 && fire(unit, time, eye, difficulty)) {
         unit.burst = (unit.burst + 1) % 3;
         unit.nextFire = time + (unit.burst ? .16 : 1.75 / difficulty + random() * .45);
+        if (!unit.rounds) {
+          unit.reloadEnds=time+weapons.carbine.reload/1000;
+          unit.nextFire=Math.max(unit.nextFire,unit.reloadEnds);
+          unit.rounds=weapons.carbine.capacity;
+        }
         if (!unit.burst && time > unit.evadeUntil) {
           unit.evadeUntil = time + 2.2;
           unit.nextPlan = time;
@@ -317,12 +337,12 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
     }
   }
 
-  function hit(unit, power, weak, time, point) {
+  function hit(unit, power, zone, time, point) {
     const pos = unit.model.root.position;
     const yaw = unit.model.root.rotation.y;
     unit.impactSide = (point.x - pos.x) * Math.cos(yaw) - (point.z - pos.z) * Math.sin(yaw) >= 0 ? 1 : -1;
-    unit.flinch = weak ? 1 : .70;
-    unit.hp -= power * (weak ? 2 : 1);
+    react(unit,zone,power,time,unit.impactSide);
+    unit.hp -= power;
     if (unit.hp > 0) {
       unit.evadeUntil = time + 2.75;
       unit.phase = 'dodge';

@@ -1,13 +1,15 @@
+import {world} from './world-scale.js';
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createDockMaterials } from './dock-materials.js';
 import { letBrowserPaint } from './loading-frame.js';
 import { createHarbor } from './dock-coast.js';
 
-export const dockBounds = { left: -27, right: 27, back: -38, front: 13 };
-const floorWidth = 64;
-const floorDepth = 57;
-const floorCenterZ = -13;
+export const dockBounds = { left: -27, right: 42, back: -49, front: 13 };
+const floorWidth = dockBounds.right - dockBounds.left + 10;
+const floorDepth = dockBounds.front - dockBounds.back + 6;
+const floorCenterX = (dockBounds.left + dockBounds.right) / 2;
+const floorCenterZ = (dockBounds.front + dockBounds.back) / 2 - .5;
 
 function corrugatedPanel(width, height) {
   const positions = [];
@@ -47,7 +49,7 @@ function groundOcclusion(obstacles) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, width, height);
   for (const { min, max } of obstacles) {
-    const x = width * (0.5 + min.x / floorWidth);
+    const x = width * (0.5 + (min.x - floorCenterX) / floorWidth);
     const y = height * (0.5 + (min.z - floorCenterZ) / floorDepth);
     const w = width * (max.x - min.x) / floorWidth;
     const h = height * (max.z - min.z) / floorDepth;
@@ -124,8 +126,9 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   const updateHarbor = createHarbor(scene, daylight);
   moonlight.castShadow = true;
   moonlight.shadow.mapSize.setScalar(quality.shadow);
-  Object.assign(moonlight.shadow.camera,{left:-32,right:32,top:36,bottom:-36,near:.1,far:100});
+  Object.assign(moonlight.shadow.camera,{left:-42,right:42,top:44,bottom:-44,near:.1,far:100});
   moonlight.shadow.camera.updateProjectionMatrix();
+  moonlight.shadow.radius = quality.name === 'PERFORMANCE' ? 1 : 1.75;
   moonlight.shadow.normalBias = .022;
   moonlight.shadow.bias = -.0002;
   const { floor, galvanized, rubber, wood, plaque, rustRed, paintedBlue } = materials;
@@ -173,9 +176,11 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     return object;
   }
 
-  function block(object) {
+  function block(object,surface='metal') {
     object.updateWorldMatrix(true, true);
-    obstacles.push(new THREE.Box3().setFromObject(object));
+    const bounds=new THREE.Box3().setFromObject(object);
+    bounds.surface=surface;
+    obstacles.push(bounds);
   }
 
   function container(x, y, z, rotation, length, cladding, frame) {
@@ -223,7 +228,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     block(root);
   }
 
-  const ground = mesh(new THREE.PlaneGeometry(floorWidth, floorDepth), floor, 0, -0.012, floorCenterZ);
+  const ground = mesh(new THREE.PlaneGeometry(floorWidth, floorDepth), floor, floorCenterX, -0.012, floorCenterZ);
   ground.rotation.x = -Math.PI / 2;
   ground.castShadow = false;
   ground.geometry.setAttribute('uv2',ground.geometry.attributes.uv.clone());
@@ -238,20 +243,22 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   }
 
   container(-8.65, 0, -5.15, Math.PI / 2, 10.4, rustRed, redFrame);
-  container(-8.65, 2.68, -5.15, Math.PI / 2, 10.4, paintedBlue, blueFrame);
+  container(-8.65, world.containerHeight, -5.15, Math.PI / 2, 10.4, paintedBlue, blueFrame);
   container(8.9, 0, -9.5, -Math.PI / 2, 10.6, paintedBlue, blueFrame);
-  container(8.9, 2.68, -9.5, -Math.PI / 2, 10.6, rustRed, redFrame);
+  container(8.9, world.containerHeight, -9.5, -Math.PI / 2, 10.6, rustRed, redFrame);
   container(-13.4, 0, -18.2, 0, 9.5, paintedBlue, blueFrame);
   container(13.4, 0, -18.2, 0, 9.3, rustRed, redFrame);
-  container(13.4, 2.68, -18.2, 0, 9.3, paintedBlue, blueFrame);
+  container(13.4, world.containerHeight, -18.2, 0, 9.3, paintedBlue, blueFrame);
   container(1.7, 0, 8.2, Math.PI, 9.3, rustRed, redFrame);
   for (let i = 0; i < 12; i++) {
     const height = 2.5 + (i * 13 % 7) * 0.58;
     const side = i < 6 ? -1 : 1;
     const x = side * (18 + (i % 6) * 5.2);
-    const building = box(scene, blueFrame, x, height / 2, -27 - (i % 4) * 1.6, 3.9, height, 2.9);
+    const backdrop = x > 27;
+    const building = box(scene, blueFrame, backdrop ? 28 + (i-8)*4.45 : x, height / 2,
+      backdrop ? -51 : -27 - (i % 4) * 1.6, 3.9, height, 2.9);
     building.castShadow = false;
-    if (Math.abs(x) < 28) block(building);
+    if (Math.abs(x) < 28) block(building,'concrete');
   }
 
   // The quay ends at visible dock fencing. The same rails define collision and shot occlusion.
@@ -261,7 +268,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   function fence(x, z, length, angle) {
     const run = group(x, 0, z, angle);
     box(run, materials.castConcrete, 0, .18, 0, length, .36, .27);
-    for (const y of [.55, 1.03, 1.57]) box(run, fenceMetal, 0, y, 0, length, .072, .10);
+    for (const y of [.55, 1.03, world.fenceRail]) box(run, fenceMetal, 0, y, 0, length, .072, .10);
     const sections = Math.ceil(length / 3.3);
     for (let i = 0; i <= sections; i++) {
       const position = (i / sections - .5) * length;
@@ -279,8 +286,8 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     run.add(chain);
     block(run);
   }
-  fence(0, back, right - left, 0);
-  fence(0, front, right - left, Math.PI);
+  fence(floorCenterX, back, right - left, 0);
+  fence(floorCenterX, front, right - left, Math.PI);
   fence(left, (front + back) / 2, front - back, Math.PI / 2);
   fence(right, (front + back) / 2, front - back, -Math.PI / 2);
 
@@ -298,6 +305,74 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     for (let z = -34; z < 11; z += 4) {
       box(scene, lineMaterial, x, -.007, z, .105, .002, 1.45).castShadow = false;
     }
+  }
+
+  // East inspection yard. The stair treads participate in movement and shot collision.
+  const deckX = 31, deckZ = -12, deckHeight = 2.16, deckDepth = 10, deckWidth = 6;
+  const platform = box(scene, materials.castConcrete, deckX, deckHeight / 2, deckZ, deckWidth, deckHeight, deckDepth);
+  block(platform, 'concrete');
+  box(scene, warning, deckX, deckHeight - .13, deckZ, deckWidth + .04, .13, deckDepth + .04);
+  const stairCount = 12, treadDepth = .36, stairWidth = 2.9;
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512; signCanvas.height = 128;
+  const signInk = signCanvas.getContext('2d');
+  signInk.fillStyle = '#1c3036';
+  signInk.fillRect(0,0,512,128);
+  signInk.fillStyle = '#e7ba67';
+  signInk.fillRect(12,12,8,104);
+  signInk.font = 'bold 48px sans-serif';
+  signInk.fillText('东场 · 货物检验',42,62);
+  signInk.font = '24px monospace';
+  signInk.fillText('EAST YARD / INSPECTION',43,102);
+  const signTexture = new THREE.CanvasTexture(signCanvas);
+  signTexture.colorSpace = THREE.SRGBColorSpace;
+  for (const side of [-1,1]) {
+    const board = mesh(new THREE.PlaneGeometry(1.9,.475),
+      new THREE.MeshBasicMaterial({map:signTexture}),deckX+2.29,deckHeight+.75,deckZ+side*(deckDepth/2+.015));
+    board.rotation.y = side === 1 ? 0 : Math.PI;
+    for (const dx of [-.86,.86]) box(scene,steel,deckX+2.29+dx,deckHeight+.36,board.position.z,.06,.72,.06);
+  }
+  for (const side of [-1,1]) {
+    const edge = deckZ + side * deckDepth / 2;
+    for (let i = 0; i < stairCount; i++) {
+      const height = deckHeight * (stairCount - i - 1) / stairCount;
+      const z = edge + side * treadDepth * (i + .5);
+      if (height > 0) block(box(scene, steel, deckX, height/2,z,stairWidth,height,treadDepth));
+      box(scene, warning, deckX, height-.008, z + side*.14, stairWidth, .025, .05);
+    }
+    for (const dx of [-1,1]) {
+      const x = deckX + dx * stairWidth / 2;
+      const run = stairCount * treadDepth;
+      const rail = box(scene, galvanized, x, deckHeight / 2 + 1, edge + side*run/2, .07, .075, Math.hypot(deckHeight,run));
+      rail.rotation.x = side * Math.atan2(deckHeight,run);
+      for (const f of [.08,.45,.87]) {
+        const height = deckHeight * (1 - f);
+        block(box(scene, fenceMetal, x, height + .47, edge + side * run * f, .10,.96,.10));
+      }
+    }
+  }
+  for (const dx of [-1,1]) {
+    const x = deckX + dx * (deckWidth/2-.12);
+    for (const z of [-16.8,-14.5,-12,-9.5,-7.2]) box(scene, fenceMetal, x, deckHeight+.49,z,.10,.98,.10);
+    for (const y of [.48,1.00]) block(box(scene, galvanized, x, deckHeight+y,deckZ,.09,.09,deckDepth));
+  }
+  for (const [x,z,angle,length,cladding,frame] of [
+    [37,-5,Math.PI/2,7.6,paintedBlue,blueFrame],
+    [37,-26,Math.PI,7.2,rustRed,redFrame],
+    [26,-39,0,8.2,paintedBlue,blueFrame],
+    [7,-43,0,8.2,rustRed,redFrame],
+    [-17,-43,Math.PI,7.8,paintedBlue,blueFrame],
+  ]) container(x,0,z,angle,length,cladding,frame);
+  for (const [x,z] of [[38,-16],[25,-24],[15,-37],[-12,-40],[35,-32]]) {
+    for (const dx of [-.60,.60]) {
+      const cargo = group(x+dx,0,z,.12*dx);
+      box(cargo,wood,0,.49,0,1.10,.98,.97);
+      for (const corner of [-.41,.41]) box(cargo,steel,corner,.49,0,.06,.99,1.0);
+      block(cargo,'wood');
+    }
+  }
+  for (const x of [26.4,35.4]) for (let z=-44; z<9; z+=3.2) {
+    box(scene,lineMaterial,x,-.007,z,.12,.002,1.38).castShadow = false;
   }
 
   // One instanced mesh for the distant gantry, including the trolley and its cables.
@@ -384,6 +459,8 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   lamp(-7.9, -20, 6.5, -3, -14, 220, false);
   lamp(-19.3, -25.6, 5.9, -13.1, -28.4, 190, false);
   lamp(18.2, -20.2, 6.2, 13.2, -16.5, 200, false);
+  lamp(34.8,-13,7.2,30,-11,180,false);
+  lamp(27,-35,6.1,33,-39,155,false);
   const bouncedLight = new THREE.PointLight(0x8ab9f1, quality.lighting ? 7 : 0, 11);
   bouncedLight.position.set(2.2, 2.8, -1.6);
   scene.add(bouncedLight);
@@ -401,7 +478,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
         tube(root, hardware, px, 0.222, pz, 0.009, 0.005);
       }
     }
-    block(root);
+    block(root,'wood');
   }
   pallet(-4.35, -4.25, -0.14);
   pallet(-6.7, -11.8, 0.10);
@@ -419,7 +496,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
 
   const tire = mesh(new THREE.TorusGeometry(0.36, 0.109, 14, 42), rubber, 6.35, 0.103, -3.9);
   tire.rotation.x = Math.PI / 2;
-  block(tire);
+  block(tire,'soft');
 
   const sign = group(3.55, 0, -5.72, -0.08);
   box(sign, galvanized, 0, 0.61, -0.09, 0.115, 1.23, 0.13);
@@ -461,9 +538,9 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   }
   for(const [x,z] of [[-5.5,-8], [6.4,-14], [-17.1,-27.5], [19.1,-12.5], [10.2,-27.9]]) {
     const crate=group(x,0,z,.13*x);
-    box(crate,wood,0,.43,0,1.15,.86,.86);
+    box(crate,wood,0,world.crateHeight/2,0,1.15,world.crateHeight,.86);
     for(const dx of [-.46,.46]) box(crate,galvanized,dx,.44,0,.045,.89,.88);
-    block(crate);
+    block(crate,'wood');
   }
   const serviceLight = new THREE.PointLight(0x73cce5,quality.lighting ? 19 : 0,15);
   serviceLight.position.set(-4,2.6,-20.8);
@@ -472,13 +549,13 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     const hut = group(x, 0, z);
     box(hut, materials.wall, 0, 1.33, 0, width, 2.66, depth);
     box(hut, blueFrame, 0, 2.72, 0, width + .32, .17, depth + .34);
-    box(hut, galvanized, -width * .24, .97, depth / 2 + .027, .91, 1.91, .075);
+    box(hut, galvanized, -width * .24, world.doorHeight/2, depth / 2 + .027, .91, world.doorHeight, .075);
     box(hut, steel, width * .19, 1.64, depth / 2 + .057, width * .48, .78, .105);
     for (const offset of [-.45, -.15, .15, .45]) {
       box(hut, hardware, width * (.19 + offset * .48), 1.64, depth / 2 + .125, .026, .73, .03);
     }
     box(hut, cyan, -width * .24, 2.25, depth / 2 + .052, .51, .057, .072);
-    block(hut);
+    block(hut,'concrete');
   }
   for (const [x, z, scale] of [[-14.5, -31.8, 1], [17.5, -8.2, .8], [8.3, -29.2, .95]]) {
     const freight = group(x, 0, z);
@@ -487,7 +564,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     box(freight, wood, 0, .86, 0, width, 1.32, 1.18);
     for (const y of [.43, 1.3]) box(freight, galvanized, 0, y, 0, width + .05, .075, 1.22);
     box(freight, plaque, 0, 1, .60, width * .61, .29, .025);
-    block(freight);
+    block(freight,'wood');
   }
   for (const [x, z] of [[12.4, -14.2], [15.3, 6.5], [-21.4, -28.8]]) {
     for (const offset of [-.7, .7]) {

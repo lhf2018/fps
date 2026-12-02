@@ -1,3 +1,5 @@
+import {sectors} from './hardpoint.js';
+import { reactionWeight } from './hit-reactions.js';
 import { readySpring, strideLength } from './frontline-motion.js';
 import * as THREE from 'three';
 import { weapons } from './weapons.js';
@@ -43,7 +45,8 @@ export function tickBot(bot, world, dt) {
     if (bot.target !== enemy)
       bot.nextFire = Math.max(bot.nextFire, t + (0.18 + random() * 0.48) * world.reaction);
     bot.target = enemy;
-    const lane = ((bot.id % 3) - 1) * 9;
+    const eastPatrol = bot.x > 24 || (match.actors.length > 12 && bot.id % 4 === 3);
+    const lane = eastPatrol ? 38 : ((bot.id % 3) - 1) * 9;
     let goal = { x: lane, z: -12 };
     if(enemy){
       bot.memory={x:enemy.x,z:enemy.z};
@@ -56,7 +59,7 @@ export function tickBot(bot, world, dt) {
         bot.phase='seek';
         goal=bot.memory;
       }else if(Math.abs(bot.z+12)<6){
-        goal={x:lane*.7,z:bot.team==='blue'?-22:-4};
+        goal={x:eastPatrol ? 36 : lane*.7,z:bot.team==='blue'?-22:-4};
       }
     }
     else if (t - bot.hurtAt < 1.8 || (bot.hp < 35 && sight)) {
@@ -87,16 +90,26 @@ export function tickBot(bot, world, dt) {
           ? { x: lane, z: enemy.z + (bot.team === 'blue' ? 4 : -4) }
           : enemy;
     }
+    if (match.hardpoint && bot.phase !== 'retreat' && bot.phase !== 'take-cover') {
+      const sector = sectors[match.hardpoint.index];
+      const angle = bot.id * 2.39996;
+      const spot = {x:sector.x + 2*Math.cos(angle), z:sector.z + 2*Math.sin(angle)};
+      if (Math.hypot(bot.x-sector.x, bot.z-sector.z) > 3 || !sight) {
+        goal = Math.hypot(bot.x-spot.x,bot.z-spot.z)<.9 ? bot : spot;
+        if (!sight) bot.phase = 'objective';
+      } else if (Math.hypot(goal.x-sector.x,goal.z-sector.z)>3) goal = bot;
+    }
     bot.path = goal===bot ? [] : route(bot, goal).slice(1);
   }
   const next = bot.path[0];
   const oldX=bot.x,oldZ=bot.z;
   let moving = 0;
-  if (next) {
+  if (next && t >= bot.downUntil) {
     const dx = next[0] - bot.x,
       dz = next[1] - bot.z,
       d = Math.hypot(dx, dz);
-    const scale = Math.min(1, (dt * (bot.phase==='engage'?1.75:3.1)) / Math.max(0.001, d));
+    const strideFactor = bot.hitZone === 'leg' ? 1-.45*Math.min(1,reactionWeight(bot,t)) : 1;
+    const scale = Math.min(1, (dt * strideFactor * (bot.phase==='engage'?1.75:3.1)) / Math.max(0.001, d));
     const x = bot.x + dx * scale,
       z = bot.z + dz * scale;
     if (open(bot, x, z)) {
@@ -123,7 +136,9 @@ export function tickBot(bot, world, dt) {
   if (enemy?.alive && Math.abs(turn)<.22 && t >= bot.nextFire && bot.phase === 'engage' && visible(bot, enemy)) {
     const weapon = weapons[bot.weapon];
     const error = world.reaction * (0.17 + Math.hypot(bot.x - enemy.x, bot.z - enemy.z) * 0.024);
-    aimRay.origin.set(bot.x, 1.43, bot.z);
+    bot.model.root.position.set(bot.x,0,bot.z);
+    bot.model.root.rotation.y=bot.yaw+Math.PI;
+    bot.model.muzzle.getWorldPosition(aimRay.origin);
     aimAt.set(
       enemy.x + (random() - 0.5) * error * 2,
       enemy.y - 0.58 + (random() - 0.5) * error * 2,
@@ -159,18 +174,20 @@ export function tickBot(bot, world, dt) {
   bot.movingWeight=THREE.MathUtils.damp(bot.movingWeight,Number(distance>1e-5),17,dt);
   bot.reloadProgress = t < bot.reloadEnds ? 1 - (bot.reloadEnds - t) * 1000 / weapons[bot.weapon].reload : 0;
   readySpring(bot, bot.phase === 'engage' || t - bot.lastShot < 1.2, dt);
+  const kneel = Math.max(0,Math.min(1,(bot.downUntil-t)*5));
+  bot.crouch = THREE.MathUtils.damp(bot.crouch,Math.max(bot.phase === 'take-cover' ? .65 : 0,kneel*1.8),16,dt);
   model.showFlash(t - bot.lastShot < 0.06);
   if (t >= (bot.nextPose ?? 0)) {
     bot.nextPose = t + (bot.movingWeight>.02 ? 1/30-.00001 : .075);
     model.pose(
       bot.gait,
       bot.movingWeight,
-      bot.phase === 'take-cover' ? 0.65 : 0,
+      bot.crouch,
       -bot.pitch,
-      +(t - bot.lastShot < 0.09),
-      Math.max(0,1-(t-bot.hurtAt)/.24),
+      Math.exp(-Math.max(0,t-bot.lastShot)*22),
+      reactionWeight(bot,t),
       bot.hitSide ?? 1,
-      bot.travelX, bot.travelZ, bot.cycleLength, bot.readyWeight,
+      bot.travelX, bot.travelZ, bot.cycleLength, bot.readyWeight, bot.reloadProgress, bot.hitZone, t,
     );
   }
 }

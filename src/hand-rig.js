@@ -40,6 +40,37 @@ function batchPanels(group) {
   }
 }
 
+// A tileable cellular height field gives molded rubber and leather shallow, irregular pores.
+let grainMap;
+export function surfaceGrain() {
+  if (grainMap) return grainMap;
+  const size = 128, cells = 16;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const pixels = ctx.createImageData(size, size);
+  const centers = Array.from({length: cells * cells}, (_, i) => [
+    .18 + .64 * fbm(i * 3.7, 11.3), .18 + .64 * fbm(5.7, i * 4.1)
+  ]);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x * cells / size, v = y * cells / size;
+    let nearest = Infinity, second = Infinity;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const cx = Math.floor(u) + i, cy = Math.floor(v) + j;
+      const center = centers[((cy + cells) % cells) * cells + (cx + cells) % cells];
+      const d = (cx + center[0] - u) ** 2 + (cy + center[1] - v) ** 2;
+      if (d < nearest) { second = nearest; nearest = d; }
+      else if (d < second) second = d;
+    }
+    const h = 154 + 80 * THREE.MathUtils.smoothstep(second - nearest, 0, .60);
+    pixels.data.set([h, h, h, 255], (y * size + x) * 4);
+  }
+  ctx.putImageData(pixels, 0, 0);
+  grainMap = texture(canvas);
+  grainMap.repeat.set(3, 3);
+  return grainMap;
+}
+
 let finishes;
 function gloveFinishes() {
   if (finishes) return finishes;
@@ -57,11 +88,12 @@ function gloveFinishes() {
   const weave = texture(canvas);
   const dye = texture(canvas,true);
   dye.repeat.set(2,2);
+  const grain = surfaceGrain();
   finishes = {
     textile: new THREE.MeshPhysicalMaterial({color:0x827b69, map:dye, bumpMap:weave, bumpScale:.00023,
       roughness:.92, sheen:.32, sheenColor:0xa69e87, sheenRoughness:.9}),
-    leather: new THREE.MeshStandardMaterial({color:0x635d50, map:dye, roughness:.69, bumpMap:weave, bumpScale:.00013}),
-    armor: new THREE.MeshStandardMaterial({color:0x30312d, roughness:.56, bumpMap:weave, bumpScale:.00007}),
+    leather: new THREE.MeshStandardMaterial({color:0x50473a, roughness:.76, roughnessMap:grain, bumpMap:grain, bumpScale:.00032}),
+    armor: new THREE.MeshStandardMaterial({color:0x373831, roughness:.55, roughnessMap:grain, bumpMap:grain, bumpScale:.00011}),
     thread: new THREE.MeshStandardMaterial({color:0x93876c, roughness:.94}),
   };
   return finishes;
@@ -118,6 +150,18 @@ export function createGlove(side) {
     panel(.007,.025,.005,.0024,leather,x,-.006,.015).rotation.z = (i-1.5)*.08;
   }
   for (let j=0;j<5;j++) panel(.003,.0008,.001,.0004,thread,(j-2)*.008,-.025,.015);
+  // Follow the curved reinforcement edge with paired runs of inset saddle stitching.
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 8; j++) {
+      const y = -.023 + j * .005;
+      const x = side * (.0205 - .002 * Math.cos(j * Math.PI / 5));
+      const stitch = new THREE.Mesh(new THREE.OctahedronGeometry(1), thread);
+      stitch.scale.set(.00065,.0015,.00065);
+      stitch.rotation.z = side * .13;
+      stitch.position.set(x,y,.0151);
+      palm.add(stitch);
+    }
+  }
   batchPanels(palm);
   const cuffStart = new THREE.Vector3(...(left ? [-.004,-.032,-.307] : [.010,-.080,.050]));
   const cuffAxis = wrist.clone().sub(cuffStart).normalize();

@@ -78,19 +78,31 @@ export function createImpacts(scene, advanceDebris) {
     return {shell,streak,velocity:new THREE.Vector3(),age:2};
   });
   let shotIndex=0;
-  function launch(model, muzzle, ray, distance) {
-    const p=paths[shotIndex++ % paths.length];
-    p.age=0;
-    p.sleeping=false;
-    p.shell.rotation.set(0,0,Math.PI/2);
-    model.localToWorld(p.shell.position.set(.055,.03,-.05));
-    p.velocity.set(1.5,1.2,-.2).transformDirection(model.matrixWorld).multiplyScalar(2.1);
+  function startPath() {
+    const path = paths[shotIndex++ % paths.length];
+    path.age = 0;
+    path.sleeping = false;
+    path.shell.visible = path.streak.visible = false;
+    return path;
+  }
+  function launchShell(path, model, x, y, z) {
+    path.shell.rotation.set(0,0,Math.PI/2);
+    model.localToWorld(path.shell.position.set(x,y,z));
+    path.velocity.set(1.5,1.2,-.2).transformDirection(model.matrixWorld).multiplyScalar(2.1);
+    path.shell.visible = true;
+  }
+  function eject(model) {
+    launchShell(startPath(),model,.060,.064,-.133);
+  }
+  function launch(model, muzzle, ray, distance, ejectNow = true) {
+    const p = startPath();
+    if (ejectNow) launchShell(p,model,.055,.03,-.05);
     muzzle.getWorldPosition(p.streak.position);
     direction.copy(ray.direction).multiplyScalar(Math.min(20,distance)).add(ray.origin).sub(p.streak.position);
     p.streak.scale.y = Math.min(2.5,direction.length()*.3);
     p.streak.position.addScaledVector(direction,.48);
     p.streak.quaternion.setFromUnitVectors(up,direction.normalize());
-    p.shell.visible=p.streak.visible=true;
+    p.streak.visible = true;
   }
   let next=0;
   const chipPose = new THREE.Object3D();
@@ -161,14 +173,14 @@ export function createImpacts(scene, advanceDebris) {
   function update(dt) {
     pulse.intensity=Math.max(0,pulse.intensity-dt*48);
     for(const p of paths) {
-      if (!p.shell.visible) continue;
+      if (!p.shell.visible && !p.streak.visible) continue;
       p.age+=dt;
-      if (!p.sleeping) {
+      if (p.shell.visible && !p.sleeping) {
         p.sleeping = advanceDebris(p.shell.position,p.velocity,.008,dt,.38);
         p.shell.rotation.x += dt * Math.min(16,p.velocity.length()*7);
       }
-      p.streak.visible=p.age<.038;
-      p.shell.visible=p.age<1.7;
+      if (p.streak.visible) p.streak.visible=p.age<.038;
+      if (p.shell.visible) p.shell.visible=p.age<1.7;
     }
     for (const slot of slots) {
       if (!slot.group.visible) continue;
@@ -199,6 +211,6 @@ export function createImpacts(scene, advanceDebris) {
   function waterEffects() {
     return slots.filter(slot => slot.group.visible && slot.wet).map(slot => slot.age);
   }
-  return { emit, update, clear, launch, waterEffects,
+  return { emit, update, clear, launch, eject, waterEffects,
     get soldierBursts() { return slots.filter(slot => slot.group.visible && slot.soldierDown).length; } };
 }

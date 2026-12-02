@@ -21,7 +21,7 @@ try {
     page.on('response', response => {
       if (response.status() >= 400) console.error('HTTP', response.status(), response.url());
     });
-    url.search = 'quality=' + quality + '&debug=1&mode='+mode;
+    url.search = 'quality=' + quality + '&debug=1&fullscreen=0&mode='+mode;
     await page.goto(url.href);
     await page.locator('#action:enabled').waitFor({ timeout: 90000 });
     const gpu = await page.evaluate(() => {
@@ -61,11 +61,11 @@ try {
             return;
           }
           frames.sort((a, b) => a - b);
-          const { calls, triangles, shaders, scale, reflection } = rangeDebug.stats();
+          const { calls, triangles, shaders, scale, reflection, cpuMs, gpuMs } = rangeDebug.stats();
           resolve({
             p50: +frames[Math.floor((frames.length - 1) * .5)].toFixed(2),
             p95: +frames[Math.floor((frames.length - 1) * .95)].toFixed(2),
-            n: frames.length, calls, triangles, shaders, scale, reflection,
+            n: frames.length, cpuMs, gpuMs, calls, triangles, shaders, scale, reflection,
           });
         });
       }), mode==='battle'?3500:phase === 'reload' ? 600 : 1200);

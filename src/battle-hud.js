@@ -1,3 +1,6 @@
+import {sectors,radius,rotationSeconds} from './hardpoint.js';
+import { dockBounds } from './dock-scene.js';
+import {callSign} from './call-signs.js';
 import { weapons, shotSound } from './weapons.js';
 import { saveLastReplay, readLastReplay } from './battle-archive.js';
 import { validReplay } from './battle-replay.js';
@@ -5,7 +8,7 @@ import { saveBattleRecord } from './local-records.js';
 
 const clock = (t) => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 
-export function createBattleHud(obstacles, playSound) {
+export function createBattleHud(obstacles, playSound, clearInput) {
   const range = document.querySelector('#range');
   const hud = document.createElement('section');
   hud.id = 'battle-hud';
@@ -21,6 +24,29 @@ export function createBattleHud(obstacles, playSound) {
     table.innerHTML = '<thead><tr><th>名称</th><th>得分</th><th>击杀</th><th>死亡</th><th>助攻</th></tr></thead>';
     tables[team] = table.createTBody();
     hud.querySelector('.board-columns').append(table);
+  }
+  const objective = document.createElement('aside');
+  objective.className = 'battle-objective';
+  objective.hidden = true;
+  objective.innerHTML = '<b></b><div><strong></strong><small></small></div><time></time><i></i>';
+  hud.append(objective);
+  const [sectorCode, sectorName, sectorStatus, sectorTimer, sectorProgress] =
+    objective.querySelectorAll('b,strong,small,time,i');
+  const controlLabels = {neutral:'等待占领',blue:'我方控制',red:'敌方控制',contested:'双方争夺中'};
+  function updateObjective(match, player) {
+    const point = match.hardpoint;
+    objective.hidden = !point;
+    if (!point) return;
+    const sector = sectors[point.index];
+    const left = Math.max(0,point.rotatesAt-match.time);
+    const distance = Math.hypot(player.x-sector.x,player.z-sector.z);
+    objective.dataset.control = point.control;
+    sectorCode.textContent = sector.code;
+    sectorName.textContent = sector.name;
+    sectorStatus.textContent = controlLabels[point.control]+' · '+(distance<=radius?'据点内':Math.round(distance)+' m');
+    sectorTimer.textContent = Math.ceil(left)+'s';
+    sectorTimer.title = '距下次热点轮换';
+    sectorProgress.style.transform = 'scaleX('+left/rotationSeconds+')';
   }
   const help = document.createElement('aside');
   help.className = 'battle-keys';
@@ -53,6 +79,24 @@ export function createBattleHud(obstacles, playSound) {
     map.translate(-p.x, -p.z);
     map.fillStyle = '#53656b';
     for (const {min, max} of obstacles) map.fillRect(min.x, min.z, max.x-min.x, max.z-min.z);
+    if (b.match.hardpoint) {
+      const sector = sectors[b.match.hardpoint.index];
+      map.strokeStyle = '#ffd881';
+      const dx = sector.x-p.x, dz = sector.z-p.z;
+      const rx = 4*(dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw));
+      const ry = 4*(dx*Math.sin(p.yaw)+dz*Math.cos(p.yaw));
+      if (Math.abs(rx)>90 || ry < -104 || ry>76) {
+        const scale = Math.min(90/Math.abs(rx), (ry<0?104:76)/Math.abs(ry));
+        map.save();
+        map.setTransform(1,0,0,1,100+rx*scale,114+ry*scale);
+        map.rotate(Math.atan2(ry,rx));
+        map.fillStyle = '#ffd881';
+        map.beginPath(); map.moveTo(6,0); map.lineTo(-4,4); map.lineTo(-4,-4); map.fill();
+        map.restore();
+      }
+      map.lineWidth = .45;
+      map.beginPath(); map.arc(sector.x,sector.z,radius,0,Math.PI*2); map.stroke();
+    }
     for (const a of b.match.actors) {
       if (!a.alive || a === p) continue;
       const friendly = a.team === p.team, ping = !friendly && !recon;
@@ -105,6 +149,36 @@ export function createBattleHud(obstacles, playSound) {
   const phaseLabel = timeline.querySelector('span');
   let eventIndex = 0, victimId = 0, finalClip = null;
   range.append(viewer);
+  const picker = document.createElement('fieldset');
+  picker.className = 'respawn-loadout';
+  picker.hidden = true;
+  const legend = document.createElement('legend');
+  legend.textContent = '下次出场武器';
+  picker.append(legend);
+  const weaponIds = Object.keys(weapons);
+  let respawnWeapon = null;
+  function selectWeapon(id) {
+    respawnWeapon = id;
+    for (const button of picker.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.value === id));
+    }
+  }
+  weaponIds.forEach((id, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.value = id;
+    const key = document.createElement('kbd');
+    key.textContent = String(index + 1);
+    button.append(key, id === 'carbine' ? 'AX 卡宾枪' : weapons[id].label);
+    button.onclick = () => selectWeapon(id);
+    picker.append(button);
+  });
+  const retryButton = document.querySelector('#mission-replay');
+  retryButton.before(picker);
+  function clearLoadout() {
+    picker.hidden = true;
+    respawnWeapon = null;
+  }
   const deathFx=document.createElement('div');
   deathFx.className='battle-death-fx';
   deathFx.textContent='阵亡';
@@ -133,6 +207,7 @@ export function createBattleHud(obstacles, playSound) {
     killerFrame = null;
     cancelAnimationFrame(raf);
     viewer.hidden = true;
+    if (picker.parentNode === viewer) retryButton.before(picker);
     clip = null;
     range.classList.remove('watching-killcam');
   }
@@ -175,29 +250,31 @@ export function createBattleHud(obstacles, playSound) {
             playSound(e.value === 'head' ? 'frontline-head' : 'battle-hit', .55);
             viewer.dataset.hit = String(time + .13);
           }
-          if (e.type === 'shot') playSound(shotSound(e.weapon), .65);
+          if (e.type === 'shot') playSound(shotSound(e.weapon), .85, 0, 1, true);
           if (e.type === 'kill' && e.target === victimId) playSound('frontline-kill');
         }
         viewer.classList.toggle('contact', Number(viewer.dataset.hit) > time);
         viewer.classList.toggle('fatal', time >= end && time < end + .45);
         const next=frames[Math.min(frameIndex+1,frames.length-1)];
         const blend=next===f?0:Math.min(1,(time-f.time)/Math.max(.001,next.time-f.time));
-        killerFrame = {frame:f,next,blend,killer:killerId,victim:victimId,stride:clip.stride,aftermath:time-frames.at(-1).time};
+        killerFrame = {events:clip.events,eventIndex,frame:f,next,blend,killer:killerId,victim:victimId,stride:clip.stride,aftermath:time-frames.at(-1).time};
         raf = requestAnimationFrame(draw);
         return;
       }
       const c = viewer.querySelector('canvas').getContext('2d');
       c.fillStyle = '#12232a';
       c.fillRect(0, 0, 330, 240);
-      const x = (v) => ((v + 27) * 330) / 54,
-        z = (v) => ((v + 38) * 240) / 51;
+      const width = dockBounds.right-dockBounds.left, depth = dockBounds.front-dockBounds.back;
+      const scale = Math.min(330/width,240/depth);
+      const x = v => (330-width*scale)/2+(v-dockBounds.left)*scale;
+      const z = v => (240-depth*scale)/2+(v-dockBounds.back)*scale;
       c.fillStyle = '#384e54';
       for (const b of obstacles)
         c.fillRect(
           x(b.min.x),
           z(b.min.z),
-          ((b.max.x - b.min.x) * 330) / 54,
-          ((b.max.z - b.min.z) * 240) / 51,
+          (b.max.x-b.min.x)*scale,
+          (b.max.z-b.min.z)*scale,
         );
       for (let i = 0; i < f.actors.length; i += clip.stride) {
         const [px, , pz, yaw, , alive, , shot] = f.actors.slice(i, i + 8);
@@ -237,12 +314,16 @@ export function createBattleHud(obstacles, playSound) {
     viewer.classList.remove('fatal');
     if (killcam) {
       const kill = data.events.findLast(e => e.type === 'kill' && e.target === victimId);
-      const faction = data.teams[killerId] === 'blue' ? '蓝' : '红';
-      timeline.querySelector('b').textContent = (killerId === 0 ? '玩家' : faction + ' · ' + String(killerId).padStart(2, '0'))
-        + '　' + (weapons[kill?.weapon]?.label ?? '') + (kill?.value ? '　' + kill.value.distance + ' m' : '');
+      timeline.querySelector('b').textContent = (data.names?.[killerId] ?? callSign(killerId))
+        + '　' + (data.frames.at(-1).kinds?.[killerId] && data.frames.at(-1).kinds[killerId] !== 'soldier' ? '无人机' : weapons[kill?.weapon]?.label ?? '') + '　' + ({head:'头部',body:'胸腹',leg:'腿部',arm:'手臂',shoulder:'肩部'}[kill?.value?.zone] ?? '')
+        + (kill?.value ? '　' + kill.value.distance + ' m' : '');
     }
     viewer.classList.toggle('killcam',killcam);
     range.classList.toggle('watching-killcam',killcam);
+    if (killcam) {
+      clearInput();
+      if (!picker.hidden) viewer.append(picker);
+    }
     viewer.querySelector('.skip-killcam').hidden=!killcam;
     viewer.hidden = false;
     viewer.classList.toggle('full', !killcam);
@@ -290,13 +371,26 @@ export function createBattleHud(obstacles, playSound) {
       if (rewards.children.length > 3) rewards.firstChild.remove();
       row.addEventListener('animationend', () => row.remove(), {once:true});
     },
+    get viewRect(){return viewer.getBoundingClientRect();},
     get killerFrame() {
       return killerFrame;
     },
     get watchingKillcam(){return !!clip && killerId!==null;},
-    startKillcam: (data) => play(data, true),
-    playerDeath(data) {
-      play(data,true);
+    startKillcam: data => play(data, true),
+    get respawnWeapon() { return respawnWeapon; },
+    openLoadout(id) {
+      selectWeapon(id);
+      picker.hidden = false;
+    },
+    selectLoadoutKey(code) {
+      if (!respawnWeapon) return false;
+      const index = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(code);
+      if (index < 0) return false;
+      selectWeapon(weaponIds[index]);
+      return true;
+    },
+    clearLoadout,
+    showDeath() {
       deathFx.hidden=false;
       // Restart even when a second death arrives before the first fade ends.
       for(const animation of deathFx.getAnimations()) animation.currentTime=0;
@@ -306,12 +400,15 @@ export function createBattleHud(obstacles, playSound) {
       return !!clip;
     },
     reset(active) {
+      clearLoadout();
       close();
       board(false);
       help.lastElementChild.hidden = true;
       hud.hidden = !active;
       report.hidden = true;
       range.classList.toggle('battle', active);
+      objective.hidden = true;
+      nextUpdate = 0;
       boardSignature = null;
       recent = null;
       finalClip = null;
@@ -327,7 +424,8 @@ export function createBattleHud(obstacles, playSound) {
         s = p.stats;
       label('.battle-score b', String(scores.blue));
       label('.battle-score strong', String(scores.red));
-      label('.match-clock small',goal===null?'限时赛':goal+' 杀获胜');
+      updateObjective(b.match,p);
+      label('.match-clock small',b.match.hardpoint?'热点 · '+goal+' 分':goal===null?'限时赛':goal+' 杀获胜');
       label('time',clock(limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
       const hp=Math.ceil(p.hp);
       label('.battle-health b',String(hp));
@@ -361,6 +459,7 @@ export function createBattleHud(obstacles, playSound) {
       }
     },
     finish(b) {
+      clearLoadout();
       close();
       hud.hidden = true;
       report.hidden = false;
@@ -374,7 +473,7 @@ export function createBattleHud(obstacles, playSound) {
       report.querySelector('p').textContent='MVP　'+rows[0].name+'　｜　个人排名　'+rank+' / '+rows.length;
       const metrics=report.querySelector('.report-metrics');
       metrics.replaceChildren();
-      for(const [name,value] of [['击杀',p.kills],['死亡',p.deaths],['助攻',p.assists],['K/D',p.kd.toFixed(2)],['得分',p.score],['命中率',(p.accuracy*100).toFixed(1)+'%'],['伤害',Math.round(p.damage)],['爆头',p.headshots],['最长连杀',p.bestStreak],['复活',p.respawns]]){
+      for(const [name,value] of [['击杀',p.kills],['死亡',p.deaths],['助攻',p.assists],['K/D',p.kd.toFixed(2)],['得分',p.score],['命中率',(p.accuracy*100).toFixed(1)+'%'],['伤害',Math.round(p.damage)],['爆头',p.headshots],['最长连杀',p.bestStreak],['复活',p.respawns],...(m.hardpoint?[['控制时间',Math.floor(p.holdSeconds)+' 秒']]:[])]){
         const tile=document.createElement('div'),label=document.createElement('small'),number=document.createElement('b');
         label.textContent=name;number.textContent=value;tile.append(label,number);metrics.append(tile);
       }

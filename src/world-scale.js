@@ -1,0 +1,14 @@
+// Dock dimensions in metres, measured from the soles.
+export const world = Object.freeze({
+  height:1.82, eye:1.70, crouchEye:1.08, radius:.30,
+  head:1.64, chest:1.18, rigCrouch:.34, shoulder:1.39,
+  fov:78, near:.02, far:450, containerHeight:2.68, doorHeight:2.04, crateHeight:.86, fenceRail:1.57,
+});
+export const rifleAnchors = {
+  grip:[-.028,-.061,-.045], support:[.016,-.046,.275],
+  magazine:[0,-.081,.120], stock:[0,-.027,-.332],
+  sight:[0,.05,.021], muzzle:[0,.003,.536],
+};
+
+// Camera-local framing shared by the player and the killer's replay camera.
+export const firstPerson = Object.freeze({x:.082, y:-.092, z:-.199, size:1.16});

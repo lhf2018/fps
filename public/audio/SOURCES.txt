@@ -16,3 +16,21 @@ h_kill-* also contains Body Hits_Concrete by mlsulli, CC0 1.0, https://freesound
 Additional Frontline foley, UI and distant gunshots: per-file sources, authors, licenses and processing details in /credits/riposte-frontline/audio.json. MP3s copied unchanged from the same snapshot.
 
 frontline/g_sniper_pov-1.mp3: Free Firearm Sound Library, CC0 1.0, original Riposte L96 shot mix (ffsl_tirs).
+
+Player weapons and killer POV use the same report in every mode: AX uses
+ax-report WAVs, M4A1 uses g_rifle_pov, AWM uses g_sniper_pov, and the
+shotgun uses g_shotgun_pov. Local mechanical, low-frequency,
+wood and concrete impact layers and the stereo reverb impulse are generated
+by src/synth-audio.js. This update adds no external audio files.
+
+AX carbine / player and replay: ax-report-1.wav through ax-report-3.wav.
+Ben Jaszczak et al. (Still North Media), The Free Firearm Sound Library, CC0 1.0.
+Source: https://github.com/buddingmonkey/FreeFirearmsSFXLibrary/blob/beb2f4041f3d6740fa0aeaf0e71159bd65a78c1b/Prepared%20SFX/AK-47/C_28P.wav
+License: https://github.com/buddingmonkey/FreeFirearmsSFXLibrary/blob/beb2f4041f3d6740fa0aeaf0e71159bd65a78c1b/LICENSE
+The prepared master sheet identifies C_28P as near-distance AK-47 gunshots.
+Edits: three individual reports around 0.61, 3.255 and 6.02 seconds,
+single mic channel per shot, sub-bass rolloff, mild presence boost,
+48 kHz PCM with outdoor decay and a short end fade.
+
+Runtime AX mix: the unmodified onset is followed by a gain ramp after
+25 ms to restore the recorded outdoor tail.

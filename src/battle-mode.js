@@ -1,3 +1,8 @@
+import {updateHardpoint} from './hardpoint.js';
+import {createSectorBeacons} from './hardpoint-visuals.js';
+import {callSign} from './call-signs.js';
+import {intersectSoldier} from './character-calibration.js';
+import {world as dimensions} from './world-scale.js';
 import * as THREE from 'three';
 import {
   createActor,
@@ -32,6 +37,9 @@ export function createBattleMode({
   scene.add(root);
   root.visible = false;
   const map = createBattleMap(root, concrete);
+  const sectorsRoot = new THREE.Group();
+  root.add(sectorsRoot);
+  let updateBeacons;
   const bodies = new THREE.Group();
   const fallen = new Map();
   root.add(bodies);
@@ -90,9 +98,7 @@ export function createBattleMode({
     models = [],
     deaths = [],
     feed = [];
-  const sight = new THREE.Ray(),
-    sphere = new THREE.Sphere(),
-    contact = new THREE.Vector3();
+  const sight = new THREE.Ray();
   const pellet = new THREE.Ray();
   const impact = {
     object: { userData: { surface: 'soft' } },
@@ -128,11 +134,7 @@ export function createBattleMode({
       feed.unshift(e);
       feed.length = Math.min(4, feed.length);
     }
-    if(type==='damage' && b.model){
-      const side=(a.x-b.x)*Math.cos(b.yaw)-(a.z-b.z)*Math.sin(b.yaw);
-      b.hitSide=side>=0?1:-1;
-      b.nextPose=0;
-    }
+    if(type==='damage' && b.model) b.nextPose=0;
     if (type === 'death') {
       if (a.model) dropSoldier(a);
       deaths.push({ x: a.x, z: a.z, time: e.time });
@@ -166,7 +168,7 @@ export function createBattleMode({
   function spawnBot(team) {
     const id = match.actors.length;
     if (id >= 24 || !['blue', 'red'].includes(team)) return null;
-    const a = createActor(id, team, (team === 'blue' ? '蓝' : '红') + ' · ' + String(id).padStart(2, '0'));
+    const a = createActor(id, team, callSign(id));
     a.weapon = id % 4 === 0 ? 'shotgun' : 'carbine';
     if (!models[id]) {
       const m = makeSoldier(a.weapon),
@@ -188,24 +190,29 @@ export function createBattleMode({
     spawn(a, true);
     return id;
   }
-  function resetBattle(active, difficulty, rule) {
+  function resetBattle(active, difficulty, rule, teamSize) {
     root.visible = active;
     dust.clear();
     for(const {model} of fallen.values()) model.root.visible=false;
     for (const m of models) if (m) m.root.visible = m.beam.visible = false;
     if (!active) return;
     match = createMatch(difficulty,rule);
+    sectorsRoot.visible = !!match.hardpoint;
+    if (match.hardpoint) {
+      updateBeacons ??= createSectorBeacons(sectorsRoot);
+      updateBeacons(match.hardpoint,0);
+    }
     ticks = 0;
     deaths.length = feed.length = 0;
     finalClip = lastClip = null;
     replay.reset();
     world.match = match;
     world.reaction = { easy: 1.65, normal: 1, hard: 0.7 }[difficulty] ?? 1;
-    points = { blue: map.points('blue', route, obstacles), red: map.points('red', route, obstacles) };
+    points = { blue: map.points('blue', route, obstacles, teamSize), red: map.points('red', route, obstacles, teamSize) };
     const p = createActor(0, 'blue', '玩家');
     match.actors.push(p);
     spawn(p, true);
-    for (let i = 1; i < 12; i++) spawnBot(i < 6 ? 'blue' : 'red');
+    for (let i = 1; i < teamSize * 2; i++) spawnBot(i < teamSize ? 'blue' : 'red');
     replay.capture(match);
   }
   function beginShot(a) {
@@ -216,22 +223,24 @@ export function createBattleMode({
     a.stats.weapons[a.weapon].shots++;
     recordCombatEvent('shot', a);
   }
-  function shootPellet(a, ray, max) {
-    let target = null,
-      zone = '';
+  function traceActor(a, ray, max) {
+    let target = null;
     for (const other of match.actors) {
       if (other === a || !other.alive) continue;
-      for (const [part, offset, radius] of zones) {
-        sphere.center.set(other.x, other.y - offset, other.z);
-        sphere.radius = radius;
-        if (!ray.intersectSphere(sphere, contact)) continue;
-        const d = contact.distanceTo(ray.origin);
-        if (d >= max) continue;
+      const lower = other.model ? (other.crouch ?? 0)*dimensions.rigCrouch : dimensions.eye+(other.groundY ?? 0)-other.y;
+      if (intersectSoldier(ray,max,other.x,other.groundY ?? 0,other.z,other.yaw,lower,impact)) {
         target = other;
-        zone = part;
-        max = d;
+        max = impact.distance;
       }
     }
+    return target;
+  }
+  function shootPellet(a,ray,max) {
+    const target = traceActor(a,ray,max);
+    const zone = impact.zone;
+    if (target) max = impact.distance;
+    replay.record({type:'ray',time:match.time,actor:a.id,weapon:a.weapon,
+      value:[...ray.origin.toArray(),...ray.direction.toArray(),max]});
     if (
       !target ||
       !damageActor(match, target, a, battleDamage(weapons[a.weapon], max, zone), zone, recordCombatEvent)
@@ -242,12 +251,6 @@ export function createBattleMode({
     Object.assign(impact, { distance: max, killed: !target.alive, weak: zone === 'head' });
     return impact;
   }
-  const zones = [
-    ['head', 0.06, 0.21],
-    ['body', 0.54, 0.38],
-    ['limbs', 1.14, 0.32],
-    ['limbs', 1.5, 0.23],
-  ];
   function shoot(a, ray) {
     beginShot(a);
     const w = weapons[a.weapon];
@@ -290,7 +293,7 @@ export function createBattleMode({
           Math.hypot(other.x - bot.x, other.z - bot.z) >= Math.hypot(other.x - x, other.z - z),
       ),
   };
-  function tickBattle(dt, input) {
+  function tickBattle(dt, input, deferPlayerSpawn=false) {
     if (match.result) return match.result;
     match.time += dt;
     updateBodies();
@@ -301,9 +304,13 @@ export function createBattleMode({
       if (a.model && match.time - a.lastShot > 0.045) a.model.beam.visible = false;
       if (!a.alive) {
         if (a.model) a.model.root.visible = false;
-        if (match.time + 1e-8 >= a.reviveAt) spawn(a);
+        if ((a.id !== 0 || !deferPlayerSpawn) && match.time + 1e-8 >= a.reviveAt) spawn(a);
       } else if (a.model) tickBot(a, world, dt);
       else if (a.protectedUntil <= match.time) a.phase = 'engage';
+    }
+    if (match.hardpoint && !match.result) {
+      updateHardpoint(match, dt);
+      updateBeacons(match.hardpoint,match.time);
     }
     if (++ticks % 2 === 0) replay.capture(match);
     return (match.result ??= decideResult(match));
@@ -319,6 +326,7 @@ export function createBattleMode({
     tickBattle,
     spawnBot,
     shootPellet,
+    aimDistance(a,ray,limit) { return traceActor(a,ray,limit) ? impact.distance : limit; },
     beginShot,
     replay,
     feed,
@@ -334,15 +342,16 @@ export function createBattleMode({
     getScoreboard: () => getScoreboard(match),
     getMatchState: () => ({
       rule:match.rule,goal:match.goal,limit:match.limit,
-      time: match.time,
+      time: match.time, hardpoint:match.hardpoint && {...match.hardpoint},
       fallen: [...fallen].filter(([,body])=>body.model.root.visible).map(([id,body])=>({
         id,x:body.model.root.position.x,z:body.model.root.position.z,age:match.time-body.started,
         tilt:body.model.fallAngle,
       })),
       scores: { ...match.scores },
       result: match.result,
-      actors: match.actors.map(({ id, team, x, y, z, hp, armor, alive, protectedUntil, phase }) => ({
+      actors: match.actors.map(({ id, name, team, x, y, z, hp, armor, alive, protectedUntil, phase, hitZone,downUntil,hitSide }) => ({
         id,
+        name,
         team,
         x,
         y,
@@ -350,7 +359,7 @@ export function createBattleMode({
         hp,
         armor,
         alive,
-        protectedUntil,
+        protectedUntil, hitZone,downUntil,hitSide,
         phase,
       })),
     }),
@@ -366,8 +375,8 @@ export function createBattleMode({
         )
       );
     },
-    damageActor(id, by, amount) {
-      return damageActor(match, match.actors[id], match.actors[by], amount, 'body', recordCombatEvent);
+    damageActor(id, by, amount, zone='body') {
+      return damageActor(match, match.actors[id], match.actors[by], amount, zone, recordCombatEvent);
     },
     get latestEvent() {
       return latestEvent;

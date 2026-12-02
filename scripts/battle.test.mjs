@@ -8,6 +8,7 @@ import {
   battleDamage,
   respawnActor,
 } from '../src/battle-combat.js';
+import { weapons } from '../src/weapons.js';
 import { resetBot, tickBot } from '../src/battle-ai.js';
 import { Vector3 } from 'three';
 import { chooseSpawnPoint } from '../src/battle-spawn.js';
@@ -25,12 +26,18 @@ test('range falloff and hit zones apply per pellet', () => {
   }
 });
 
+test('AWM cycles the bolt between five magazine rounds and a direct hit defeats full health and armor', () => {
+  assert.equal(weapons.l96.capacity, 5);
+  assert.ok(weapons.l96.boltCycle > 0 && weapons.l96.boltCycle <= weapons.l96.interval);
+  for (const zone of ['body','arm','leg','head']) assert.ok(battleDamage(weapons.l96, 80, zone) >= 150);
+});
+
 test('each custom preset ends only on its selected condition',()=>{
   for(const rule of Object.keys(battleRules).filter(key=>key!=='classic')){
     const match=createMatch('normal',rule);
     if(match.goal!==null){
       match.scores.blue=match.goal-1;
-      match.time=4000;
+      match.time=match.limit === null ? 4000 : match.limit-.1;
       assert.equal(decideResult(match),null);
       match.scores.blue++;
       assert.equal(decideResult(match),'blue');
@@ -226,4 +233,31 @@ test('battle bot searches the last sighting when an opponent disappears behind c
   tickBot(bot,world,1/60);
   assert.equal(bot.target,null);assert.equal(bot.phase,'seek');assert.deepEqual(goal,{x:0,z:-6});
   match.time+=4;tickBot(bot,world,1/60);assert.equal(bot.phase,'patrol');
+});
+
+test('hardpoint scores exclusive time, pauses in a contest and changes sector on schedule', async () => {
+  const {updateHardpoint,sectors} = await import('../src/hardpoint.js');
+  const match = createMatch('normal','hardpoint');
+  const [blue,red] = match.actors = [createActor(0,'blue','B'),createActor(1,'red','R')];
+  respawnActor(blue,sectors[0],0,true);
+  respawnActor(red,sectors[1],0,true);
+  function advance(dt) {
+    match.time += dt;
+    updateHardpoint(match,dt);
+  }
+  advance(.6);
+  Object.assign(red,sectors[0]);
+  advance(2);
+  assert.equal(match.hardpoint.control,'contested');
+  assert.equal(match.scores.blue,0);
+  damageActor(match,red,blue,160,'body',()=>{});
+  assert.equal(match.scores.blue,0);
+  advance(.4);
+  assert.equal(match.scores.blue,1);
+  assert.ok(Math.abs(blue.stats.holdSeconds-1)<1e-8);
+  respawnActor(red,sectors[1],match.time);
+  advance(38);
+  assert.equal(match.hardpoint.index,1);
+  assert.deepEqual(match.scores,{blue:38,red:1});
+  assert.equal(match.hardpoint.control,'red');
 });

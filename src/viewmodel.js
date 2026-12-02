@@ -1,6 +1,6 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
-import { createGlove, createSleeve, sleeveMaterial } from './hand-rig.js';
+import { createGlove, createSleeve, sleeveMaterial, surfaceGrain } from './hand-rig.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm } from './dock-materials.js';
@@ -127,17 +127,69 @@ function stockGeometry() {
 }
 
 const primaryModels = new Map();
+// The source batches the AWM bolt knob and linkage into two receiver materials.
+function separateSniperBolt(source) {
+  const bolt = new THREE.Group();
+  bolt.name = 'moving-bolt';
+  bolt.position.set(.022,.048,.070);
+  for (const mesh of source.getObjectByName('body').children) {
+    const {geometry} = mesh;
+    const vertices = geometry.getAttribute('position'), index = geometry.index;
+    const count = index?.count ?? vertices.count;
+    const fixed = [], moving = [];
+    for (let i=0; i<count; i+=3) {
+      const triangle = index ? [index.getX(i),index.getX(i+1),index.getX(i+2)] : [i,i+1,i+2];
+      const onBolt = triangle.every(v => vertices.getX(v) >= .02005 &&
+        vertices.getY(v) >= .0209 && vertices.getY(v) <= .0622 &&
+        vertices.getZ(v) >= .0579 && vertices.getZ(v) <= .0821);
+      (onBolt ? moving : fixed).push(...triangle);
+    }
+    if (!moving.length) continue;
+    const movingGeometry = new THREE.BufferGeometry();
+    for (const [name,attribute] of Object.entries(geometry.attributes)) movingGeometry.setAttribute(name,attribute);
+    movingGeometry.setIndex(moving);
+    geometry.setIndex(fixed);
+    const part = new THREE.Mesh(movingGeometry,mesh.material);
+    part.position.copy(bolt.position).negate();
+    bolt.add(part);
+  }
+  source.add(bolt);
+}
+
+function applyImportedFinishes(asset, id) {
+  const source = asset.scene.getObjectByName('weapon');
+  const finished = new Set();
+  const metal = wornFinish(false, THREE.NoColorSpace);
+  source.traverse(part => {
+    if (!part.isMesh || !part.geometry.hasAttribute('uv')) return;
+    for (const material of [part.material].flat()) {
+      if (!material.isMeshStandardMaterial || material.transparent || material.roughness < .20 || finished.has(material)) continue;
+      finished.add(material);
+      const coated = material.metalness >= .3;
+      material.bumpMap = coated ? metal : surfaceGrain();
+      material.bumpScale = coated ? .00014 : .00026;
+      material.roughnessMap = material.bumpMap;
+      if (!coated) material.roughness = Math.max(.80,material.roughness);
+    }
+  });
+  if (id === 'l96') separateSniperBolt(source);
+  return source;
+}
 async function getPrimaryModel(id) {
   if (id !== 'm4a1' && id !== 'l96') return null;
   if (!primaryModels.has(id)) {
     primaryModels.set(id, new GLTFLoader().loadAsync('./weapons/' + id + '.glb')
-      .then(asset => asset.scene.getObjectByName('weapon')));
+      .then(asset => applyImportedFinishes(asset,id)));
   }
   return primaryModels.get(id);
 }
 
-export async function createViewmodel(primary = 'carbine') {
-  const imported = await getPrimaryModel(primary);
+export async function createViewmodel(primary = 'carbine', allPrimaries = false) {
+  const imported = new Map();
+  await Promise.all((allPrimaries ? ['m4a1', 'l96'] : [primary]).map(async id => {
+    const source = await getPrimaryModel(id);
+    if (source) imported.set(id, {source, parts: [], offset: new THREE.Vector3()});
+  }));
   const left = createGlove('left');
   const right = createGlove('right');
   const model = new THREE.Group();
@@ -147,21 +199,21 @@ export async function createViewmodel(primary = 'carbine') {
   const normal = proceduralNormal();
   for (const texture of [coating, normal, wear]) texture.anisotropy = 4;
   const alloy = new THREE.MeshPhysicalMaterial({
-    color: '#606465', map: coating, roughnessMap: wear, roughness: .82, metalness: .79,
+    color: '#545c62', map: coating, roughnessMap: wear, roughness: .73, metalness: .82,
     normalMap: normal, normalScale: new THREE.Vector2(.17, .17), vertexColors: true,
-    clearcoat: .10, clearcoatRoughness: .38,
+    clearcoat: .12, clearcoatRoughness: .46,
   });
   const dark = new THREE.MeshStandardMaterial({
-    color: '#424648', map: coating, roughness: .91, roughnessMap: wear, metalness: .58,
+    color: '#444947', map: coating, roughness: .78, roughnessMap: wear, metalness: .48,
     normalMap: normal, normalScale: new THREE.Vector2(.12, .12), vertexColors: true,
   });
   const contact = new THREE.MeshStandardMaterial({ color: '#707981', roughness: 0.33, metalness: 0.76 });
   const polymer = new THREE.MeshStandardMaterial({
-    color: '#444337', map: coating, roughness: .96, roughnessMap: wear,
-    normalMap: normal, normalScale: new THREE.Vector2(.31, .31),
+    color: '#444337', roughness: .89, roughnessMap: surfaceGrain(),
+    bumpMap: surfaceGrain(), bumpScale: .00020,
   });
   const rubber = new THREE.MeshStandardMaterial({ color: '#232526', roughness: .92,
-    bumpMap: wear, bumpScale: .00017 });
+    bumpMap: surfaceGrain(), bumpScale: .00028 });
   const fabric = await sleeveMaterial();
   const wood = woodFinish();
 
@@ -234,6 +286,11 @@ export async function createViewmodel(primary = 'carbine') {
     }
   }
   shell(alloy, 0, 0.079, 0.106, 0.041, 0.012, 0.056, 0.004);
+  // Rolled shoulders and the folded lip give the receiver cover a layered silhouette.
+  for (const side of [-1, 1]) {
+    shell(alloy,side*.042,.062,.004,.006,.006,.246,.0027);
+    shell(dark,side*.050,.026,.004,.004,.005,.256,.0018);
+  }
   for (const z of [0.026, 0.050, 0.074]) {
     shell(alloy, 0, 0.051, z, 0.102, 0.058, 0.005, 0.002);
   }
@@ -509,22 +566,30 @@ export async function createViewmodel(primary = 'carbine') {
   housing.add(baseShell);
   const originalSight = sightCenter.clone(), originalMuzzle = anchors.muzzle.clone();
   const originalMag = anchors.magazine.clone();
-  const importedParts = [];
-  const offset = new THREE.Vector3();
-  if (imported) {
-    offset.set(0,-.055,-.005).sub(new THREE.Vector3(...imported.userData.gripR));
+  const originalHandle = anchors.chargingHandle.clone();
+  const sniperBolt = imported.get('l96')?.source.getObjectByName('moving-bolt').clone();
+  if (sniperBolt) model.add(sniperBolt);
+  const triggerRotation = right.root.quaternion.clone();
+  const boltHandRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.88, .10, -.21));
+  const boltGrip = new THREE.Vector3();
+  let boltAction = false;
+  for (const {source, parts, offset} of imported.values()) {
+    offset.set(0,-.055,-.005).sub(new THREE.Vector3(...source.userData.gripR));
     for (const [parent, name] of [[housing,'body'],[mag,'magazine'],[spareMag,'magazine']]) {
-      const part = imported.getObjectByName(name).clone();
+      const part = source.getObjectByName(name).clone();
       part.scale.set(1,1,1).divide(housing.scale);
       part.position.copy(offset).sub(housing.position).divide(housing.scale);
-      importedParts.push(part);
+      parts.push(part);
       parent.add(part);
     }
   }
 
   function setWeapon(id) {
     const isShotgun = id === 'shotgun';
-    const special = !!imported && id === primary;
+    const special = imported.get(id);
+    boltAction = id === 'l96';
+    if (sniperBolt) sniperBolt.visible = boltAction;
+    anchors.chargingHandle.copy(originalHandle);
     baseShell.visible = !special;
     carbine.visible = !isShotgun;
     shotgun.visible = isShotgun;
@@ -535,16 +600,20 @@ export async function createViewmodel(primary = 'carbine') {
     spareTip.visible = !special;
     spareTip.position.z = isShotgun ? -.091 : -.084;
     spareTip.position.y = isShotgun ? -.056 : -.050;
-    for (const part of importedParts) part.visible = special;
+    for (const [key, group] of imported) {
+      for (const part of group.parts) part.visible = key === id;
+    }
     if (special) {
-      const data = imported.userData;
+      const {source, offset} = special;
+      const data = source.userData;
       sightCenter.fromArray(data.sight).add(offset);
       // pose() already places the rear sight .235 m in front of the camera.
       sightCenter.z -= .235;
       anchors.muzzle.fromArray(data.muzzle).add(offset);
-      anchors.supportGrip.fromArray(data.gripL).add(offset).add(new THREE.Vector3(-.026,-.044,.012));
+      anchors.supportGrip.fromArray(data.gripL).add(offset).add(new THREE.Vector3(-.019,-.035,.012));
       anchors.magazine.fromArray(data.mag).add(offset);
       anchors.magazine.x -= .03;
+      if (boltAction) anchors.chargingHandle.copy(source.getObjectByName('moving-bolt').position).add(offset);
     } else {
       sightCenter.copy(originalSight);
       anchors.muzzle.copy(originalMuzzle);
@@ -553,9 +622,10 @@ export async function createViewmodel(primary = 'carbine') {
       anchors.supportGrip.copy(left.wrist);
       if (isShotgun) anchors.supportGrip.y -= .018;
     }
+    if(isShotgun) anchors.muzzle.set(0,.029,-.631).multiply(housing.scale).add(housing.position);
     muzzle.position.copy(anchors.muzzle);
   }
-  function poseReload(progress, aim = 0, kick = 0, time = 0) {
+  function poseReload(progress, aim = 0, kick = 0, time = 0, cycle = 0) {
     const ramp = (start, end) => THREE.MathUtils.smoothstep(progress, start, end);
     const reachMag = ramp(.035, .22);
     const extract = ramp(.22, .37);
@@ -563,8 +633,8 @@ export async function createViewmodel(primary = 'carbine') {
     const seekPouch = ramp(.37, .51);
     const raiseSpare = ramp(.52, .69);
     const seat = ramp(.69, .77);
-    const reachBolt = ramp(.77, .86);
-    const returnHand = ramp(.91, 1);
+    const reachBolt = boltAction ? 0 : ramp(.77, .86);
+    const returnHand = boltAction ? ramp(.78,.96) : ramp(.91,1);
     const rack = ramp(.86, .895) - ramp(.895, .925);
 
     model.updateMatrix();
@@ -604,9 +674,23 @@ export async function createViewmodel(primary = 'carbine') {
     }
     const onMag = (reachMag * (1 - seekPouch) + ramp(.51, .54) * (1 - reachBolt)) * (1 - returnHand);
     const onBolt = reachBolt * (1 - returnHand);
+    right.root.position.copy(anchors.triggerGrip);
+    right.root.quaternion.copy(triggerRotation);
+    if (boltAction && sniperBolt) {
+      const phase = (a,b) => THREE.MathUtils.smoothstep(cycle,a,b);
+      const grip = phase(.08,.26) * (1-phase(.79,.99));
+      const unlocked = phase(.25,.38) - phase(.66,.80);
+      const travel = phase(.35,.54) - phase(.56,.72);
+      sniperBolt.position.copy(anchors.chargingHandle);
+      sniperBolt.position.z += .092 * travel;
+      sniperBolt.rotation.z = .70 * unlocked;
+      boltGrip.set(.074,-.032,.047).applyQuaternion(sniperBolt.quaternion).add(sniperBolt.position);
+      right.root.position.lerp(boltGrip,grip);
+      right.root.quaternion.slerp(boltHandRotation,grip);
+    }
     rightArmStart.set(.27, -.39, -.20).applyMatrix4(bodyToModel);
     rightElbow.set(.32, -.53, -.22).applyMatrix4(bodyToModel);
-    poseRightSleeve(rightArmStart, rightElbow, anchors.triggerGrip, right.root.quaternion,
+    poseRightSleeve(rightArmStart, rightElbow, right.root.position, right.root.quaternion,
       sleeveStart.set(.38, -.60, -.16).applyMatrix4(bodyToModel));
     reachAxis.subVectors(desiredWrist, shoulder);
     const length = reachAxis.length();
@@ -643,7 +727,7 @@ export async function createViewmodel(primary = 'carbine') {
     rig.wristError = left.root.position.distanceTo(desiredWrist);
     rig.elbowError = Math.max(Math.abs(upper - elbow.distanceTo(shoulder)),
       Math.abs(forearm - elbow.distanceTo(left.root.position)));
-    rig.phase = progress === 0 ? 'support' : progress < .11 ? 'release'
+    rig.phase = cycle > 0 ? 'bolt' : progress === 0 ? 'support' : progress < .11 ? 'release'
       : progress < .22 ? 'grab' : progress < .41 ? 'extract'
       : progress < .52 ? 'pouch' : progress < .69 ? 'fetch' : progress < .77 ? 'insert'
       : progress < .93 ? 'rack' : 'return';
@@ -745,8 +829,9 @@ export async function createViewmodel(primary = 'carbine') {
     for (const { puff } of puffs) puff.visible = false;
   }
   function worldWeapon(id) {
-    if (id !== 'shotgun' && (!imported || id !== primary)) return null;
-    const copy = id === 'shotgun' ? shotgun.clone() : imported.clone();
+    const source = id === 'shotgun' ? shotgun : imported.get(id)?.source;
+    if (!source) return null;
+    const copy = source.clone();
     copy.visible=true;
     copy.rotation.y=Math.PI;
     copy.traverse(part=>part.layers.set(0));

@@ -26,9 +26,12 @@ export function createMissionGuide(mission, obstacles) {
       routeX = player.x;
       routeZ = player.z;
     }
-    const scale = canvas.width/(dockBounds.right-dockBounds.left);
-    ctx.setTransform(scale,0,0,scale,-dockBounds.left*scale,-dockBounds.back*scale);
-    ctx.clearRect(dockBounds.left,dockBounds.back,canvas.width/scale,canvas.height/scale);
+    const width = dockBounds.right-dockBounds.left, depth = dockBounds.front-dockBounds.back;
+    const scale = Math.min(canvas.width/width,canvas.height/depth);
+    ctx.resetTransform();
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.setTransform(scale,0,0,scale,(canvas.width-width*scale)/2-dockBounds.left*scale,
+      (canvas.height-depth*scale)/2-dockBounds.back*scale);
     for (const {min,max} of obstacles) {
       if (min.y > 1.7 || max.y < .24) continue;
       ctx.fillStyle = max.y > 2 ? '#516264' : '#34484a';

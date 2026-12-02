@@ -39,10 +39,16 @@ export function createBattleMap(root, concrete) {
   });
   return {
     covers,
-    points(team, route, obstacles) {
+    points(team, route, obstacles, teamSize) {
       const points = [];
-      for (const z of team === 'blue' ? [6, 9, 4, -1] : [-31, -33, -29, -23]) {
-        for (const x of [0, -4, 4, -8, 8, -12, 12, -16, 16]) {
+      const xs = [0, -4, 4, -8, 8, -12, 12, -16, 16];
+      const rows = team === 'blue' ? [6, 9, 4, -1] : [-31, -33, -29, -23];
+      if (teamSize > 6) {
+        xs.push(24, 32, 38);
+        if (team === 'red') rows.push(-43);
+      }
+      for (const z of rows) {
+        for (const x of xs) {
           const path = route({ x: 0, z: -12 }, { x, z });
           const end = path.at(-1);
           if (!end || Math.hypot(end[0] - x, end[1] - z) > 0.8) continue;

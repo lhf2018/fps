@@ -20,10 +20,14 @@ try {
   });
   const shot = (name) =>
     p.screenshot({ path: join(output, 'battle-' + name + '.jpg'), type: 'jpeg', quality: 86 });
-  await p.goto(base + '?mode=battle&debug=1&quality=performance&light=day');
+  await p.goto(base + '?mode=battle&debug=1&quality=performance&light=day&fullscreen=0');
   await p.getByRole('button',{name:'单人游戏'}).click();
   await p.locator('[data-mode="battle"]').click();
   assert.equal(await p.locator('#mode').inputValue(), 'battle');
+  assert.equal(await p.locator('#battle-size').inputValue(), '6');
+  await p.locator('#battle-size').selectOption('8');
+  assert.match(await p.locator('#mode-detail').textContent(), /8 对 8/);
+  await p.locator('#battle-size').selectOption('6');
   await p.locator('#battle-rule').selectOption('kills100');
   await shot('01-launcher');
   await p.locator('#launch').click();
@@ -31,7 +35,119 @@ try {
   await p.bringToFront();
   await p.locator('#action').click();
   await p.waitForFunction(() => document.pointerLockElement && rangeDebug.stats().state === 'playing');
+  await p.waitForFunction(()=>rangeDebug.getAudioState().samples.includes('shot-m4a1'));
+  const audio = await p.evaluate(()=>rangeDebug.getAudioState());
+  assert.equal(audio.context,'running');
+  assert.equal(audio.error,null);
+  await p.mouse.click(720,450);
+  await p.waitForFunction(()=>rangeDebug.getAudioState().lastShot?.recording === 'shot-ax');
+  assert.equal(await p.evaluate(()=>rangeDebug.getAudioState().lastShot.route),'player-direct');
+  const m4 = await browser.newPage();
+  await m4.goto(new URL('./play.html?mode=training&primary=m4a1&quality=performance&debug=1&fullscreen=0',base).href);
+  await m4.locator('#action:enabled').waitFor({timeout:90000});
+  await m4.bringToFront();
+  await m4.locator('#action').click();
+  await m4.waitForFunction(()=>document.pointerLockElement && rangeDebug.getAudioState().context === 'running');
+  await m4.mouse.click(400,300);
+  await m4.waitForFunction(()=>rangeDebug.stats().shots > 0);
+  assert.deepEqual(await m4.evaluate(()=>rangeDebug.getAudioState().lastShot),
+    {requested:'shot-m4a1',recording:'shot-m4a1',route:'player-direct'});
+  await m4.close();
+  await p.bringToFront();
+  if (!await p.evaluate(()=>document.pointerLockElement !== null)) {
+    await p.locator('#action').click();
+    await p.waitForFunction(()=>document.pointerLockElement);
+  }
+  const levels=await p.evaluate(async()=>{
+    const {RangeAudio}=await import('/src/synth-audio.js');
+    async function render(gain,pan){
+      const context=new OfflineAudioContext(2,48000,48000);
+      const sound=new RangeAudio(context);
+      await sound.loadGunshots();
+      sound.play('shot-ax',gain,pan,1,true);
+      if(sound.diagnostics().lastRecording !== 'shot-ax') throw Error('AX sample fallback');
+      const result=await context.startRendering();
+      return [0,1].map(ch=>Math.sqrt(result.getChannelData(ch).reduce((sum,v)=>sum+v*v,0)/result.length));
+    }
+    return {near:await render(.8,-.85),far:await render(.16,.85)};
+  });
+  assert.ok(levels.near[0] > levels.near[1]*2);
+  assert.ok(levels.far[1] > levels.far[0]*2);
+  assert.ok(levels.near[0] > levels.far[1]*2);
+  await p.keyboard.press('F3');
+  await p.waitForFunction(()=>document.querySelector('.render-stats').textContent.includes('shaders'));
+  assert.match(await p.locator('.render-stats').innerText(),/FPS.*CPU.*GPU.*calls.*mirror.*scale/);
   await shot('02-hud');
+  await p.keyboard.press('F3');
+  await p.evaluate(() => { rangeDebug.startBattle(); rangeDebug.step(1.6); });
+  const picker = p.locator('.respawn-loadout');
+  let lastWeapon = 'carbine';
+  for (const [key, expected, capacity] of [['2','m4a1',30],['3','l96',5],['4','shotgun',6],[null,'shotgun',6],['1','carbine',30]]) {
+    await p.evaluate(() => { rangeDebug.forceKill(0); rangeDebug.step(.25); });
+    const replay = p.locator('.battle-viewer.killcam:visible');
+    await replay.waitFor();
+    assert.ok(await picker.isVisible());
+    assert.equal(await picker.locator('[aria-pressed=true]').getAttribute('value'), lastWeapon);
+    if (key) await p.keyboard.press(key);
+    assert.equal(await picker.locator('[aria-pressed=true]').getAttribute('value'), expected);
+    assert.ok(await p.locator('.battle-viewer.killcam').isVisible());
+    if (key === '2') await shot('respawn-loadout');
+    await p.keyboard.press('f');
+    await p.evaluate(() => rangeDebug.step(.05));
+    const respawn = await p.evaluate(() => rangeDebug.stats());
+    assert.equal(respawn.weapon, expected);
+    assert.equal(respawn.ammo, capacity);
+    assert.ok(await picker.isHidden());
+    if (expected === 'l96') {
+      const previousShots = (await p.evaluate(()=>rangeDebug.stats())).shots;
+      const cycling = await p.evaluate(() => {
+        const d = rangeDebug;
+        d.fire();
+        d.step(.28);
+        d.reload();
+        d.fire();
+        d.stepTicks();
+        return d.stats();
+      });
+      assert.deepEqual([cycling.ammo,cycling.shots,cycling.reloadProgress], [4,previousShots+1,0]);
+      assert.ok(cycling.boltProgress > .2);
+      await shot('awm-bolt');
+      const empty = await p.evaluate(() => {
+        const d = rangeDebug;
+        for (let n=0; n<4; n++) {
+          d.step(1.12);
+          d.fire();
+          d.stepTicks();
+        }
+        d.step(1.1);
+        return d.stats();
+      });
+      assert.deepEqual([empty.ammo,empty.shots,empty.reserve], [0,previousShots+5,35]);
+      const loaded = await p.evaluate(() => {
+        const d = rangeDebug;
+        d.reload();
+        d.step(2.45);
+        return d.stats();
+      });
+      assert.deepEqual([loaded.ammo,loaded.reserve], [5,30]);
+    }
+    await p.evaluate(() => rangeDebug.step(1.6));
+    lastWeapon = expected;
+  }
+  for(const zone of ['head','body','arm','shoulder','leg']){
+    await p.evaluate(zone=>{
+      const d=rangeDebug;
+      d.startBattle();
+      d.step(1.6);
+      const a=d.getMatchState().actors[6];
+      d.damageActor(6,0,zone==='leg' ? 70 : 25,zone);
+      d.lookAt(a.x,a.y-.25,a.z);
+      d.step(.05);
+    },zone);
+    const a=await p.evaluate(()=>rangeDebug.getMatchState().actors[6]);
+    assert.equal(a.hitZone,zone);
+    if(zone==='leg') assert.ok(a.downUntil>1.65);
+  }
   await p.evaluate(() => rangeDebug.startBattle());
   assert.equal(await p.evaluate(()=>rangeDebug.getMatchState().goal),100);
   assert.equal(await p.locator('#battle-hud meter').count(),1);
@@ -97,6 +213,9 @@ try {
     d.place(position[0],position[2]);
     d.lookAt(body.x,.32,body.z);
   },fired);
+  if (await p.evaluate(()=>rangeDebug.getReplayState().falling)) {
+    await p.waitForFunction(()=>rangeDebug.getReplayState().playing);
+  }
   await p.keyboard.press('f');
   await shot('04-enemy-down');
   await p.evaluate(() => {
@@ -104,13 +223,23 @@ try {
     rangeDebug.step(0.1);
   });
   assert.equal((await snapshot()).actors[0].alive, false);
+  const initialEye = await p.evaluate(()=>rangeDebug.getReplayState().fallEye);
+  assert.ok(initialEye > .8);
+  await p.waitForFunction(eye=>{
+    const now = rangeDebug.getReplayState();
+    return now.falling && now.fallEye < eye - .35;
+  },initialEye);
   const deathFx=p.locator('.battle-death-fx');
   assert.ok(await deathFx.isVisible());
+  assert.ok(await p.evaluate(()=>rangeDebug.getReplayState().falling));
   await shot('05-death');
   await p.evaluate(() => rangeDebug.step(0.14));
-  const after = await snapshot();
-  assert.ok(after.actors[0].alive && after.actors[0].protectedUntil > after.time);
+  assert.equal((await snapshot()).actors[0].alive,false);
+  await p.locator('.battle-viewer.killcam:visible').waitFor();
   await p.keyboard.press('f');
+  await p.evaluate(()=>rangeDebug.step(.03));
+  const after=await snapshot();
+  assert.ok(after.actors[0].alive && after.actors[0].protectedUntil>after.time);
   assert.equal(await deathFx.isVisible(),false);
   await shot('06-protection');
   await p.evaluate(() => rangeDebug.playKillcam());
@@ -120,7 +249,7 @@ try {
   assert.equal(rect.width,p.viewportSize().width);
   assert.equal(rect.height,p.viewportSize().height);
   const checkSkipInputs = async () => {
-    for (const key of ['k','Space','Enter','w','Tab','1','r','Escape']) {
+    for (const key of ['k','Space','Enter','w','Tab','1','r','v','Escape']) {
       await p.keyboard.press(key);
       assert.ok(await viewer.isVisible(), key + ' ended the killcam');
     }
@@ -130,6 +259,12 @@ try {
     assert.match(await viewer.locator('.skip-killcam').innerText(), /F/);
   };
   await shot('07-killcam');
+  const shotsBefore = await p.evaluate(()=>rangeDebug.stats().shots);
+  await p.mouse.down();
+  await p.evaluate(()=>rangeDebug.step(.12));
+  await p.mouse.up();
+  assert.equal(await p.evaluate(()=>rangeDebug.stats().shots),shotsBefore);
+  assert.ok(await viewer.isVisible());
   await checkSkipInputs();
   await p.keyboard.press('f');
   assert.equal(await p.evaluate(()=>rangeDebug.getReplayState().playing),false);
@@ -147,6 +282,8 @@ try {
   }
   assert.equal(await p.locator('.my-score td').evaluateAll(cells => cells.every(c => getComputedStyle(c).backgroundColor === 'rgb(185, 237, 255)')),true);
   assert.equal(await p.locator('.battle-board tbody tr').count(), 12);
+  assert.equal(new Set((await snapshot()).actors.map(actor=>actor.name)).size, 12);
+  assert.match(await p.locator('.battle-board').innerText(), /灰隼/);
   assert.match(await p.locator('.battle-board .my-score').innerText(),/玩家（你）/);
   await shot('08-scoreboard');
   await p.setViewportSize({width:390,height:700});
@@ -177,10 +314,13 @@ try {
   await shot('10-replay');
   await p.getByRole('button', { name: '继续', exact: true }).click();
   await p.getByRole('button', { name: '退出', exact: true }).click();
-  await p.goto(base + 'play.html?mode=battle&battleRule=time5&quality=high&debug=1');
-  await p.locator('#action:enabled').waitFor({ timeout: 120000 });
-  assert.ok(await p.evaluate(() => rangeDebug.getMatchState().actors.every((a) => a.alive)));
-  await p.evaluate(() => {
+  const timedPage = await browser.newPage({viewport:{width:1440,height:900}});
+  timedPage.on('pageerror', error => errors.push(error.message));
+  await timedPage.goto(new URL('./play.html?mode=battle&battleRule=time5&battleSize=6&quality=high&debug=1', base).href);
+  await timedPage.locator('#action:enabled').waitFor({ timeout: 120000 });
+  assert.ok(await timedPage.evaluate(() => rangeDebug.getMatchState().actors.every((a) => a.alive)));
+  assert.equal(await timedPage.evaluate(() => rangeDebug.getMatchState().rule), 'time5');
+  await timedPage.evaluate(() => {
     const d = rangeDebug;
     d.startBattle('hard');
     d.step(2);
@@ -188,12 +328,47 @@ try {
     d.damageActor(red.id, 1, 25);
     d.damageActor(red.id, 0, 150);
   });
-  assert.equal(await p.evaluate(() => rangeDebug.getScoreboard().find((a) => a.id === 1).assists), 1);
-  await p.evaluate(()=>{rangeDebug.damageActor(0,7,70);rangeDebug.step(.12);});
-  assert.equal(await p.locator('.battle-health meter').evaluate(el=>el.value),80);
-  await p.evaluate(()=>rangeDebug.step(300));
-  const timed=await snapshot();
+  assert.equal(await timedPage.evaluate(() => rangeDebug.getScoreboard().find((a) => a.id === 1).assists), 1);
+  await timedPage.evaluate(()=>{rangeDebug.damageActor(0,7,70);rangeDebug.step(.12);});
+  assert.equal(await timedPage.locator('.battle-health meter').evaluate(el=>el.value),80);
+  await timedPage.evaluate(()=>rangeDebug.step(300));
+  const timed=await timedPage.evaluate(()=>rangeDebug.getMatchState());
   assert.ok(timed.result && Math.abs(timed.time-300)<.02 && timed.goal===null);
+  await timedPage.close();
+  const controls = await browser.newPage();
+  controls.on('pageerror', error => errors.push(error.message));
+  await controls.goto(new URL('./play.html?mode=training&quality=performance&debug=1',base).href);
+  await controls.locator('#range[data-loading=false]').waitFor({timeout:120000});
+  await controls.bringToFront();
+  await controls.locator('#action').click();
+  await controls.waitForFunction(() => {
+    const {fullscreen,pointerLocked} = rangeDebug.getInputState();
+    return fullscreen && pointerLocked;
+  });
+  const locked = await controls.evaluate(() => !!navigator.keyboard?.lock);
+  if (locked) {
+    await controls.waitForFunction(()=>rangeDebug.getInputState().keyboardLocked);
+  }
+  await controls.evaluate(() => {
+    window.handledKeys = [];
+    window.addEventListener('keydown', event => {
+      if (event.code === 'Tab' || (event.code === 'KeyW' && event.ctrlKey)) {
+        handledKeys.push([event.code,event.defaultPrevented]);
+      }
+    });
+  });
+  await controls.keyboard.press('Tab');
+  await controls.keyboard.press('Control+w');
+  assert.deepEqual(await controls.evaluate(()=>handledKeys), [['Tab',true],['KeyW',true]]);
+  await controls.keyboard.press('Escape');
+  await controls.waitForFunction(() => rangeDebug.stats().state === 'paused');
+  assert.equal(await controls.evaluate(()=>rangeDebug.getInputState().keyboardLocked),false);
+  await controls.locator('#fullscreen').uncheck();
+  await controls.waitForFunction(() => !rangeDebug.getInputState().fullscreen);
+  await controls.locator('#action').click();
+  await controls.waitForFunction(() => rangeDebug.getInputState().pointerLocked);
+  assert.equal(await controls.evaluate(()=>rangeDebug.getInputState().fullscreen),false);
+  await controls.close();
   assert.deepEqual(errors, []);
   console.log({ output, result: end.result, score: end.scores, time: end.time });
 } finally {

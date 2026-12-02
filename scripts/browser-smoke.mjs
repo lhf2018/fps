@@ -9,7 +9,7 @@ const output = process.env.RANGE_SCREENSHOTS || join(tmpdir(), 'range60-upgrade'
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: process.env.RANGE_HEADLESS === '1',
-  args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling'],
+  args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding'],
 });
 const errors = [];
 async function open(width, height, query, launch = false) {
@@ -18,7 +18,7 @@ async function open(width, height, query, launch = false) {
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('requestfailed', request => errors.push(request.url() + ' ' + request.failure()?.errorText));
   page.on('response', response => { if (response.status() >= 400) errors.push(response.url() + ' ' + response.status()); });
-  await page.goto(new URL((launch ? './' : './play.html') + '?' + query + '&debug=1', base).href);
+  await page.goto(new URL((launch ? './' : './play.html') + '?' + query + '&debug=1&fullscreen=0', base).href);
   if (!launch) await page.locator('#action:enabled').waitFor({ timeout: 90000 });
   return page;
 }
@@ -41,10 +41,11 @@ async function enter(page, selector = '#action') {
 const screenshot = (page, name) => page.screenshot({ path: join(output, name + '.jpg'), type: 'jpeg', quality: 86 });
 try {
   const page = await open(1920, 1080, 'quality=high', true);
+  await page.bringToFront();
   const requests = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
-  await screenshot(page, 'verified-launcher-night');
   await page.getByRole('button', {name:'画面设置'}).click();
+  await screenshot(page, 'verified-launcher-night');
   await page.getByRole('radio', { name:'白天' }).check();
   await page.locator('select[name="quality"]').selectOption('performance');
   await page.locator('select[name="quality"]').selectOption('high');
@@ -108,12 +109,12 @@ try {
     await page.evaluate(() => document.exitPointerLock());
     await page.waitForFunction(() => rangeDebug.stats().state === 'paused');
   }
-  await page.evaluate(() => { rangeDebug.reset(); rangeDebug.step(2); });
+  await page.evaluate(() => { rangeDebug.reset(); rangeDebug.stepTicks(2); });
   await screenshot(page, 'verified-custom-gloves-hip');
-  await page.evaluate(() => { rangeDebug.ads(true); rangeDebug.step(26); });
+  await page.evaluate(() => { rangeDebug.ads(true); rangeDebug.stepTicks(26); });
   await screenshot(page, 'verified-custom-gloves-ads');
 
-  await page.goto(new URL('./?quality=high&debug=1', base).href);
+  await page.goto(new URL('./?quality=high&debug=1&fullscreen=0', base).href);
   await page.getByRole('button',{name:'画面设置'}).click();
   assert.equal(await page.getByRole('radio', { name: '白天' }).isChecked(), true);
   await page.getByRole('radio', { name: '夜晚' }).check();
@@ -135,6 +136,8 @@ try {
     await page.mouse.up({ button: 'right' });
     await page.mouse.down();
     await page.waitForFunction(() => rangeDebug.stats().shots > 1);
+    assert.deepEqual(await page.evaluate(()=>rangeDebug.getAudioState().lastShot),
+      {requested:'shot-ax',recording:'shot-ax',route:'player-direct'});
     await page.mouse.up();
     await page.keyboard.press('KeyR');
     await page.waitForFunction(() => rangeDebug.stats().reloadProgress > .2);
@@ -148,24 +151,24 @@ try {
   const training = await page.evaluate(() => {
     const d = rangeDebug;
     d.reset();
-    d.step(1);
+    d.stepTicks(1);
     const hip = d.stats();
     d.lookAt(...hip.target);
     d.ads(true);
-    d.step(25);
+    d.stepTicks(25);
     const ads = d.stats();
     d.lookAt(...ads.target);
     d.fire();
-    d.step();
+    d.stepTicks();
     const fire = d.stats();
     return { hip, ads, fire };
   });
   assert.equal(training.fire.confirmedHits, 1);
   assert.ok(training.ads.aim > .9);
   await screenshot(page, 'verified-high-fire');
-  await page.evaluate(() => rangeDebug.step(20));
+  await page.evaluate(() => rangeDebug.stepTicks(20));
   await screenshot(page, 'verified-high-ads');
-  await page.evaluate(() => { rangeDebug.reload(); rangeDebug.step(43); });
+  await page.evaluate(() => { rangeDebug.reload(); rangeDebug.stepTicks(43); });
   await screenshot(page, 'verified-high-reload');
 
   const controls = await page.evaluate(() => {
@@ -174,20 +177,20 @@ try {
     const phases = new Set();
     d.reset();
     d.fire();
-    d.step(8);
+    d.stepTicks(8);
     d.reload();
-    for (let i = 0; i < 108; i++) { d.step(); phases.add(d.stats().phase); }
+    for (let i = 0; i < 108; i++) { d.stepTicks(); phases.add(d.stats().phase); }
     d.move('KeyW', true);
     d.move('ShiftLeft', true);
-    d.step(35);
+    d.stepTicks(35);
     d.move('KeyW', false);
     d.move('ShiftLeft', false);
     const run = d.stats();
     d.pause();
-    d.step(60);
+    d.stepTicks(60);
     const paused = d.stats();
     d.resume();
-    d.step(3600);
+    d.stepTicks(3600);
     return { reload, phases: [...phases], run, paused, trainingFinish: d.stats() };
   });
   assert.ok(controls.reload.reloadProgress > .4, JSON.stringify(controls.reload));
@@ -205,7 +208,7 @@ try {
     d.spawn('drone', 0, 1.85, -1.1);
     d.spawn('armor', -1.45, 1.66, -1.3);
     d.spawn('scout', 1.44, 2.14, -1.4);
-    d.step(6);
+    d.stepTicks(6);
   });
   assert.match(await page.locator('#mission-task').textContent(), /读取终端.*西侧控制台.*米/);
   assert.equal(await page.locator('#mission-marker span').isVisible(), true);
@@ -215,12 +218,12 @@ try {
     const d = rangeDebug;
     d.reset('mission');
     d.lookAt(-5.3, .62, -3);
-    d.step(2);
+    d.stepTicks(2);
   });
   await screenshot(page, 'verified-mission-terminal');
-  await page.evaluate(() => { rangeDebug.lookAt(5.3,1.6,10); rangeDebug.step(8); });
+  await page.evaluate(() => { rangeDebug.lookAt(5.3,1.6,10); rangeDebug.stepTicks(8); });
   assert.match(await page.locator('#mission-marker').textContent(), /身后/);
-  await page.evaluate(() => { rangeDebug.place(-5.3,-3); rangeDebug.interact(); rangeDebug.step(8); });
+  await page.evaluate(() => { rangeDebug.place(-5.3,-3); rangeDebug.interact(); rangeDebug.stepTicks(8); });
   assert.match(await page.locator('#mission-hint').textContent(), /已抵达.*秒后可操作/);
   await page.evaluate(() => {
     const d = rangeDebug;
@@ -228,20 +231,20 @@ try {
     d.place(-.3, 1.5);
     d.lookAt(-.8, 0, -1.9);
     d.fire();
-    d.step(6);
+    d.stepTicks(6);
   });
   assert.equal(await page.evaluate(() => rangeDebug.stats().waterImpacts.length), 1);
   await screenshot(page, 'verified-water-splash');
-  await page.evaluate(() => rangeDebug.step(23));
+  await page.evaluate(() => rangeDebug.stepTicks(23));
   await screenshot(page, 'verified-water-ripples');
-  await page.evaluate(() => rangeDebug.step(27));
+  await page.evaluate(() => rangeDebug.stepTicks(27));
   assert.deepEqual(await page.evaluate(() => rangeDebug.stats().waterImpacts), []);
   await page.evaluate(() => {
     const d = rangeDebug;
     d.reset('mission');
     d.lookAt(2, 0, 2.6);
     d.fire();
-    d.step(6);
+    d.stepTicks(6);
   });
   assert.deepEqual(await page.evaluate(() => rangeDebug.stats().waterImpacts), []);
 
@@ -253,7 +256,7 @@ try {
     if (!d.place(-1.1, -20)) throw Error('Approach to the building is obstructed');
     d.lookAt(-1.1, 1.7, -25);
     d.move('KeyW', true);
-    d.step(80);
+    d.stepTicks(80);
     d.move('KeyW', false);
     return { placedInSolid, ...d.stats() };
   });
@@ -268,18 +271,18 @@ try {
     if (!d.place(-4.35,-2.8)) throw Error('Pallet approach is blocked');
     d.lookAt(-4.35,1.7,-5);
     d.move('KeyW',true);
-    d.step(17);
+    d.stepTicks(17);
     d.move('KeyW',false);
     const onPallet = d.stats();
     d.jump();
-    d.step(18);
+    d.stepTicks(18);
     const rising = d.stats();
-    d.step(45);
+    d.stepTicks(45);
     const landed = d.stats();
     d.move('KeyS',true);
-    d.step(30);
+    d.stepTicks(30);
     d.move('KeyS',false);
-    d.step(30);
+    d.stepTicks(30);
     return {onPallet,rising,landed,floor:d.stats()};
   });
   assert.ok(footing.onPallet.grounded && footing.onPallet.feet > .20);
@@ -291,22 +294,22 @@ try {
     const d = rangeDebug;
     d.reset();
     d.fire();
-    d.step(11);
+    d.stepTicks(11);
     d.reload();
-    d.step(49);
+    d.stepTicks(49);
     return d.stats();
   });
   assert.equal(reloadStage.oldMagazine, false);
   assert.equal(reloadStage.spareMagazine, false);
   await screenshot(page, 'verified-reload-empty-well');
-  await page.evaluate(() => rangeDebug.step(14));
+  await page.evaluate(() => rangeDebug.stepTicks(14));
   const fetched = await page.evaluate(() => rangeDebug.stats());
   assert.equal(fetched.oldMagazine, false);
   assert.equal(fetched.spareMagazine, true);
   await screenshot(page, 'verified-reload-new-magazine');
-  await page.evaluate(() => rangeDebug.step(11));
+  await page.evaluate(() => rangeDebug.stepTicks(11));
   await screenshot(page, 'verified-reload-seat-magazine');
-  await page.evaluate(() => rangeDebug.step(32));
+  await page.evaluate(() => rangeDebug.stepTicks(32));
   assert.equal(await page.evaluate(() => rangeDebug.stats().ammo), 30);
 
   const swapStart = await page.evaluate(() => {
@@ -314,18 +317,18 @@ try {
     d.reset('mission');
     d.switchWeapon('shotgun');
     d.fire();
-    d.step(7);
+    d.stepTicks(7);
     return d.stats();
   });
   assert.equal(swapStart.weapon, 'carbine');
   assert.equal(swapStart.shots, 0);
   assert.equal(swapStart.switching, true);
   await screenshot(page, 'verified-weapon-stow');
-  await page.evaluate(() => rangeDebug.step(4));
+  await page.evaluate(() => rangeDebug.stepTicks(4));
   const swapMid = await page.evaluate(() => rangeDebug.stats());
   assert.equal(swapMid.weapon, 'shotgun');
   assert.equal(swapMid.weaponVisible, false);
-  await page.evaluate(() => rangeDebug.step(15));
+  await page.evaluate(() => rangeDebug.stepTicks(15));
   const swapEnd = await page.evaluate(() => rangeDebug.stats());
   assert.equal(swapEnd.switching, false);
   assert.equal(swapEnd.weaponVisible, true);
@@ -338,14 +341,14 @@ try {
     d.spawn('scout', 0, 1.7, -.65);
     d.lookAt(...d.enemies()[0].weak);
     d.fire();
-    d.step(6);
+    d.stepTicks(6);
     return d.stats();
   });
   assert.equal(destroyed.mission.kills, 1);
   assert.equal(destroyed.explosions.length, 1);
   assert.match(await page.locator('#hit').getAttribute('data-result'), /kill$/);
   await screenshot(page, 'verified-drone-explosion');
-  await page.evaluate(() => rangeDebug.step(110));
+  await page.evaluate(() => rangeDebug.stepTicks(110));
   assert.deepEqual(await page.evaluate(() => rangeDebug.stats().explosions), []);
 
   const infantry = await open(1440, 900, 'quality=high&light=day&mode=mission&difficulty=hard');
@@ -354,7 +357,7 @@ try {
     d.reset('mission', 'hard');
     d.spawn('soldier', 1.7, 0, -2.7);
     d.lookAt(...d.enemies()[0].weak);
-    d.step(45);
+    d.stepTicks(45);
     return { start: d.enemies()[0], ...d.stats() };
   });
   assert.equal(soldier.start.id, 'soldier');
@@ -367,7 +370,7 @@ try {
     for (let i = 0; i < 37; i++) {
       const location = d.enemies().find(item => item.id === 'soldier').weak;
       d.lookAt(...location);
-      d.step(5);
+      d.stepTicks(5);
       const unit = d.enemies().find(item => item.id === 'soldier');
       seen.add(unit.phase);
       trace.push(unit.position);
@@ -383,9 +386,9 @@ try {
     d.reset('mission', 'hard');
     d.place(-2.65, -4.7);
     d.move('KeyC', true);
-    d.step(24);
+    d.stepTicks(24);
     d.spawn('soldier', -2.65, 0, -8.1);
-    d.step(80);
+    d.stepTicks(80);
     const unit = d.enemies().find(item => item.id === 'soldier');
     return { visible: unit.sight, shots: unit.shots, position: unit.position, health: d.stats().mission.health };
   });
@@ -399,11 +402,11 @@ try {
     d.spawn('soldier', 1, 0, -1.4);
     d.lookAt(...d.enemies()[0].weak);
     d.fire();
-    d.step(7);
+    d.stepTicks(7);
     const afterHit = d.enemies()[0];
     d.lookAt(...afterHit.weak);
     d.fire();
-    d.step(6);
+    d.stepTicks(6);
     return { afterHit, enemy: d.enemies()[0] ?? null, ...d.stats() };
   });
   assert.ok(neutralized.afterHit.hp > 0 && neutralized.afterHit.hp < 100);
@@ -413,7 +416,7 @@ try {
   assert.match(await infantry.locator('#hit').getAttribute('data-result'), /kill$/);
   assert.equal(neutralized.hostileShots, 0);
   await screenshot(infantry, 'verified-hostile-down');
-  await infantry.evaluate(() => rangeDebug.step(38));
+  await infantry.evaluate(() => rangeDebug.stepTicks(38));
   assert.equal(await infantry.evaluate(() => rangeDebug.stats().soldierBursts), 0);
   await infantry.close();
 
@@ -421,23 +424,23 @@ try {
     const d = rangeDebug;
     d.reset('mission');
     d.move('KeyA', true);
-    d.step(238);
+    d.stepTicks(238);
     d.move('KeyA', false);
     const west = d.stats().position;
     d.move('KeyW', true);
-    d.step(304);
+    d.stepTicks(304);
     d.move('KeyW', false);
     d.move('KeyD', true);
-    d.step(45);
+    d.stepTicks(45);
     d.move('KeyD', false);
     d.move('KeyW', true);
-    d.step(109);
+    d.stepTicks(109);
     d.move('KeyW', false);
     const rear = d.stats().position;
     d.place(-24, 1.8);
     d.lookAt(-30, 1.4, 1.8);
     d.move('KeyW', true);
-    d.step(120);
+    d.stepTicks(120);
     d.move('KeyW', false);
     return { west, rear, edge: d.stats().position };
   });
@@ -445,6 +448,35 @@ try {
   assert.ok(exploration.rear[2] < -22, JSON.stringify(exploration));
   assert.ok(exploration.edge[0] < -26 && exploration.edge[0] > -27, JSON.stringify(exploration));
   await screenshot(page, 'verified-quay-fence');
+  const elevated = await page.evaluate(() => {
+    const d = rangeDebug;
+    d.reset('training');
+    if (!d.place(24,0)) throw Error('East yard entrance is blocked');
+    const walk = (x,z,ticks) => {
+      d.lookAt(x,d.stats().position[1],z);
+      d.move('KeyW',true);
+      d.stepTicks(ticks);
+      d.move('KeyW',false);
+      return d.stats();
+    };
+    const yard = walk(31,0,84);
+    const deck = walk(31,-12,150);
+    d.lookAt(35,deck.position[1]-.6,-24);
+    d.stepTicks(1);
+    return {yard,deck};
+  });
+  assert.ok(elevated.yard.position[0] > 30);
+  assert.ok(elevated.deck.grounded && Math.abs(elevated.deck.feet - 2.16) < .01, JSON.stringify(elevated.deck));
+  await screenshot(page, 'verified-east-inspection-deck');
+  const descent = await page.evaluate(() => {
+    const d = rangeDebug;
+    d.lookAt(31,d.stats().position[1],-24);
+    d.move('KeyW',true);
+    d.stepTicks(135);
+    d.move('KeyW',false);
+    return d.stats();
+  });
+  assert.ok(descent.grounded && descent.feet === 0 && descent.position[2] < -22, JSON.stringify(descent));
 
   function playMission(completeObjectives) {
     const d = rangeDebug;
@@ -457,23 +489,23 @@ try {
     let witness = null;
     let advanceAt = 0;
     d.switchWeapon('shotgun');
-    d.step(26);
+    d.stepTicks(26);
     d.spawn('drone', 0, 1.7, .3);
     d.lookAt(0, 1.7, .3);
     d.fire();
-    d.step();
+    d.stepTicks();
     const shotgun = d.stats();
     d.switchWeapon('carbine');
-    d.step(26);
+    d.stepTicks(26);
     // Fixed-step playthrough with scripted aim and station travel. Enemies, damage and progression use normal game rules.
     for (let tick = 0; tick < 4800; tick++) {
       const live = d.stats();
       const mission = live.mission;
       if (live.state !== 'playing') break;
       if (!completeObjectives && live.elapsed >= 480000 - 100) {
-        while (d.stats().elapsed < 480000 - 1000 / 60 - .01) d.step();
+        while (d.stats().elapsed < 480000 - 1000 / 60 - .01) d.stepTicks();
         const beforeDeadline = d.stats();
-        d.step();
+        d.stepTicks();
         return { beforeDeadline, final: d.stats() };
       }
       waves.add(mission.wave);
@@ -482,7 +514,7 @@ try {
         if (!d.place(...station)) throw Error('Station is blocked: ' + station);
         if (d.stats().mission.hint !== '按 E ' + mission.task) throw Error('Missing interaction prompt');
         d.interact();
-        d.step();
+        d.stepTicks();
         visited.push(d.stats().mission.objective);
         if (mission.objective === 2) {
           extractionArrivals = d.stats().mission.reinforcements;
@@ -493,7 +525,7 @@ try {
       if (mission.health < 58 && mission.time > advanceAt) {
         d.place(-5.1, -8.8);
         d.interact();
-        d.step();
+        d.stepTicks();
         d.place(0, 3.3);
         advanceAt = mission.time + 35;
       }
@@ -501,7 +533,7 @@ try {
       if (live.reserve < 125) {
         d.place(.25, .8);
         d.interact();
-        d.step();
+        d.stepTicks();
         d.place(0, 3.3);
       }
       const enemies = d.enemies();
@@ -516,7 +548,7 @@ try {
         d.fire();
       }
       d.ads(enemies.length > 0);
-      d.step(6);
+      d.stepTicks(6);
     }
     return { shotgun, seen: [...seen], waves: [...waves], visited, extractionArrivals, witness,
       final: d.stats(), record: localStorage.getItem('range60.mission.v1') };
@@ -539,13 +571,50 @@ try {
   const death = await page.evaluate(() => {
     const d = rangeDebug;
     d.reset('mission');
-    d.damage(999);
-    d.step();
+    const killer=d.spawn('soldier',1,0,-3);
+    d.step(.4);
+    d.damage(999,0,killer);
+    d.stepTicks();
     return d.stats();
   });
+  assert.ok(await page.evaluate(()=>rangeDebug.getReplayState().falling));
+  await page.locator('.battle-viewer.killcam:visible').waitFor();
+  const loadout = page.locator('.respawn-loadout');
+  assert.ok(await loadout.isVisible());
+  await page.keyboard.press('3');
+  assert.equal(await loadout.locator('[aria-pressed=true]').getAttribute('value'), 'l96');
+  assert.ok(await page.locator('.battle-viewer.killcam').isVisible());
+  await screenshot(page,'verified-mission-killcam');
+  await page.keyboard.press('f');
+  await page.locator('#mission-replay').click();
+  await page.keyboard.press('f');
   assert.equal(death.state, 'finished');
   assert.equal(death.mission.status, 'dead');
   assert.equal(await page.locator('#settlement-reason').isVisible(), false);
+  await loadout.getByRole('button', {name:/M4A1/}).click();
+  if (!process.env.RANGE_HEADLESS) {
+    await enter(page, '#next-round');
+    assert.equal(await page.evaluate(() => rangeDebug.stats().weapon), 'm4a1');
+    assert.ok(await loadout.isHidden());
+    await page.keyboard.press('2');
+    await page.waitForFunction(() => rangeDebug.stats().weapon === 'shotgun');
+    await page.keyboard.press('1');
+    await page.waitForFunction(() => rangeDebug.stats().weapon === 'm4a1');
+    await page.evaluate(() => {
+      const d = rangeDebug;
+      d.reset('mission');
+      d.switchWeapon('shotgun');
+      d.step(1.4);
+      const attacker = d.spawn('soldier',1,0,-3);
+      d.step(.4);
+      d.damage(999,0,attacker);
+      d.stepTicks();
+    });
+    await page.locator('.battle-viewer.killcam:visible').waitFor();
+    await page.keyboard.press('f');
+    await enter(page, '#next-round');
+    assert.equal(await page.evaluate(() => rangeDebug.stats().weapon), 'shotgun');
+  }
   const timeout = await page.evaluate(playMission, false);
   assert.equal(timeout.beforeDeadline.state, 'playing');
   assert.ok(Math.abs(timeout.beforeDeadline.elapsed - (480000 - 1000 / 60)) < .01);
@@ -571,17 +640,18 @@ try {
   assert.equal(await page.locator('canvas').count(), 0);
   await page.close();
 
-  for (const [width, height, quality] of [[1920, 1080, 'performance'], [1280, 720, 'high'], [1280, 720, 'performance']]) {
+  for (const [width, height, quality] of [[1920, 1080, 'performance'], [1280, 720, 'high'], [1280, 720, 'medium'], [1280, 720, 'performance']]) {
     const view = await open(width, height, 'quality=' + quality);
-    assert.equal(await view.evaluate(() => rangeDebug.stats().scale), quality === 'high' ? 1 : .68);
-    await view.evaluate(() => { rangeDebug.reset('mission'); rangeDebug.spawn('armor', 0, 1.7, -3); rangeDebug.step(10); });
+    assert.equal(await view.evaluate(() => rangeDebug.stats().scale), {high:1,medium:.85,performance:.68}[quality]);
+    await view.evaluate(() => { rangeDebug.reset('mission'); rangeDebug.spawn('armor', 0, 1.7, -3); rangeDebug.stepTicks(10); });
+    if (quality === 'medium') await screenshot(view, 'verified-medium-mission');
     if (height === 720 && quality === 'performance') await screenshot(view, 'verified-performance-mission');
     await view.close();
   }
   const lighting = await open(1920, 1080, 'quality=high&lighting=0&bloom=0&ssao=0&reflection=0&volume=1&aa=0');
   assert.equal(await lighting.evaluate(() => rangeDebug.stats().reflection), 'off');
   assert.equal(await lighting.evaluate(() => rangeDebug.stats().antialias), false);
-  await lighting.evaluate(() => { rangeDebug.reset(); rangeDebug.step(); });
+  await lighting.evaluate(() => { rangeDebug.reset(); rangeDebug.stepTicks(); });
   await screenshot(lighting, 'verified-lighting-off');
   await lighting.close();
   for (const aa of [0, 1]) {
@@ -590,7 +660,7 @@ try {
       rangeDebug.reset('mission');
       rangeDebug.place(-24, 1.8);
       rangeDebug.lookAt(-30, 1.48, -1.5);
-      rangeDebug.step(1);
+      rangeDebug.stepTicks(1);
       rangeDebug.pause();
     });
     assert.equal(await view.evaluate(() => rangeDebug.stats().antialias), Boolean(aa));

@@ -359,3 +359,31 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 #launcher #launch {width:100%;margin-top:12px}
 
 #weapon-preview {display:block;width:100%;height:auto;aspect-ratio:7 / 2;border-bottom:1px solid #75928c55;margin:-7px 0 12px;background:radial-gradient(ellipse,#819090,#4c5c60 85%);border-radius:3px}
+
+.respawn-loadout {display:flex;flex-wrap:wrap;gap:5px;min-width:0;margin:12px 0;padding:6px 0;border:0}
+.respawn-loadout legend {padding:0;color:#d3dfdf;font-size:13px;font-weight:650}
+.respawn-loadout button {display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:6px 9px;border:1px solid #657477;background:#172329;color:#dce5e6;font-size:13px}
+.respawn-loadout button[aria-pressed="true"] {background:#d9e5ca;color:#1c271d;border-color:#d9e5ca}
+.respawn-loadout kbd {color:inherit;font:11px monospace;opacity:.8}
+.killcam .respawn-loadout {position:absolute;left:4%;bottom:calc(7% + 70px);max-width:92%;padding:8px 10px;background:#101b24e8;border-left:2px solid #b9cab5}
+.killcam .respawn-loadout legend {background:#101b24e8;padding:2px 8px}
+#settlement:has(.respawn-loadout:not([hidden])) .panel {max-height:95dvh;overflow:auto}
+
+.player-falling #overlay,.player-falling #settlement,.player-falling #battle-hud,.player-falling .hud {visibility:hidden}
+.player-falling .battle-death-fx {backdrop-filter:none;background:radial-gradient(ellipse at center,transparent 40%,#2b0b0bc9);animation-duration:760ms}
+.battle-objective {--signal:#e8c377;position:absolute;top:78px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:11px;padding:7px 12px;background:linear-gradient(115deg,#142228f2,#142228ce);border:1px solid #8c9d9f66;color:#edf1ee;min-width:174px;box-shadow:0 3px 14px #080d1238}
+.battle-objective[hidden]{display:none}
+.battle-objective[data-control=blue]{--signal:#84cfea}
+.battle-objective[data-control=red]{--signal:#ff9384}
+.battle-objective[data-control=contested]{--signal:#ffad57}
+.battle-objective>b{color:var(--signal);font:700 20px/1.3 monospace;border:1px solid currentColor;padding:0 5px}
+.battle-objective strong,.battle-objective small{display:block}
+.battle-objective strong{font-size:13px;letter-spacing:.08em}
+.battle-objective small{font-size:10px;color:var(--signal)}
+.battle-objective time{margin-left:auto;font:600 13px monospace}
+.battle-objective i{position:absolute;bottom:-1px;left:0;width:100%;height:2px;background:var(--signal);transform-origin:left}
+
+.fullscreen-option {display:flex;align-items:center;gap:8px;margin:12px 0;color:#d7e5df;font-size:14px}
+.fullscreen-option input {accent-color:var(--accent)}
+.fullscreen-status {margin:8px 0 12px;font-size:13px;color:#b9d5ca}
+#range:fullscreen {width:100%;height:100%}

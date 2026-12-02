@@ -1,7 +1,10 @@
 import { RangeAudio } from './synth-audio.js';
 
 const sounds = [
-  ['shot-outdoor', '步枪单发', '室外开阔尾音'],
+  ['shot-ax', 'AX 卡宾枪', 'AK-47 近场实录'],
+  ['shot-m4a1', 'M4A1', 'AR-15 第一人称实录'],
+  ['shot-sniper', 'AWM', '远程步枪实录'],
+  ['shot-shotgun', '霰弹枪', '第一人称实录'],
   ['shot-indoor', '室内枪声', '短促墙面反射'],
   ['reload-out', '退弹匣', '金属卡扣与空仓'],
   ['reload-in', '上弹匣', '导轨与弹匣就位'],
@@ -26,7 +29,8 @@ for (const [id, title, detail] of sounds) {
 const canvas = document.querySelector('#scope');
 const ctx = canvas.getContext('2d');
 const state = document.querySelector('#state');
-let audio, engine, analyser, waveform, spectrum, raf = 0, silenced = false;
+const reports = new Set(sounds.slice(0,4).map(([id])=>id));
+let audio, engine, ready, analyser, waveform, spectrum, raf = 0, silenced = false;
 function render() {
   raf = requestAnimationFrame(render);
   analyser.getByteTimeDomainData(waveform);
@@ -61,7 +65,7 @@ function render() {
 async function activate() {
   if (audio) {
     if (audio.state === 'suspended') await audio.resume();
-    return;
+    return ready;
   }
   audio = new AudioContext();
   analyser = audio.createAnalyser();
@@ -69,11 +73,11 @@ async function activate() {
   analyser.smoothingTimeConstant = .78;
   analyser.connect(audio.destination);
   engine = new RangeAudio(audio, analyser);
-  void engine.loadGunshots().catch(() => {});
+  ready = engine.loadGunshots().catch(error => { state.textContent = error.message; });
   waveform = new Uint8Array(analyser.fftSize);
   spectrum = new Uint8Array(analyser.frequencyBinCount);
   await audio.resume();
-  state.textContent = 'LIVE SIGNAL · OSCILLATORS + FILTERED NOISE';
+  await ready;
   if (!raf) render();
 }
 for (const button of grid.children) {
@@ -82,7 +86,7 @@ for (const button of grid.children) {
     await activate();
     const id = button.dataset.sound;
     button.classList.add('playing');
-    state.textContent = id.startsWith('shot') ? 'WEAPON / PROCEDURAL REPORT'
+    state.textContent = reports.has(id) ? 'WEAPON / LIVE RECORDING'
       : id.startsWith('step') ? 'FOLEY / SURFACE RESPONSE' : 'SYNTHESIS / LIVE';
     if (id === 'music') engine.stopMusic();
     if (id === 'rain') engine.stopRain();
@@ -96,7 +100,7 @@ for (const button of grid.children) {
         engine.stopRain();
         engine.startRain(.16 + Math.random() * .12);
       } else {
-        engine.play(id);
+        engine.play(id, 1, 0, 1, reports.has(id));
       }
     }
     setTimeout(() => {

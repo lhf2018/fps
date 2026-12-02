@@ -1,10 +1,15 @@
+import {world} from './world-scale.js';
+import {react} from './hit-reactions.js';
 import {weapons} from './weapons.js';
+import {createHardpoint} from './hardpoint.js';
 import { battleRules } from './battle-rules.js';
 
 export function battleDamage(weapon, distance, zone = 'body') {
-  const start = weapon.pellets > 1 ? 5 : 12;
-  const drop = Math.min(1, Math.max(0, (distance - start) / (weapon.pellets > 1 ? 17 : 30)));
-  return weapon.damage * (1 - drop * 0.6) * ({ head: 1.5, body: 1, limbs: 0.75 }[zone] ?? 1);
+  if (weapon.lethalHit) return weapon.damage;
+  const defaults = weapon.pellets > 1 ? weapons.shotgun : weapons.carbine;
+  const start = weapon.falloffStart ?? defaults.falloffStart;
+  const drop = Math.min(1, Math.max(0, (distance - start) / (weapon.falloffLength ?? defaults.falloffLength)));
+  return weapon.damage * (1 - drop * 0.6) * ({ head: 1.5, body: 1, shoulder: .95, arm: .75, leg: .75, limbs: 0.75 }[zone] ?? 1);
 }
 
 export function createStats() {
@@ -14,6 +19,7 @@ export function createStats() {
     kills: 0,
     deaths: 0,
     assists: 0,
+    holdSeconds: 0,
     damage: 0,
     headshots: 0,
     streak: 0,
@@ -26,7 +32,7 @@ export function createStats() {
 export function createMatch(difficulty = 'normal', rule = 'classic') {
   if(!Object.hasOwn(battleRules,rule)) rule='classic';
   const {goal,limit}=battleRules[rule];
-  return { difficulty, rule, time: 0, limit, goal, result: null, scores: { blue: 0, red: 0 }, reconUntil: {blue: 0, red: 0}, actors: [] };
+  return { difficulty, rule, hardpoint: rule === 'hardpoint' ? createHardpoint() : null, time: 0, limit, goal, result: null, scores: { blue: 0, red: 0 }, reconUntil: {blue: 0, red: 0}, actors: [] };
 }
 
 export function decideResult(match) {
@@ -44,7 +50,7 @@ export function createActor(id, team, name) {
     name,
     x: 0,
     z: 0,
-    y: 1.7,
+    y: world.eye,
     yaw: 0,
     pitch: 0,
     weapon: 'carbine',
@@ -55,20 +61,20 @@ export function createActor(id, team, name) {
     stats: createStats(),
     contributors: new Map(),
     lastShot: -100,
-    hurtAt: -100,
+    hurtAt: -100, flinchPower:0, downUntil:0, crouch:0,
   };
 }
 
 export function respawnActor(actor, point, time, initial = false) {
   Object.assign(actor, {
     ...point,
-    y: 1.7,
+    y: world.eye,
     hp: 100,
     armor: 50,
     alive: true,
     phase: initial ? 'spawn' : 'respawn',
     protectedUntil: time + 1.5,
-    hurtAt: -100,
+    hurtAt: -100, flinchPower:0, downUntil:0, crouch:0,
     lastShot: -100,
     lastKill: -Infinity,
     chain: 0,
@@ -96,16 +102,16 @@ export function killActor(match, victim, killer, emit, zone = 'body') {
   killer.stats.score += points;
   killer.stats.bestStreak = Math.max(killer.stats.bestStreak, ++killer.stats.streak);
   if (killer.stats.streak % 3 === 0) match.reconUntil[killer.team] = match.time + 6;
-  match.scores[killer.team]++;
+  if (!match.hardpoint) match.scores[killer.team]++;
   for (const [other, time] of victim.contributors) {
     if (other === killer || time < match.time - 5) continue;
     other.stats.assists++;
     other.stats.score += 40;
     emit('assist', other, victim);
   }
-  emit('kill', killer, victim, {points, head, chain: killer.chain, distance: Math.round(Math.hypot(killer.x - victim.x, killer.z - victim.z))});
+  emit('kill', killer, victim, {points, head, zone, chain: killer.chain, distance: Math.round(Math.hypot(killer.x - victim.x, killer.z - victim.z))});
   emit('death', victim, killer);
-  match.result = decideResult(match);
+  if (!match.hardpoint) match.result = decideResult(match);
   return true;
 }
 
@@ -119,6 +125,7 @@ export function damageActor(match, victim, attacker, amount, zone, emit) {
   victim.armor -= absorbed;
   victim.hp = Math.max(0, victim.hp - (applied - absorbed));
   victim.hurtAt = match.time;
+  react(victim,zone,applied,match.time,(attacker.x-victim.x)*Math.cos(victim.yaw)-(attacker.z-victim.z)*Math.sin(victim.yaw));
   victim.contributors.set(attacker, match.time);
   attacker.stats.damage += applied;
   if (zone === 'head') attacker.stats.headshots++;

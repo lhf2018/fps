@@ -1,3 +1,7 @@
+import {createMissionReplay} from './mission-replay.js';
+import {battleDamage} from './battle-combat.js';
+import {intersectSoldier} from './character-calibration.js';
+import {world} from './world-scale.js';
 import * as THREE from 'three';
 import { directViewLayer } from './dock-reflection.js';
 import { dockBounds } from './dock-scene.js';
@@ -38,7 +42,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
   scene.add(root);
   const actors = new THREE.Group();
   root.add(actors);
-  const hostiles = createHostiles(soldiers, actors, obstacles, staticHit, damage, onSoldierFire, random);
+  const hostiles = createHostiles(soldiers, actors, obstacles, staticHit, damage, (point,unit,direction,length)=>{ history.shot(unit,point,direction,length); onSoldierFire(point); }, random);
   const props = createMissionProps(concrete);
   const covers = [[-2.65, -6.2], [2.65, -10.6]].map(([x, z]) => {
     const model = props.cover();
@@ -73,13 +77,12 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
       base: new THREE.Vector3(), weak: new THREE.Vector3(), id: 'drone', serial: 0, hp: 0,
       next: 0, tracerUntil: 0, seed: 0, nextSense: 0, sight: false, cruiseHeight: 1.65 };
   });
+  const history = createMissionReplay(hostiles.units,drones);
   actors.traverse(object => object.layers.set(directViewLayer));
   const up = new THREE.Vector3(0, 0, 1);
   const direction = new THREE.Vector3(), flat = new THREE.Vector3(), desired = new THREE.Vector3();
   const sight = new THREE.Ray();
   const hitSphere = new THREE.Sphere();
-  const torsoHitbox = new THREE.Box3();
-  const torsoSize = new THREE.Vector3(.66, 1.05, .55);
   const testPoint = new THREE.Vector3();
   const contact = { enemy: null, distance: Infinity, weak: false, point: new THREE.Vector3(),
     normal: new THREE.Vector3(), object: { userData: { surface: 'metal' } } };
@@ -95,6 +98,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
   }
 
   function reset(enabled, level) {
+    history.reset();
     active = enabled;
     difficulty = Object.hasOwn(difficulties, level) ? level : 'normal';
     root.visible = enabled;
@@ -152,10 +156,12 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     return enemy.serial;
   }
 
-  function damage(amount) {
+  function damage(amount,source) {
+    if(status !== 'playing') return;
     const absorbed = Math.min(armor, Math.ceil(amount * .65));
     armor -= absorbed;
     health = Math.max(0, health - (amount - absorbed));
+    history.damage(source,amount,health);
     onDamage();
     if (!health) status = 'dead';
   }
@@ -210,7 +216,8 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
         enemy.tracer.visible = true;
         enemy.tracerUntil = time + .09;
         enemy.next = time + type.cadence / difficulties[difficulty];
-        if (random() < (distance < 5 ? .80 : .48)) damage(Math.round(type.damage * difficulties[difficulty]));
+        history.shot(enemy,pos,prior,distance);
+        if (random() < (distance < 5 ? .80 : .48)) damage(Math.round(type.damage * difficulties[difficulty]),enemy);
       }
     }
     direction.subVectors(desired, pos).clampLength(0, type.speed * dt);
@@ -245,6 +252,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
 
   function tick(dt, player) {
     time += dt;
+    history.setTime(time);
     if (time >= missionSeconds - 1e-8) time = missionSeconds;
     hostiles.tick(dt, time, player, difficulties[difficulty]);
     const waveIndex = Math.min(2, Math.floor((time + .001) / 95));
@@ -308,7 +316,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     }
   }
 
-  function shoot(shotRay, limit, power) {
+  function trace(shotRay, limit) {
     contact.enemy = null;
     contact.distance = limit;
     for (const enemy of drones) {
@@ -330,30 +338,31 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     }
     for (const unit of hostiles.units) {
       if (unit.phase === 'dead') continue;
-      hitSphere.center.copy(unit.weak);
-      hitSphere.radius = .178;
-      let hit = shotRay.intersectSphere(hitSphere, testPoint);
-      const weak = Boolean(hit);
-      const center = weak ? unit.weak : unit.body;
-      if (!hit) hit = shotRay.intersectBox(torsoHitbox.setFromCenterAndSize(unit.body, torsoSize), testPoint);
-      if (!hit) continue;
-      const distance = shotRay.origin.distanceTo(hit);
-      if (distance >= contact.distance) continue;
-      contact.distance = distance;
-      contact.enemy = unit;
-      contact.weak = weak;
-      contact.point.copy(hit);
-      contact.normal.subVectors(hit, center).normalize();
+      const root = unit.model.root, pos = root.position;
+      if (intersectSoldier(shotRay,contact.distance,pos.x,pos.y,pos.z,root.rotation.y,unit.crouch*world.rigCrouch,contact)) {
+        contact.enemy = unit;
+        contact.weak = contact.zone === 'head';
+      }
     }
+    return contact.distance;
+  }
+
+  function shoot(shotRay,limit,weapon) {
+    trace(shotRay,limit);
     hostiles.suppress(shotRay, contact.distance, time);
     const enemy = contact.enemy;
     if (!enemy) return null;
     const isSoldier = enemy.id === 'soldier';
     contact.object.userData.surface = isSoldier ? 'soft' : 'metal';
     if (contact.weak) weakHits++;
-    const killed = isSoldier ? hostiles.hit(enemy, power, contact.weak, time, contact.point) : damageDrone(enemy, power);
+    const power = isSoldier ? battleDamage(weapon,contact.distance,contact.zone) : weapon.damage;
+    const killed = isSoldier ? hostiles.hit(enemy, power, contact.zone, time, shotRay.origin) : damageDrone(enemy, power);
     contact.killed = killed;
+    history.event('hit',0,enemy.replayId,isSoldier ? contact.zone : contact.weak ? 'weak' : 'body');
+    history.event('damage',0,enemy.replayId,power);
     if (killed) {
+      history.event('death',enemy.replayId,0);
+      if(!isSoldier) history.event('explosion',enemy.replayId,null,enemy.model.position.toArray());
       kills++;
       streak = time - lastKill < 9 ? streak + 1 : 1;
       bestStreak = Math.max(streak, bestStreak);
@@ -421,9 +430,14 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     return { score, best, xp, rank, wins };
   }
 
-  return { covers, walkingRoute: hostiles.walkingRoute,
+  return { covers, history, makeDrone,
+    debugDamage(amount,serial){
+      damage(amount,[...hostiles.units,...drones].find(u=>u.phase !== 'dead' && u.serial===serial));
+    },
+    sampleReplay(player,pose){history.sample(time,player,health,pose);},
+    walkingRoute: hostiles.walkingRoute,
     soldierCount: soldiers.length, get hostileShots() { return hostiles.shotCount; },
-    reset, spawn, tick, interact, shoot, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
+    reset, spawn, tick, interact, shoot, aimDistance:trace, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
     get active() { return active; },
     enemies: () => [
       ...drones.filter(enemy => enemy.phase !== 'dead').map(enemy => ({

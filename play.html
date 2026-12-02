@@ -64,6 +64,10 @@
         <div class="panel">
           <h1 id="title">场景已就绪</h1>
           <p id="result" role="status">点击进入游戏以锁定鼠标。</p>
+          <label id="fullscreen-option" class="fullscreen-option">
+            <input id="fullscreen" type="checkbox" checked> 全屏游戏
+          </label>
+          <p id="fullscreen-status" class="fullscreen-status" role="status" hidden></p>
           <div class="menu-actions">
             <button id="action" disabled>进入游戏</button>
             <a id="leave-mission" class="menu-link" href="./">返回设置</a>
@@ -83,6 +87,7 @@
           <p class="record">个人最佳 <strong id="best-score"></strong><span id="record-change"></span></p>
           <p class="settlement-hint">本局成绩已记录。</p>
           <p id="settlement-error" role="status" hidden></p>
+          <button id="mission-replay" hidden>回看阵亡</button>
           <button id="next-round">开始下一局</button>
           <a id="return-menu" class="menu-link" href="./">返回菜单</a>
         </div>

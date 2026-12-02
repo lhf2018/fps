@@ -1,7 +1,7 @@
 import './style.css';
 import { pageUrl, readSettings, saveSettings } from './launch-settings.js';
 import { missionRecord } from './local-records.js';
-import { battleRules, describeRule } from './battle-rules.js';
+import { battleRules, battleTeamSize, battleTeamSizes, describeRule } from './battle-rules.js';
 
 const form = document.querySelector('#launch-settings');
 const shell = document.querySelector('.launch-surface');
@@ -9,6 +9,10 @@ const difficultyLabel = document.querySelector('#difficulty-label');
 const detail = document.querySelector('#mode-detail');
 const launch = document.querySelector('#launch');
 const settings = readSettings();
+const sizeControl = document.querySelector('#battle-size');
+for (const size of [...battleTeamSizes].sort((a,b)=>a-b)) {
+  sizeControl.add(new Option(`${2*size-1} 个 · ${size} 对 ${size}`,size));
+}
 const rulesControl=document.querySelector('#battle-rule');
 for(const [id, rule] of Object.entries(battleRules)) rulesControl.add(new Option(rule.label,id));
 
@@ -40,8 +44,9 @@ function show(page, focus = true) {
 form.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (button?.dataset.go) show(button.dataset.go);
-  if (button?.dataset.mode) {
-    form.elements.mode.value = button.dataset.mode;
+  if (button?.dataset.mode || button?.dataset.rule) {
+    if (button.dataset.rule) rulesControl.value = button.dataset.rule;
+    form.elements.mode.value = button.dataset.mode ?? 'battle';
     update();
     show('loadout');
   }
@@ -60,10 +65,16 @@ function present() {
   for (const hint of form.querySelectorAll('[data-battle]')) hint.hidden = !battle;
   difficultyLabel.hidden = !mission && !battle;
   document.querySelector('#battle-rule-label').hidden = !battle;
+  document.querySelector('#battle-size-label').hidden = !battle;
+  const teamSize = battleTeamSize(settings.get('battleSize'));
   const record = missionRecord()[settings.get('difficulty')];
-  detail.textContent = battle ? '6 对 6 · '+describeRule(battleRules[settings.get('battleRule')]) : mission ? '读取终端 → 关闭警报 → 取回电池 → 返回出发点守住 32 秒' + (record ? ' · 最佳 ' + record.best : '')
+  detail.textContent = battle ? `${teamSize} 对 ${teamSize} · `+describeRule(battleRules[settings.get('battleRule')]) : mission ? '读取终端 → 关闭警报 → 取回电池 → 返回出发点守住 32 秒' + (record ? ' · 最佳 ' + record.best : '')
     : '60 秒内击碎尽可能多的悬浮靶';
   shell.dataset.light = settings.get('light');
+  if (battle && settings.get('battleRule') === 'hardpoint') {
+    launch.textContent = '进入码头热点';
+    return;
+  }
   launch.textContent = battle ? '开始团队竞技' : mission ? '开始行动' : '开始训练';
 }
 

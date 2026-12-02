@@ -1,10 +1,12 @@
-import {replayWeapons} from './weapons.js';
+import {reactionZones} from './battle-replay.js';
+import {world, firstPerson} from './world-scale.js';
+import {boltProgress, replayWeapons, weapons} from './weapons.js';
 import * as THREE from 'three';
 import { shotMotion } from './frontline-motion.js';
 
 // Replay actors have their own rigs. The simulation can respawn and move the live actors independently.
-export function createKillerView(renderer, scene, makeSoldier, viewmodel) {
-  const camera = new THREE.PerspectiveCamera(74, 1, .02, 450);
+export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDrone, rosterSize) {
+  const camera = new THREE.PerspectiveCamera(world.fov,1,world.near,world.far);
   camera.rotation.order = 'YXZ';
   const replayScene = new THREE.Group();
   const ghosts = new Map();
@@ -14,10 +16,33 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel) {
   const bounds = new THREE.Sphere(new THREE.Vector3(), 1.4);
   replayScene.visible = false;
   replayScene.add(camera);
-  camera.add(viewmodel.model);
+  const weaponView = new THREE.Group();
+  weaponView.add(viewmodel.model);
+  camera.add(weaponView);
   scene.add(replayScene);
+  const rays = new Float32Array(24*6);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(rays,3).setUsage(THREE.DynamicDrawUsage));
+  const tracers = new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color:0xffcf83,transparent:true,opacity:.8}));
+  tracers.frustumCulled=false;
+  replayScene.add(tracers);
+  function ghost(key, id, kind) {
+    const drone = kind && kind !== 'soldier';
+    const model = drone ? {root:makeDrone(kind).model} : makeSoldier(replayWeapons[id] ?? 'carbine');
+    model.root.visible = false;
+    ghosts.set(key, model);
+    replayScene.add(model.root);
+    return model;
+  }
+  const weaponCount = replayWeapons.length;
+  for (let id=0; id<rosterSize; id++) {
+    const gun = id > 0 && id % 4 === 0 ? 1 : 0;
+    ghost(id*weaponCount+gun,gun);
+  }
+  for (let gun=1; gun<weaponCount; gun++) ghost(gun,gun);
+  const hidden = [];
   let equipped = '';
-  return function render(battle, {frame, next, blend, killer, victim, stride, aftermath}) {
+  return function render(battle, {events,eventIndex,frame, next, blend, killer, victim, stride, aftermath}, rect) {
     const data = frame.actors, later = next.actors, eye = killer * stride;
     if (eye + stride > data.length) return false;
     function value(i, offset) {
@@ -33,26 +58,46 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel) {
       return Number.isFinite(b) && data[i+5] === later[i+5] ? THREE.MathUtils.lerp(a,b,blend) : a;
     }
     const time = frame.time + blend*(next.time-frame.time) + Math.max(0,aftermath);
+    let count=0;
+    for(let i=eventIndex-1;i>=0 && count<24;i--){
+      const e=events[i];
+      if (time-e.time>.075) break;
+      if (e.type!=='ray' || e.value?.length!==7) continue;
+      const [x,y,z,dx,dy,dz,length]=e.value;
+      const head=Math.min(length,Math.max(0,time-e.time)*270);
+      const tail=Math.max(0,head-2.6);
+      const j=count++*6;
+      rays[j]=x+dx*tail; rays[j+1]=y+dy*tail; rays[j+2]=z+dz*tail;
+      rays[j+3]=x+dx*head; rays[j+4]=y+dy*head; rays[j+5]=z+dz*head;
+    }
+    geometry.setDrawRange(0,count*2);
+    geometry.attributes.position.needsUpdate=count>0;
     const age = Math.max(0,time-data[eye+7]);
     const gun = replayWeapons[data[eye+6]] ?? 'carbine';
+    const droneView = frame.kinds?.[killer] && frame.kinds[killer] !== 'soldier';
+    viewmodel.model.visible = !droneView;
     if (gun !== equipped) { viewmodel.setWeapon(gun); equipped = gun; }
-    const aim = pose(eye,9,0);
+    const cycle = boltProgress(weapons[gun],age*1000);
+    const aim = pose(eye,9,0) * (1-THREE.MathUtils.smoothstep(cycle,0,.26));
     shotMotion(motion,gun,age,aim,data[eye+7]);
-    camera.fov = 74 - (gun === 'l96' ? 49 : 19) * aim;
+    camera.fov = world.fov - (gun === 'l96' ? 53 : 24) * aim;
     renderer.getSize(size);
-    camera.aspect = size.x / Math.max(1,size.y);
+    camera.aspect = rect.width / Math.max(1,rect.height);
     camera.updateProjectionMatrix();
-    camera.position.set(value(eye,0),value(eye,1)-.08,value(eye,2));
+    camera.position.set(value(eye,0),value(eye,1)-(killer && !frame.kinds ? pose(eye,2,0)*world.rigCrouch : 0),value(eye,2));
     camera.rotation.set(value(eye,4)+motion.pitch*.16,value(eye,3),0);
     camera.updateMatrixWorld(true);
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    viewmodel.model.position.set(.105,-.10+motion.y,-.30+motion.z);
+    const projectionScale = firstPerson.size * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      / Math.tan(THREE.MathUtils.degToRad(world.fov / 2));
+    weaponView.scale.set(projectionScale, projectionScale, 1);
+    viewmodel.model.position.set(firstPerson.x,firstPerson.y+motion.y,firstPerson.z+motion.z);
     viewmodel.model.rotation.set(.02+motion.pitch,.06+motion.yaw,.015+motion.roll);
     sight.copy(viewmodel.sightCenter).applyQuaternion(viewmodel.model.quaternion).negate();
     sight.z -= .235 - motion.z;
     viewmodel.model.position.lerp(sight, aim);
     viewmodel.dot.visible = aim > .75;
-    viewmodel.poseReload(pose(eye,8,0),aim,motion.z*12,time);
+    viewmodel.poseReload(pose(eye,8,0),aim,motion.z*12,time,cycle);
     viewmodel.flash.setStrength(Math.max(0,1-age/.055));
     for (const model of ghosts.values()) model.root.visible = false;
     for (let i=0; i<data.length; i+=stride) {
@@ -61,35 +106,41 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel) {
       const x = value(i,0), z = value(i,2), ground = pose(i,7,0);
       bounds.center.set(x,ground+.9,z);
       if (!frustum.intersectsSphere(bounds)) continue;
-      const key = id*replayWeapons.length+data[i+6];
-      let model = ghosts.get(key);
-      if (!model) {
-        model = makeSoldier(replayWeapons[data[i+6]] ?? 'carbine');
-        ghosts.set(key,model);
-        replayScene.add(model.root);
-      }
+      const kind = frame.kinds?.[id];
+      const drone = kind && kind !== 'soldier';
+      const key = drone ? id+'-'+kind : id*replayWeapons.length+data[i+6];
+      const model = ghosts.get(key) ?? ghost(key,data[i+6],kind);
       model.root.visible = true;
       model.root.position.set(x,ground,z);
       model.root.rotation.y = value(i,3)+Math.PI;
+      if(drone) continue;
       model.reset();
+      const h=id*3, reactions=frame.reactions;
+      const side=reactions?.[h+1] ?? 1;
       const shotAge = time-data[i+7];
-      model.pose(pose(i,0,0),pose(i,1,0),pose(i,2,0),-value(i,4),Math.exp(-Math.max(0,shotAge)*22),0,1,
-        pose(i,3,0),pose(i,4,1),pose(i,5,1.28),pose(i,6,1));
+      model.pose(pose(i,0,0),pose(i,1,0),pose(i,2,0),-value(i,4),Math.exp(-Math.max(0,shotAge)*22),reactions?.[h] ?? 0,side,
+        pose(i,3,0),pose(i,4,1),pose(i,5,1.28),pose(i,6,1),pose(i,8,0),reactionZones[reactions?.[h+2]],time);
       model.showFlash(shotAge >= 0 && shotAge < .055);
-      if (falling) model.fall(THREE.MathUtils.smoothstep(aftermath,0,.48),1);
+      if (falling) model.fall(THREE.MathUtils.smoothstep(aftermath,0,.48),side);
     }
-    const hidden = [];
+    hidden.length = 0;
     const shadow = renderer.shadowMap.needsUpdate;
     try {
-      for (const a of battle.match.actors) {
+      for (const a of battle?.match.actors ?? []) {
         if (!a.model) continue;
         for (const mesh of [a.model.root,a.model.beam]) if (mesh.visible) { hidden.push(mesh); mesh.visible=false; }
       }
-      if (battle.bodies.visible) { hidden.push(battle.bodies); battle.bodies.visible=false; }
+      if (battle?.bodies.visible) { hidden.push(battle.bodies); battle.bodies.visible=false; }
       replayScene.visible = true;
       renderer.shadowMap.needsUpdate = false;
+      const bottom = size.y-rect.bottom;
+      renderer.setViewport(rect.left,bottom,rect.width,rect.height);
+      renderer.setScissor(rect.left,bottom,rect.width,rect.height);
+      renderer.setScissorTest(true);
       renderer.render(scene,camera);
     } finally {
+      renderer.setScissorTest(false);
+      renderer.setViewport(0,0,size.x,size.y);
       replayScene.visible = false;
       for (const mesh of hidden) mesh.visible = true;
       renderer.shadowMap.needsUpdate = shadow;

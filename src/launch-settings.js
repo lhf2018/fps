@@ -1,14 +1,16 @@
-import { battleRules } from './battle-rules.js';
+import { battleRules, battleTeamSizes } from './battle-rules.js';
 
 const values = {
   battleRule: Object.keys(battleRules),
+  battleSize: battleTeamSizes.map(String),
   mode: ['training', 'mission', 'battle'],
   difficulty: ['normal', 'easy', 'hard'],
   light: ['night', 'day'],
   primary: ['carbine', 'm4a1', 'l96'],
   rifle: ['classic', 'sand'],
-  quality: ['', 'performance', 'high', 'ultra'],
+  quality: ['', 'performance', 'medium', 'high', 'ultra'],
   aa: ['1', '0'],
+  fullscreen: ['1', '0'],
   lighting: ['1', '0'],
   bloom: ['', '1', '0'],
   ssao: ['', '1', '0'],
