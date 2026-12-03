@@ -21,11 +21,14 @@
             <section data-page="modes" class="menu-list" hidden>
               <button type="button" data-mode="training"><span class="entry"><span class="entry-title">60 秒训练</span><small>悬浮靶</small></span></button>
               <button type="button" data-mode="mission"><span class="entry"><span class="entry-title">码头撤离</span><small>终端 / 警报 / 守点</small></span></button>
-              <button type="button" data-rule="hardpoint"><span class="entry"><span class="entry-title">码头热点</span><small>据点争夺</small></span></button>
-              <button type="button" data-mode="battle"><span class="entry"><span class="entry-title">团队竞技</span><small>蓝红对抗</small></span></button>
+              <button type="button" data-battle-type="hardpoint"><span class="entry"><span class="entry-title">码头热点</span><small>据点争夺</small></span></button>
+              <button type="button" data-battle-type="tdm"><span class="entry"><span class="entry-title">团队竞技</span><small>击杀对抗</small></span></button>
             </section>
             <input id="mode" type="hidden" name="mode">
+            <input id="battle-type" type="hidden" name="battleType" value="tdm">
             <section data-page="loadout" hidden>
+              <div class="loadout-layout">
+                <div class="loadout-weapons">
               <fieldset class="weapon-picker">
                 <legend>主武器</legend>
                 <div class="weapon-grid">
@@ -61,36 +64,86 @@
                       <small>6 发 · 8 弹丸</small>
                     </span>
                   </label>
+                  <label>
+                    <input type="radio" name="primary" value="smg">
+                    <span class="card">
+                      <img src="./weapons/smg.webp" alt="冲锋枪">
+                      <span class="name">冲锋枪</span>
+                      <small>30 发 · 高射速</small>
+                    </span>
+                  </label>
                 </div>
               </fieldset>
-              <div class="loadout-options">
-                <label class="rifle-picker" id="stock-picker">卡宾枪外观
-                  <select id="rifle" name="rifle">
-                    <option value="classic">AX–01 · 胡桃木枪托</option>
-                    <option value="sand">AX–02 · 沙色复合枪托</option>
-                  </select>
-                </label>
-                <label class="rifle-picker" id="difficulty-label" hidden>难度
-                  <select id="difficulty" name="difficulty"><option value="easy">简单</option><option value="normal" selected>标准</option><option value="hard">困难</option></select>
-                </label>
-                <label class="rifle-picker" id="battle-rule-label" hidden>胜利条件
-                  <select name="battleRule" id="battle-rule"></select>
-                </label>
-                <label class="rifle-picker" id="battle-size-label" hidden>Bot 数量
-                  <select name="battleSize" id="battle-size"></select>
-                </label>
-              </div>
+              <fieldset class="weapon-picker secondary">
+                <legend>副武器 · 手枪</legend>
+                <div class="weapon-grid secondary-grid">
+                  <label>
+                    <input type="radio" name="pistol" value="standard">
+                    <span class="card">
+                      <img src="./weapons/pistol.webp" alt="P9 标准型手枪">
+                      <span class="name">P9 标准型</span>
+                      <small>12 发 · 半自动</small>
+                    </span>
+                  </label>
+                  <label>
+                    <input type="radio" name="pistol" value="tactical">
+                    <span class="card">
+                      <img src="./weapons/pistol.webp" alt="P9 战术型手枪">
+                      <span class="name">P9 战术型</span>
+                      <small>12 发 · 半自动</small>
+                    </span>
+                  </label>
+                </div>
+                <small class="module-note">近战武器固定为匕首 · 按 3 使用</small>
+              </fieldset>
+                </div>
+                <div class="loadout-config">
+              <fieldset class="loadout-settings" id="loadout-settings">
+                <legend>对局设置</legend>
+                <div class="loadout-options">
+                  <div class="option-field" id="stock-picker">
+                    <span class="option-label">枪托</span>
+                    <div class="segmented" role="radiogroup" aria-label="枪托">
+                      <label class="seg"><input type="radio" name="rifle" value="classic"><span>AX–01</span></label>
+                      <label class="seg"><input type="radio" name="rifle" value="sand"><span>AX–02</span></label>
+                    </div>
+                  </div>
+                  <div class="option-field" id="difficulty-label" hidden>
+                    <span class="option-label">难度</span>
+                    <div class="segmented" role="radiogroup" aria-label="难度">
+                      <label class="seg"><input type="radio" name="difficulty" value="easy"><span>简单</span></label>
+                      <label class="seg"><input type="radio" name="difficulty" value="normal"><span>标准</span></label>
+                      <label class="seg"><input type="radio" name="difficulty" value="hard"><span>困难</span></label>
+                    </div>
+                  </div>
+                  <div class="option-field" id="battle-goal-label" hidden>
+                    <span class="option-label">得分目标</span>
+                    <div class="segmented" id="battle-goal-group" role="radiogroup" aria-label="得分目标"></div>
+                  </div>
+                  <div class="option-field" id="battle-time-label" hidden>
+                    <span class="option-label">时间限制</span>
+                    <div class="segmented" id="battle-time-group" role="radiogroup" aria-label="时间限制"></div>
+                  </div>
+                  <div class="option-field" id="battle-size-label" hidden>
+                    <span class="option-label">Bot 数量</span>
+                    <div class="segmented" id="battle-size-group" role="radiogroup" aria-label="Bot 数量"></div>
+                  </div>
+                </div>
+              </fieldset>
               <p id="mode-detail"></p>
               <details id="controls">
                 <summary>操作说明</summary>
                 <div class="key-guide">
                   <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 射击 / 瞄准</span>
                   <span><kbd>R</kbd> 换弹</span><span><kbd>Esc</kbd> 暂停</span>
-                  <span data-combat><kbd>1 / 2</kbd> 切枪</span><span data-mission><kbd>E</kbd> 互动</span>
+                  <span data-combat><kbd>1 / 2 / 3</kbd> 切枪</span><span data-mission><kbd>E</kbd> 互动</span>
+                  <span data-battle><kbd>G</kbd> 扔枪</span><span data-battle><kbd>E</kbd> 捡枪</span>
                   <span data-battle><kbd>Tab</kbd> 计分板</span><span data-battle><kbd>F</kbd> 跳过回放</span>
                 </div>
               </details>
               <button id="launch" type="submit">开始训练</button>
+                </div>
+              </div>
             </section>
             <section id="graphics" data-page="graphics" hidden>
               <fieldset id="lighting-mode">

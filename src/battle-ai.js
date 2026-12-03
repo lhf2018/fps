@@ -18,11 +18,12 @@ export function resetBot(bot, time, random) {
     rounds: weapons[bot.weapon].capacity,
     reserve: weapons[bot.weapon].reserve,
     gait: random() * 4,
+    stepAccum: 0,
   });
 }
 
 export function tickBot(bot, world, dt) {
-  const { match, visible, route, shoot, random, open } = world;
+  const { match, visible, route, shoot, random, open, footstep } = world;
   const t = match.time;
   if (t >= bot.nextPlan) {
     bot.nextPlan = t + 0.7 + random() * 0.5;
@@ -75,7 +76,7 @@ export function tickBot(bot, world, dt) {
           goal = bot.cover = p;
         }
       }
-    } else if (sight && Math.hypot(enemy.x-bot.x,enemy.z-bot.z)<(bot.weapon === 'carbine' ? 23 : 11)) {
+    } else if (sight && Math.hypot(enemy.x-bot.x,enemy.z-bot.z)<(bot.weapon === 'shotgun' ? 11 : bot.weapon === 'smg' ? 18 : 23)) {
       bot.phase='engage';
       const dx=enemy.x-bot.x,dz=enemy.z-bot.z,len=Math.max(.01,Math.hypot(dx,dz));
       const offset=bot.strafeSide*(1.2+random()*1.6);
@@ -170,6 +171,11 @@ export function tickBot(bot, world, dt) {
     bot.travelZ=THREE.MathUtils.damp(bot.travelZ,forward,16,dt);
     bot.cycleLength = strideLength(distance / dt, forward, bot.phase === 'take-cover' ? .65 : 0);
     bot.gait+=distance*2*Math.PI/bot.cycleLength;
+    bot.stepAccum = (bot.stepAccum ?? 0) + distance;
+    if (bot.stepAccum >= (bot.phase === 'engage' ? 1.15 : 0.8)) {
+      bot.stepAccum = 0;
+      footstep?.(bot);
+    }
   }
   bot.movingWeight=THREE.MathUtils.damp(bot.movingWeight,Number(distance>1e-5),17,dt);
   bot.reloadProgress = t < bot.reloadEnds ? 1 - (bot.reloadEnds - t) * 1000 / weapons[bot.weapon].reload : 0;

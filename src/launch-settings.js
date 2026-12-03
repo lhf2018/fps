@@ -1,12 +1,15 @@
-import { battleRules, battleTeamSizes } from './battle-rules.js';
+import { battleTeamSizes, battleGoals, battleTimes } from './battle-rules.js';
 
 const values = {
-  battleRule: Object.keys(battleRules),
+  battleType: ['tdm', 'hardpoint'],
+  battleGoal: [...new Set(Object.values(battleGoals).flat().map((option) => option.value))],
+  battleTime: battleTimes.map((option) => option.value),
   battleSize: battleTeamSizes.map(String),
   mode: ['training', 'mission', 'battle'],
   difficulty: ['normal', 'easy', 'hard'],
   light: ['night', 'day'],
-  primary: ['carbine', 'm4a1', 'l96', 'shotgun'],
+  primary: ['carbine', 'm4a1', 'l96', 'shotgun', 'smg'],
+  pistol: ['standard', 'tactical'],
   rifle: ['classic', 'sand'],
   quality: ['', 'performance', 'medium', 'high', 'ultra'],
   aa: ['1', '0'],

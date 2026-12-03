@@ -12,7 +12,6 @@ import { weapons } from '../src/weapons.js';
 import { resetBot, tickBot } from '../src/battle-ai.js';
 import { Vector3 } from 'three';
 import { chooseSpawnPoint } from '../src/battle-spawn.js';
-import {battleRules} from '../src/battle-rules.js';
 import { createReplay, validReplay } from '../src/battle-replay.js';
 import { saveLastReplay, readLastReplay } from '../src/battle-archive.js';
 import { battleRecords, saveBattleRecord, missionRecord } from '../src/local-records.js';
@@ -32,9 +31,15 @@ test('AWM cycles the bolt between five magazine rounds and a direct hit defeats 
   for (const zone of ['body','arm','leg','head']) assert.ok(battleDamage(weapons.l96, 80, zone) >= 150);
 });
 
-test('each custom preset ends only on its selected condition',()=>{
-  for(const rule of Object.keys(battleRules).filter(key=>key!=='classic')){
-    const match=createMatch('normal',rule);
+test('each win condition ends only on its selected goal or time',()=>{
+  for(const spec of [
+    { type:'tdm', goal:50, limit:480 },
+    { type:'tdm', goal:null, limit:300 },
+    { type:'tdm', goal:250, limit:null },
+    { type:'hardpoint', goal:90, limit:360 },
+    { type:'hardpoint', goal:150, limit:null },
+  ]){
+    const match=createMatch('normal',spec);
     if(match.goal!==null){
       match.scores.blue=match.goal-1;
       match.time=match.limit === null ? 4000 : match.limit-.1;
@@ -237,7 +242,7 @@ test('battle bot searches the last sighting when an opponent disappears behind c
 
 test('hardpoint scores exclusive time, pauses in a contest and changes sector on schedule', async () => {
   const {updateHardpoint,sectors} = await import('../src/hardpoint.js');
-  const match = createMatch('normal','hardpoint');
+  const match = createMatch('normal',{type:'hardpoint',goal:90,limit:360});
   const [blue,red] = match.actors = [createActor(0,'blue','B'),createActor(1,'red','R')];
   respawnActor(blue,sectors[0],0,true);
   respawnActor(red,sectors[1],0,true);

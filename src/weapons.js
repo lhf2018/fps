@@ -36,6 +36,45 @@ export const weapons = {
     pellets: 8,
     automatic: false,
   },
+  smg: {
+    ...rifleHandling,
+    label: '冲锋枪', falloffStart:10, falloffLength:24,
+    damage: 26,
+    interval: 62,
+    spread: 0.013,
+    recoil: 0.85,
+    capacity: 30,
+    reserve: 210,
+    reload: 1750,
+    pellets: 1,
+    automatic: true,
+  },
+  pistol: {
+    ...rifleHandling,
+    label: '手枪', adsRate: 14, adsSpread: .3, movingSpread: .8, falloffStart: 8, falloffLength: 22,
+    damage: 46,
+    interval: 200,
+    spread: 0.006,
+    recoil: 1.9,
+    capacity: 12,
+    reserve: 84,
+    reload: 1400,
+    pellets: 1,
+    automatic: false,
+  },
+  knife: {
+    ...rifleHandling,
+    label: '近战', melee: true, range: 2.1,
+    damage: 130,
+    interval: 380,
+    spread: 0,
+    recoil: 0.2,
+    capacity: 0,
+    reserve: 0,
+    reload: 1,
+    pellets: 1,
+    automatic: false,
+  },
 };
 
 export function boltProgress(weapon, age) {
@@ -43,14 +82,17 @@ export function boltProgress(weapon, age) {
   return age / weapon.boltCycle;
 }
 
-// Values 0 and 1 are present in existing replay archives.
-export const replayWeapons = ['carbine', 'shotgun', 'm4a1', 'l96'];
+// Values 0 and 1 are present in existing replay archives; new weapons append after them.
+export const replayWeapons = ['carbine', 'shotgun', 'm4a1', 'l96', 'smg', 'pistol', 'knife'];
 
-const playerReports = {carbine:'shot-ax', m4a1:'shot-m4a1', l96:'shot-sniper', shotgun:'shot-shotgun'};
+const playerReports = {carbine:'shot-ax', m4a1:'shot-m4a1', l96:'shot-sniper', shotgun:'shot-shotgun', smg:'shot-m4a1', pistol:'shot-ax'};
 
 export function shotSound(weapon, perspective = 'player') {
-  if (perspective === 'player' || weapon === 'carbine' || weapon === 'l96') {
+  if (perspective === 'player' || weapon === 'carbine' || weapon === 'l96' || weapon === 'pistol') {
     return playerReports[weapon] ?? playerReports.carbine;
   }
   return (perspective === 'far' ? 'foley-far' : 'near') + '-' + (weapon === 'shotgun' ? 'shotgun' : 'carbine');
 }
+
+// Primary gun slot options, ordered for the launcher and the in-game loadout picker.
+export const primaryWeapons = ['carbine', 'm4a1', 'l96', 'shotgun', 'smg'];

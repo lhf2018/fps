@@ -263,6 +263,17 @@ export class RangeAudio {
     this.filteredNoise(.065, .13, 1250, 850, now + .047, pan, 1.6);
   }
 
+  heartbeat() {
+    const now = (this.renderAt ?? this.context.currentTime);
+    const thump = (t, volume, frequency) => {
+      this.oscillator(frequency, frequency * .58, .15, volume, 'sine', t);
+      this.oscillator(frequency * 1.5, frequency * .9, .07, volume * .34, 'sine', t + .012);
+      this.filteredNoise(.05, volume * .16, 240, 60, t, 0, .9);
+    };
+    thump(now, .55, 72);
+    thump(now + .165, .40, 66);
+  }
+
   startRain(level = .14) {
     if (this.rainSource) return;
     const source = this.context.createBufferSource();
@@ -547,6 +558,8 @@ export class RangeAudio {
       case 'shot-indoor': this.rifle(true); break;
       case 'weapon-stow': this.filteredNoise(.08, .17, 1800, 330, now, -.12); break;
       case 'weapon-ready': this.filteredNoise(.06, .23, 2600, 560, now, .12); break;
+      case 'melee-swing': this.filteredNoise(.12, .22, 2600, 700, now, 0, .55); break;
+      case 'melee-hit': this.filteredNoise(.06, .34, 1700, 380, now, 0, .5); this.oscillator(130, 60, .09, .22, 'sine', now); break;
       case 'battle-death':
         this.oscillator(112,38,.38,.42,'sine',now);
         this.filteredNoise(.26,.30,1050,140,now,0,.58);
@@ -560,6 +573,7 @@ export class RangeAudio {
         this.oscillator(147,57,.14,.30,'sine',now);
         this.filteredNoise(.07,.25,1350,300,now+.065,0,.58);
         break;
+      case 'heartbeat': this.heartbeat(); break;
       case 'hit-confirm':
         this.filteredNoise(.038,.24,2280,750,now,0,.5);
         break;

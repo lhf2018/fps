@@ -2,7 +2,7 @@ import {world} from './world-scale.js';
 import {react} from './hit-reactions.js';
 import {weapons} from './weapons.js';
 import {createHardpoint} from './hardpoint.js';
-import { battleRules } from './battle-rules.js';
+import { resolveBattle } from './battle-rules.js';
 
 export function battleDamage(weapon, distance, zone = 'body') {
   if (weapon.lethalHit) return weapon.damage;
@@ -29,10 +29,9 @@ export function createStats() {
   };
 }
 
-export function createMatch(difficulty = 'normal', rule = 'classic') {
-  if(!Object.hasOwn(battleRules,rule)) rule='classic';
-  const {goal,limit}=battleRules[rule];
-  return { difficulty, rule, hardpoint: battleRules[rule].rule === 'hardpoint' ? createHardpoint() : null, time: 0, limit, goal, result: null, scores: { blue: 0, red: 0 }, reconUntil: {blue: 0, red: 0}, actors: [] };
+export function createMatch(difficulty = 'normal', spec = {}) {
+  const { type = 'tdm', goal = 50, limit = 480 } = typeof spec === 'object' ? spec : resolveBattle(spec, '50', '8');
+  return { difficulty, rule: type, type, hardpoint: type === 'hardpoint' ? createHardpoint() : null, time: 0, limit, goal, result: null, scores: { blue: 0, red: 0 }, reconUntil: {blue: 0, red: 0}, actors: [] };
 }
 
 export function decideResult(match) {

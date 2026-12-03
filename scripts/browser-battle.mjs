@@ -22,13 +22,14 @@ try {
     p.screenshot({ path: join(output, 'battle-' + name + '.jpg'), type: 'jpeg', quality: 86 });
   await p.goto(base + '?mode=battle&debug=1&quality=performance&light=day&fullscreen=0');
   await p.getByRole('button',{name:'单人游戏'}).click();
-  await p.locator('[data-mode="battle"]').click();
+  await p.locator('[data-battle-type="tdm"]').click();
   assert.equal(await p.locator('#mode').inputValue(), 'battle');
   assert.equal(await p.locator('#battle-size').inputValue(), '6');
   await p.locator('#battle-size').selectOption('8');
-  assert.match(await p.locator('#mode-detail').textContent(), /8 对 8/);
+  assert.equal(await p.locator('#battle-size').locator('option:checked').textContent(), '15 个');
   await p.locator('#battle-size').selectOption('6');
-  await p.locator('#battle-rule').selectOption('kills100');
+  await p.locator('#battle-goal').selectOption('100');
+  await p.locator('#battle-time').selectOption('8');
   await shot('01-launcher');
   await p.locator('#launch').click();
   await p.locator('#action:enabled').waitFor({ timeout: 120000 });
@@ -316,7 +317,7 @@ try {
   await p.getByRole('button', { name: '退出', exact: true }).click();
   const timedPage = await browser.newPage({viewport:{width:1440,height:900}});
   timedPage.on('pageerror', error => errors.push(error.message));
-  await timedPage.goto(new URL('./play.html?mode=battle&battleRule=time5&battleSize=6&quality=high&debug=1', base).href);
+  await timedPage.goto(new URL('./play.html?mode=battle&battleType=tdm&battleGoal=none&battleTime=5&battleSize=6&quality=high&debug=1', base).href);
   await timedPage.locator('#action:enabled').waitFor({ timeout: 120000 });
   assert.ok(await timedPage.evaluate(() => rangeDebug.getMatchState().actors.every((a) => a.alive)));
   assert.equal(await timedPage.evaluate(() => rangeDebug.getMatchState().rule), 'time5');

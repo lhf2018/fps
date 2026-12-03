@@ -29,8 +29,10 @@ export function createBattleMode({
   route,
   staticHit,
   makeSoldier,
+  worldWeapon,
   onEvent,
   onSpawn,
+  onBotStep,
   random,
 }) {
   const root = new THREE.Group();
@@ -44,6 +46,8 @@ export function createBattleMode({
   const fallen = new Map();
   root.add(bodies);
   const dust = createFallDust(bodies);
+  const pickups = [];
+  let pickupSerial = 0;
 
   function dropSoldier(actor) {
     let body=fallen.get(actor.id);
@@ -94,6 +98,49 @@ export function createBattleMode({
     }
     dust.tick(match.time);
   }
+  function spawnPickup(weaponId, x, z, auto = true) {
+    if (!weaponId) return null;
+    const model = worldWeapon(weaponId);
+    if (!model) return null;
+    model.visible = true;
+    model.position.set(x, 0.06, z);
+    model.rotation.set(0, random() * Math.PI * 2, 0);
+    root.add(model);
+    const pickup = { id: pickupSerial++, weapon: weaponId, x, z, model, spawned: match.time, auto };
+    pickups.push(pickup);
+    while (pickups.length > 40) {
+      const stale = pickups.shift();
+      root.remove(stale.model);
+    }
+    return pickup;
+  }
+  function dropWeapon(weaponId, x, z, auto = true) {
+    return spawnPickup(weaponId, x, z, auto);
+  }
+  function nearestPickup(x, z, autoOnly = false) {
+    let best = null;
+    for (const pickup of pickups) {
+      if (autoOnly && !pickup.auto) continue;
+      const dist = Math.hypot(pickup.x - x, pickup.z - z);
+      if (!best || dist < best.dist) best = { id: pickup.id, weapon: pickup.weapon, x: pickup.x, z: pickup.z, dist };
+    }
+    return best;
+  }
+  function removePickup(id) {
+    const index = pickups.findIndex(p => p.id === id);
+    if (index < 0) return false;
+    const pickup = pickups.splice(index, 1)[0];
+    root.remove(pickup.model);
+    return true;
+  }
+  function updatePickups() {
+    const bob = 0.06 + Math.sin(match.time * 3.2) * 0.012;
+    for (const pickup of pickups) pickup.model.position.y = bob;
+  }
+  function clearPickups() {
+    for (const pickup of pickups) root.remove(pickup.model);
+    pickups.length = 0;
+  }
   const replay = createReplay(),
     models = [],
     deaths = [],
@@ -137,6 +184,7 @@ export function createBattleMode({
     if(type==='damage' && b.model) b.nextPose=0;
     if (type === 'death') {
       if (a.model) dropSoldier(a);
+      if (a.id !== 0) dropWeapon(a.weapon, a.x, a.z);
       deaths.push({ x: a.x, z: a.z, time: e.time });
       if (deaths.length > 24) deaths.shift();
       const decisive = match.goal !== null && match.scores[b.team] >= match.goal;
@@ -169,7 +217,7 @@ export function createBattleMode({
     const id = match.actors.length;
     if (id >= 24 || !['blue', 'red'].includes(team)) return null;
     const a = createActor(id, team, callSign(id));
-    a.weapon = id % 4 === 0 ? 'shotgun' : 'carbine';
+    a.weapon = id % 4 === 0 ? 'shotgun' : id % 4 === 2 ? 'smg' : 'carbine';
     if (!models[id]) {
       const m = makeSoldier(a.weapon),
         mark = new THREE.Mesh(teamMarker, teamMaterials[team]);
@@ -193,6 +241,7 @@ export function createBattleMode({
   function resetBattle(active, difficulty, rule, teamSize) {
     root.visible = active;
     dust.clear();
+    clearPickups();
     for(const {model} of fallen.values()) model.root.visible=false;
     for (const m of models) if (m) m.root.visible = m.beam.visible = false;
     if (!active) return;
@@ -280,6 +329,7 @@ export function createBattleMode({
     visible,
     random,
     shoot,
+    footstep: (bot) => onBotStep?.(bot),
     coverPoints: map.covers.flatMap(({ bounds: b }) =>
       [b.min.z - 1, b.max.z + 1].map((z) => ({ x: (b.min.x + b.max.x) / 2, z })),
     ),
@@ -297,6 +347,7 @@ export function createBattleMode({
     if (match.result) return match.result;
     match.time += dt;
     updateBodies();
+    updatePickups();
     const p = match.actors[0];
     if (p.alive) Object.assign(p, input);
     for (const a of match.actors) {
@@ -318,6 +369,22 @@ export function createBattleMode({
   return {
     covers: map.covers,
     bodies,
+    pickups: () => pickups.slice(),
+    dropWeapon,
+    nearestPickup,
+    removePickup,
+    meleeHit(ray, max) {
+      const a = match.actors[0];
+      if (!a?.alive) return null;
+      const target = traceActor(a, ray, max);
+      if (!target) return null;
+      const zone = impact.zone;
+      if (!damageActor(match, target, a, weapons.knife.damage, zone, recordCombatEvent)) return null;
+      ray.at(impact.distance, impact.point);
+      impact.normal.copy(ray.direction).negate();
+      Object.assign(impact, { distance: impact.distance, killed: !target.alive, weak: zone === 'head' });
+      return impact;
+    },
     recordFoley(name, gain) {
       recordCombatEvent('foley',match.actors[0],null,{name,gain});
     },

@@ -1,7 +1,7 @@
 import {sectors,radius,rotationSeconds} from './hardpoint.js';
 import { dockBounds } from './dock-scene.js';
 import {callSign} from './call-signs.js';
-import { weapons, shotSound } from './weapons.js';
+import { weapons, shotSound, primaryWeapons } from './weapons.js';
 import { saveLastReplay, readLastReplay } from './battle-archive.js';
 import { validReplay } from './battle-replay.js';
 import { saveBattleRecord } from './local-records.js';
@@ -14,7 +14,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   hud.id = 'battle-hud';
   hud.hidden = true;
   hud.innerHTML =
-    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section>';
+    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div>';
   let boardSignature;
   const tables = {};
   for (const team of ['blue','red']) {
@@ -51,7 +51,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   const help = document.createElement('aside');
   help.className = 'battle-keys';
   help.innerHTML = '<p><kbd>H</kbd> 操作提示</p><dl hidden></dl>';
-  for (const [key, action] of [['WASD','移动'],['Shift + W','冲刺'],['C / Ctrl','蹲下'],['空格','跳跃'],['鼠标左键','射击'],['鼠标右键','瞄准'],['R','换弹'],['1 / 2','切枪'],['Tab','按住查看计分板'],['F','跳过阵亡回放'],['Esc','暂停']]) {
+  for (const [key, action] of [['WASD','移动'],['Shift + W','冲刺'],['C / Ctrl','蹲下'],['空格','跳跃'],['鼠标左键','射击'],['鼠标右键','瞄准'],['R','换弹'],['1 / 2 / 3','切枪'],['G','扔枪'],['E','捡枪'],['Tab','按住查看计分板'],['F','跳过阵亡回放'],['Esc','暂停']]) {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = key; dd.textContent = action; help.lastElementChild.append(dt,dd);
   }
@@ -65,7 +65,16 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   hud.append(radar, rewards);
   const map = radar.querySelector('canvas').getContext('2d');
   const feed = hud.querySelector('.battle-feed');
+  const banner = hud.querySelector('.battle-banner');
   let previousFeed = [];
+  let killWindow = [];
+  function showBanner(text, kind) {
+    banner.textContent = text;
+    banner.dataset.kind = kind;
+    banner.classList.remove('show');
+    void banner.offsetWidth;
+    banner.classList.add('show');
+  }
   function updateRadar(b) {
     const p = b.player, t = b.match.time;
     const recon = b.match.reconUntil[p.team] > t;
@@ -155,7 +164,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   const legend = document.createElement('legend');
   legend.textContent = '下次出场武器';
   picker.append(legend);
-  const weaponIds = Object.keys(weapons);
+  const weaponIds = primaryWeapons;
   let respawnWeapon = null;
   function selectWeapon(id) {
     respawnWeapon = id;
@@ -370,6 +379,16 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       rewards.append(row);
       if (rewards.children.length > 3) rewards.firstChild.remove();
       row.addEventListener('animationend', () => row.remove(), {once:true});
+      let headline = assist ? '助攻' : v.head ? '爆头击杀' : v.chain > 1 ? v.chain + ' 连杀' : '击杀';
+      let kind = assist ? 'assist' : v.head ? 'head' : v.chain > 1 ? 'streak' : 'kill';
+      if (!assist) {
+        const now = performance.now();
+        killWindow = killWindow.filter(time => now - time < 2200);
+        killWindow.push(now);
+        const count = killWindow.length;
+        if (count >= 2) { headline = count >= 4 ? '四杀' : count === 3 ? '三杀' : '双杀'; kind = 'multikill'; }
+      }
+      showBanner(headline, kind);
     },
     get viewRect(){return viewer.getBoundingClientRect();},
     get killerFrame() {
@@ -379,12 +398,12 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     startKillcam: data => play(data, true),
     get respawnWeapon() { return respawnWeapon; },
     openLoadout(id) {
-      selectWeapon(id);
+      selectWeapon(weaponIds.includes(id) ? id : weaponIds[0]);
       picker.hidden = false;
     },
     selectLoadoutKey(code) {
       if (!respawnWeapon) return false;
-      const index = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(code);
+      const index = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(code);
       if (index < 0) return false;
       selectWeapon(weaponIds[index]);
       return true;
@@ -414,7 +433,10 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       finalClip = null;
       rewards.replaceChildren();
       previousFeed = [];
+      killWindow = [];
       feed.replaceChildren();
+      banner.classList.remove('show');
+      banner.textContent = '';
     },
     update(b) {
       const { time, scores, limit, goal } = b.match;
@@ -425,6 +447,14 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       label('.battle-score b', String(scores.blue));
       label('.battle-score strong', String(scores.red));
       updateObjective(b.match,p);
+      const pickup = b.nearestPickup?.(p.x, p.z);
+      const pickupEl = hud.querySelector('.battle-pickup');
+      if (pickup && pickup.dist < 1.8) {
+        pickupEl.textContent = 'E　捡起 ' + (weapons[pickup.weapon]?.label ?? pickup.weapon);
+        pickupEl.hidden = false;
+      } else if (!pickupEl.hidden) {
+        pickupEl.hidden = true;
+      }
       label('.match-clock small',b.match.hardpoint?'热点 · '+goal+' 分':goal===null?'限时赛':goal+' 杀获胜');
       label('time',clock(limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
       const hp=Math.ceil(p.hp);

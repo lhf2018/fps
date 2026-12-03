@@ -427,20 +427,76 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
 
   const carbine = new THREE.Group();
   flushParts(carbine);
+  // Pump-action shotgun: wood stock, ventilated forend, twin tubes and a bead sight.
   const shotgun = new THREE.Group();
-  shell(dark, 0, .015, .03, .104, .13, .30);
-  shell(polymer, 0, -.11, .075, .052, .124, .069).rotation.x = -.24;
-  shell(dark, 0, .10, -.033, .064, .09, .10);
-  shell(polymer, 0, -.029, -.26, .084, .08, .23);
-  for (let i = 0; i < 7; i++) shell(rubber, 0, -.039, -.35 + i * .029, .087, .073, .012);
-  for (const [y, radius, length] of [[.029, .025, .48], [-.019, .015, .37]]) {
-    part(alloy, new THREE.CylinderGeometry(radius, radius, length, 20), 0, y, -.39).rotation.x = Math.PI / 2;
+  shell(dark, 0, .03, -.06, .095, .12, .30);
+  shell(alloy, 0, .088, -.03, .066, .04, .20);
+  shell(wood, 0, -.006, .16, .056, .086, .30);
+  shell(rubber, 0, -.006, .302, .060, .090, .024);
+  shell(contact, 0, -.022, .06, .018, .032, .062);
+  shell(polymer, 0, -.10, .078, .048, .088, .058).rotation.x = -.22;
+  for (const [y, radius, length, z] of [[.052, .020, .48, -.40], [-.028, .016, .36, -.38]]) {
+    part(alloy, new THREE.CylinderGeometry(radius, radius, length, 20), 0, y, z).rotation.x = Math.PI / 2;
   }
-  const bore = part(inset, new THREE.CircleGeometry(.019, 20), 0, .029, -.631);
-  bore.rotation.y = Math.PI;
+  shell(contact, 0, .052, -.638, .014, .010, .010);
+  shell(polymer, 0, -.026, -.34, .076, .066, .18);
+  for (let i = 0; i < 5; i++) shell(rubber, 0, -.038, -.42 + i * .022, .082, .062, .007);
+  const shotgunBore = part(inset, new THREE.CircleGeometry(.019, 20), 0, .052, -.642);
+  shotgunBore.rotation.y = Math.PI;
   flushParts(shotgun);
   shotgun.visible = false;
-  model.add(carbine, shotgun);
+
+  // Compact submachine gun: short barrel, straight magazine and a retracted stock.
+  const smg = new THREE.Group();
+  shell(dark, 0, .03, -.12, .072, .10, .26);
+  shell(alloy, 0, .09, -.10, .056, .03, .22);
+  shell(polymer, 0, -.02, -.24, .06, .08, .16);
+  shell(polymer, 0, .02, .14, .056, .07, .12);
+  shell(rubber, 0, .02, .205, .060, .075, .018);
+  shell(polymer, 0, -.09, .03, .042, .09, .05).rotation.x = -.18;
+  part(alloy, new THREE.CylinderGeometry(.016, .016, .26, 16), 0, .045, -.33).rotation.x = Math.PI / 2;
+  part(inset, new THREE.CircleGeometry(.015, 16), 0, .045, -.46).rotation.y = Math.PI;
+  shell(contact, 0, .095, -.02, .03, .012, .03);
+  flushParts(smg);
+  smg.visible = false;
+
+  // Semi-automatic pistol with a selectable frame finish.
+  const pistolFrame = new THREE.MeshStandardMaterial({
+    color: '#2a2d2b', roughness: .9, roughnessMap: surfaceGrain(), bumpMap: surfaceGrain(), bumpScale: .00020,
+  });
+  const pistol = new THREE.Group();
+  shell(dark, 0, .052, -.03, .05, .05, .2);
+  shell(alloy, 0, .072, -.06, .04, .012, .09);
+  shell(pistolFrame, 0, .006, -.015, .046, .055, .15);
+  shell(pistolFrame, 0, -.08, .028, .04, .10, .055).rotation.x = .2;
+  shell(contact, 0, -.022, .045, .02, .024, .055);
+  part(inset, new THREE.CircleGeometry(.011, 16), 0, .052, -.13).rotation.y = Math.PI;
+  shell(contact, 0, .068, -.10, .008, .006, .006);
+  flushParts(pistol);
+  pistol.visible = false;
+
+  // Reflex sight shown only on the tactical pistol frame.
+  const pistolDot = new THREE.Group();
+  shell(alloy, 0, .088, -.05, .032, .018, .028);
+  const pistolDotGlass = new THREE.Mesh(new THREE.CircleGeometry(.004, 12),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff4932).multiplyScalar(2.5) }));
+  pistolDotGlass.position.set(0, .088, -.064);
+  pistolDotGlass.rotation.y = Math.PI;
+  pistolDot.add(pistolDotGlass);
+  flushParts(pistolDot);
+  pistolDot.visible = false;
+
+  // Combat knife: forward blade, crossguard and a wrapped grip.
+  const knife = new THREE.Group();
+  shell(alloy, 0, .02, -.14, .032, .014, .30);
+  shell(alloy, 0, .02, -.285, .010, .010, .03);
+  shell(contact, 0, .0, .015, .07, .02, .016);
+  shell(rubber, 0, .01, .10, .036, .03, .14);
+  shell(contact, 0, .01, .175, .032, .026, .02);
+  flushParts(knife);
+  knife.visible = false;
+
+  model.add(carbine, shotgun, smg, pistol, pistolDot, knife);
 
   // A bevel catches the room lights along the curved magazine silhouette.
   const profile = new THREE.Shape();
@@ -468,18 +524,32 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
 
   const mag = new THREE.Group();
   flushParts(mag);
+  const rifleMagParts = mag.children.slice();
 
   const shellMagazine = new THREE.Group();
   shell(dark, 0, -.105, -.088, .078, .11, .115);
   shell(polymer, 0, -.171, -.083, .08, .031, .12);
   flushParts(shellMagazine);
-  mag.add(shellMagazine);
-  const rifleMagParts = mag.children.slice(0, -1);
+
+  const smgMagazine = new THREE.Group();
+  shell(dark, 0, -.15, -.06, .04, .17, .07);
+  shell(polymer, 0, -.16, -.06, .032, .02, .06);
+  flushParts(smgMagazine);
+
+  const pistolMagazine = new THREE.Group();
+  shell(dark, 0, -.09, .028, .03, .09, .04);
+  shell(pistolFrame, 0, -.10, .028, .024, .014, .036);
+  flushParts(pistolMagazine);
+
+  mag.add(shellMagazine, smgMagazine, pistolMagazine);
   const spareMag = mag.clone();
   spareMag.visible = false;
   const spareTip = new THREE.Mesh(new THREE.BoxGeometry(.042, .021, .092), contact);
   spareTip.position.set(0, -.055, -.084);
   spareMag.add(spareTip);
+  const shellMagIndex = rifleMagParts.length;
+  const smgMagIndex = rifleMagParts.length + 1;
+  const pistolMagIndex = rifleMagParts.length + 2;
   const boltCarrier = new THREE.Group();
   shell(dark, 0, 0.057, -0.145, 0.068, 0.038, 0.155, 0.006);
   shell(alloy, 0.047, 0.066, -0.145, 0.018, 0.022, 0.086, 0.004);
@@ -584,25 +654,34 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     }
   }
 
+  const procedural = { carbine, shotgun, smg, pistol, knife };
+  const setMagPart = (index, show) => {
+    mag.children[index].visible = spareMag.children[index].visible = show;
+  };
   function setWeapon(id) {
-    const isShotgun = id === 'shotgun';
     const special = imported.get(id);
     boltAction = id === 'l96';
     if (sniperBolt) sniperBolt.visible = boltAction;
     anchors.chargingHandle.copy(originalHandle);
     baseShell.visible = !special;
-    carbine.visible = !isShotgun;
-    shotgun.visible = isShotgun;
-    rifleMagParts.forEach((mesh,i) => {
-      mesh.visible = spareMag.children[i].visible = !special && !isShotgun;
-    });
-    shellMagazine.visible = spareMag.children[rifleMagParts.length].visible = !special && isShotgun;
-    spareTip.visible = !special;
-    spareTip.position.z = isShotgun ? -.091 : -.084;
-    spareTip.position.y = isShotgun ? -.056 : -.050;
+    for (const [key, group] of Object.entries(procedural)) group.visible = !special && key === id;
+    pistolDot.visible = !special && id === 'pistol' && pistolTactical;
     for (const [key, group] of imported) {
       for (const part of group.parts) part.visible = key === id;
     }
+    const rifleMagShown = !special && (id === 'carbine' || id === 'smg');
+    const shellMagShown = !special && id === 'shotgun';
+    const smgMagShown = !special && id === 'smg';
+    const pistolMagShown = !special && id === 'pistol';
+    rifleMagParts.forEach((mesh, i) => {
+      mesh.visible = spareMag.children[i].visible = rifleMagShown;
+    });
+    setMagPart(shellMagIndex, shellMagShown);
+    setMagPart(smgMagIndex, smgMagShown);
+    setMagPart(pistolMagIndex, pistolMagShown);
+    spareTip.visible = rifleMagShown || shellMagShown || smgMagShown;
+    spareTip.position.z = id === 'shotgun' ? -.091 : id === 'smg' ? -.066 : -.084;
+    spareTip.position.y = id === 'shotgun' ? -.056 : id === 'smg' ? -.072 : -.050;
     if (special) {
       const {source, offset} = special;
       const data = source.userData;
@@ -618,11 +697,28 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       sightCenter.copy(originalSight);
       anchors.muzzle.copy(originalMuzzle);
       anchors.magazine.copy(originalMag);
-      anchors.magazine.y = (isShotgun ? -.128 : -.17) * housing.scale.y;
       anchors.supportGrip.copy(left.wrist);
-      if (isShotgun) anchors.supportGrip.y -= .018;
+      if (id === 'shotgun') {
+        anchors.magazine.y = -.128 * housing.scale.y;
+        anchors.supportGrip.y -= .018;
+        anchors.muzzle.set(0, .052, -.642).multiply(housing.scale).add(housing.position);
+        sightCenter.set(0, .052, -.03).multiply(housing.scale).add(housing.position);
+      } else if (id === 'smg') {
+        anchors.magazine.set(0, -.15, -.06).multiply(housing.scale).add(housing.position);
+        anchors.supportGrip.y -= .012;
+        anchors.muzzle.set(0, .045, -.46).multiply(housing.scale).add(housing.position);
+        sightCenter.set(0, .095, -.02).multiply(housing.scale).add(housing.position);
+      } else if (id === 'pistol') {
+        anchors.magazine.set(0, -.09, .028).multiply(housing.scale).add(housing.position);
+        anchors.muzzle.set(0, .052, -.13).multiply(housing.scale).add(housing.position);
+        sightCenter.set(0, .068, -.02).multiply(housing.scale).add(housing.position);
+      } else if (id === 'knife') {
+        anchors.muzzle.set(0, .02, -.29).multiply(housing.scale).add(housing.position);
+        sightCenter.set(0, .02, -.12).multiply(housing.scale).add(housing.position);
+      } else {
+        anchors.magazine.y = -.17 * housing.scale.y;
+      }
     }
-    if(isShotgun) anchors.muzzle.set(0,.029,-.631).multiply(housing.scale).add(housing.position);
     muzzle.position.copy(anchors.muzzle);
   }
   function poseReload(progress, aim = 0, kick = 0, time = 0, cycle = 0) {
@@ -829,7 +925,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     for (const { puff } of puffs) puff.visible = false;
   }
   function worldWeapon(id) {
-    const source = id === 'shotgun' ? shotgun : imported.get(id)?.source;
+    const source = { carbine, shotgun, smg, pistol, knife }[id] ?? imported.get(id)?.source;
     if (!source) return null;
     const copy = source.clone();
     copy.visible=true;
@@ -837,7 +933,13 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     copy.traverse(part=>part.layers.set(0));
     return copy;
   }
+  let pistolTactical = false;
+  function setPistolVariant(variant) {
+    pistolTactical = variant === 'tactical';
+    pistolFrame.color.set(pistolTactical ? '#8a7a58' : '#2a2d2b');
+  }
   setWeapon(primary);
-  return { model, worldWeapon, setVariant, setWeapon, poseReload, setRigDebug, rig, sightCenter, dot,
+  setPistolVariant('standard');
+  return { model, worldWeapon, setVariant, setPistolVariant, setWeapon, poseReload, setRigDebug, rig, sightCenter, dot,
     flash: { muzzle, light, smoke: puffs.map(item => item.puff), ignite, setStrength, updateSmoke, clearSmoke } };
 }

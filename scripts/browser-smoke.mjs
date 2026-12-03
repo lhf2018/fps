@@ -315,7 +315,7 @@ try {
   const swapStart = await page.evaluate(() => {
     const d = rangeDebug;
     d.reset('mission');
-    d.switchWeapon('shotgun');
+    d.switchWeapon('pistol');
     d.fire();
     d.stepTicks(7);
     return d.stats();
@@ -326,7 +326,7 @@ try {
   await screenshot(page, 'verified-weapon-stow');
   await page.evaluate(() => rangeDebug.stepTicks(4));
   const swapMid = await page.evaluate(() => rangeDebug.stats());
-  assert.equal(swapMid.weapon, 'shotgun');
+  assert.equal(swapMid.weapon, 'pistol');
   assert.equal(swapMid.weaponVisible, false);
   await page.evaluate(() => rangeDebug.stepTicks(15));
   const swapEnd = await page.evaluate(() => rangeDebug.stats());
@@ -488,13 +488,13 @@ try {
     let extractionArrivals = 0;
     let witness = null;
     let advanceAt = 0;
-    d.switchWeapon('shotgun');
+    d.switchWeapon('pistol');
     d.stepTicks(26);
     d.spawn('drone', 0, 1.7, .3);
     d.lookAt(0, 1.7, .3);
     d.fire();
     d.stepTicks();
-    const shotgun = d.stats();
+    const pistol = d.stats();
     d.switchWeapon('carbine');
     d.stepTicks(26);
     // Fixed-step playthrough with scripted aim and station travel. Enemies, damage and progression use normal game rules.
@@ -550,13 +550,13 @@ try {
       d.ads(enemies.length > 0);
       d.stepTicks(6);
     }
-    return { shotgun, seen: [...seen], waves: [...waves], visited, extractionArrivals, witness,
+    return { pistol, seen: [...seen], waves: [...waves], visited, extractionArrivals, witness,
       final: d.stats(), record: localStorage.getItem('range60.mission.v1') };
   }
   const victory = await page.evaluate(playMission, true);
-  assert.equal(victory.shotgun.weapon, 'shotgun');
-  assert.equal(victory.shotgun.ammo, 5);
-  assert.ok(victory.shotgun.confirmedHits > 0);
+  assert.equal(victory.pistol.weapon, 'pistol');
+  assert.equal(victory.pistol.ammo, 11);
+  assert.ok(victory.pistol.confirmedHits > 0);
   assert.deepEqual(victory.visited, [1, 2, 3]);
   assert.deepEqual(victory.waves, [1, 2, 3]);
   assert.deepEqual(victory.seen.sort(), ['armor', 'drone', 'scout', 'soldier']);
@@ -597,13 +597,13 @@ try {
     assert.equal(await page.evaluate(() => rangeDebug.stats().weapon), 'm4a1');
     assert.ok(await loadout.isHidden());
     await page.keyboard.press('2');
-    await page.waitForFunction(() => rangeDebug.stats().weapon === 'shotgun');
+    await page.waitForFunction(() => rangeDebug.stats().weapon === 'pistol');
     await page.keyboard.press('1');
     await page.waitForFunction(() => rangeDebug.stats().weapon === 'm4a1');
     await page.evaluate(() => {
       const d = rangeDebug;
       d.reset('mission');
-      d.switchWeapon('shotgun');
+      d.switchWeapon('pistol');
       d.step(1.4);
       const attacker = d.spawn('soldier',1,0,-3);
       d.step(.4);
@@ -613,7 +613,7 @@ try {
     await page.locator('.battle-viewer.killcam:visible').waitFor();
     await page.keyboard.press('f');
     await enter(page, '#next-round');
-    assert.equal(await page.evaluate(() => rangeDebug.stats().weapon), 'shotgun');
+    assert.equal(await page.evaluate(() => rangeDebug.stats().weapon), 'pistol');
   }
   const timeout = await page.evaluate(playMission, false);
   assert.equal(timeout.beforeDeadline.state, 'playing');
