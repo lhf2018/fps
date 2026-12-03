@@ -418,6 +418,7 @@ export async function startGame(settings, progress) {
   let nextInteract = false;
   let nextDrop = false;
   let nextPickup = false;
+  let nextWeaponAction = false;
   let autoPickupContact = -1;
   let nextWeapon = '';
   let pendingWeapon = '';
@@ -600,6 +601,14 @@ export async function startGame(settings, progress) {
     if (activeMode !== 'battle' || !battle) return;
     const pickup = battle.nearestPickup(player.x, player.z);
     if (pickup && pickup.dist <= 1.8) takePickup(pickup);
+  }
+  function weaponAction() {
+    if (activeMode !== 'battle' || !battle) return;
+    const pickup = battle.nearestPickup(player.x, player.z);
+    // G is the single ground-weapon key: pick up or swap when a weapon is in
+    // reach, otherwise drop the current weapon.
+    if (pickup && pickup.dist <= 1.8) takePickup(pickup);
+    else dropCurrentWeapon();
   }
   function autoPickup() {
     if (activeMode !== 'battle' || !battle || !battle.player.alive) return;
@@ -999,7 +1008,7 @@ export async function startGame(settings, progress) {
 
   function clearControls() {
     bufferedTriggerUntil = 0;
-    fireHeld = firePressed = aimHeld = nextJump = nextReload = nextInteract = nextDrop = nextPickup = false;
+    fireHeld = firePressed = aimHeld = nextJump = nextReload = nextInteract = nextDrop = nextPickup = nextWeaponAction = false;
     nextWeapon = '';
     mouseX = mouseY = 0;
     keys.clear();
@@ -1199,11 +1208,11 @@ export async function startGame(settings, progress) {
       nextMissionHud = -1;
     }
     if (event.code === 'KeyR') nextReload = true;
-    if (event.code === 'KeyE') { nextInteract = true; if (activeMode === 'battle') nextPickup = true; }
+    if (event.code === 'KeyE') nextInteract = true;
     if (event.code === 'Digit1') nextWeapon = slots[0];
     if (event.code === 'Digit2') nextWeapon = slots[1];
     if (event.code === 'Digit3') nextWeapon = slots[2];
-    if (event.code === 'KeyG') nextDrop = true;
+    if (event.code === 'KeyG') nextWeaponAction = true;
     if (activeMode !== 'battle') return;
     if (event.code === 'KeyH') battleHud.toggleHelp();
     if (event.code === 'Tab') {
@@ -1297,6 +1306,7 @@ export async function startGame(settings, progress) {
       if (nextWeapon) requestWeapon(nextWeapon, time);
       updateWeaponSwitch(time);
       nextWeapon = '';
+      if (nextWeaponAction) { weaponAction(); nextWeaponAction = false; }
       if (nextDrop) { dropCurrentWeapon(); nextDrop = false; }
       if (nextPickup) { pickUpWeapon(); nextPickup = false; }
       if (nextReload) reload(time);
@@ -1756,6 +1766,7 @@ export async function startGame(settings, progress) {
       reload() { nextReload = true; },
       drop() { nextDrop = true; },
       pickup() { nextPickup = true; },
+      useWeapon() { nextWeaponAction = true; },
       spawn(kind, x, y, z) { if(activeMode==='battle') return battle.spawnBot(kind ?? 'red'); return mission.active ? mission.spawn(kind, x, y, z) : null; },
       stats() {
         const rendered = renderer.info.render;

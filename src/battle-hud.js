@@ -51,7 +51,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   const help = document.createElement('aside');
   help.className = 'battle-keys';
   help.innerHTML = '<p><kbd>H</kbd> 操作提示</p><dl hidden></dl>';
-  for (const [key, action] of [['WASD','移动'],['Shift + W','冲刺'],['C / Ctrl','蹲下'],['空格','跳跃'],['鼠标左键','射击'],['鼠标右键','瞄准'],['R','换弹'],['1 / 2 / 3','切枪'],['G','扔枪'],['E','捡枪'],['Tab','按住查看计分板'],['F','跳过阵亡回放'],['Esc','暂停']]) {
+  for (const [key, action] of [['WASD','移动'],['Shift + W','冲刺'],['C / Ctrl','蹲下'],['空格','跳跃'],['鼠标左键','射击'],['鼠标右键','瞄准'],['R','换弹'],['1 / 2 / 3','切枪'],['G','捡枪 / 扔枪'],['Tab','按住查看计分板'],['F','跳过阵亡回放'],['Esc','暂停']]) {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = key; dd.textContent = action; help.lastElementChild.append(dt,dd);
   }
@@ -450,7 +450,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       const pickup = b.nearestPickup?.(p.x, p.z);
       const pickupEl = hud.querySelector('.battle-pickup');
       if (pickup && pickup.dist < 1.8) {
-        pickupEl.textContent = 'E　捡起 ' + (weapons[pickup.weapon]?.label ?? pickup.weapon);
+        pickupEl.textContent = 'G　捡起 ' + (weapons[pickup.weapon]?.label ?? pickup.weapon);
         pickupEl.hidden = false;
       } else if (!pickupEl.hidden) {
         pickupEl.hidden = true;
