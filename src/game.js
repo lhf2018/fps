@@ -601,10 +601,11 @@ export async function startGame(settings, progress) {
     if (pickup && pickup.dist <= 1.8) takePickup(pickup);
   }
   function autoPickup() {
-    if (activeMode !== 'battle' || !battle || !battle.player.alive) return;
-    // Walk over any dropped weapon, including ones that replace an occupied
-    // slot. Weapons the player just dropped are manual-only so auto pickup
-    // cannot immediately undo a swap.
+    if (activeMode !== 'battle' || !battle || weaponId || !battle.player.alive) return;
+    // Only an unarmed player picks weapons up automatically. While armed, the
+    // player swaps deliberately with E so walking over a gun cannot replace an
+    // occupied slot. Weapons the player just dropped stay manual-only so G
+    // never turns into an accidental pickup.
     const pickup = battle.nearestPickup(player.x, player.z, true);
     if (pickup && pickup.dist <= 1.4) takePickup(pickup);
   }
@@ -1744,6 +1745,7 @@ export async function startGame(settings, progress) {
       jump() { nextJump = true; },
       reload() { nextReload = true; },
       drop() { nextDrop = true; },
+      pickup() { nextPickup = true; },
       spawn(kind, x, y, z) { if(activeMode==='battle') return battle.spawnBot(kind ?? 'red'); return mission.active ? mission.spawn(kind, x, y, z) : null; },
       stats() {
         const rendered = renderer.info.render;
