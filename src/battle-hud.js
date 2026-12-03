@@ -447,7 +447,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       label('.battle-score b', String(scores.blue));
       label('.battle-score strong', String(scores.red));
       updateObjective(b.match,p);
-      const pickup = b.nearestPickup?.(p.x, p.z);
+      const pickup = b.nearestPickup?.(p.x, p.z, true);
       const pickupEl = hud.querySelector('.battle-pickup');
       if (pickup && pickup.dist < 1.8) {
         pickupEl.textContent = 'G　捡起 ' + (weapons[pickup.weapon]?.label ?? pickup.weapon);

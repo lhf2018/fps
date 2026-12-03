@@ -135,7 +135,16 @@ export function createBattleMode({
   }
   function updatePickups() {
     const bob = 0.06 + Math.sin(match.time * 3.2) * 0.012;
-    for (const pickup of pickups) pickup.model.position.y = bob;
+    const player = match.actors[0];
+    for (const pickup of pickups) {
+      pickup.model.position.y = bob;
+      // A weapon the player drops stays inert until they step away, so the
+      // same key or auto pickup cannot grab it again immediately.
+      if (pickup.auto === false && player
+          && Math.hypot(pickup.x - player.x, pickup.z - player.z) > 1.8) {
+        pickup.auto = true;
+      }
+    }
   }
   function clearPickups() {
     for (const pickup of pickups) root.remove(pickup.model);

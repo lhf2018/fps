@@ -604,9 +604,10 @@ export async function startGame(settings, progress) {
   }
   function weaponAction() {
     if (activeMode !== 'battle' || !battle) return;
-    const pickup = battle.nearestPickup(player.x, player.z);
+    const pickup = battle.nearestPickup(player.x, player.z, true);
     // G is the single ground-weapon key: pick up or swap when a weapon is in
-    // reach, otherwise drop the current weapon.
+    // reach, otherwise drop the current weapon. Weapons just dropped by the
+    // player stay inert until they step away.
     if (pickup && pickup.dist <= 1.8) takePickup(pickup);
     else dropCurrentWeapon();
   }
@@ -622,9 +623,9 @@ export async function startGame(settings, progress) {
     // turn that same gun into an accidental pickup until they leave and return.
     if (pickup.id === autoPickupContact) return;
     autoPickupContact = pickup.id;
-    if (weaponId) return;
-    // While armed, E is the only way to swap; walking over a gun never
-    // replaces an occupied slot.
+    // Fill an empty slot automatically, even while another weapon is in hand.
+    // Occupied slots are swapped deliberately with G.
+    if (slots[slotForWeapon(pickup.weapon)]) return;
     takePickup(pickup);
   }
   function meleeSwing(time) {
