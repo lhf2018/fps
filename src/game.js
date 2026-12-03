@@ -418,6 +418,7 @@ export async function startGame(settings, progress) {
   let nextInteract = false;
   let nextDrop = false;
   let nextPickup = false;
+  let autoPickupContact = -1;
   let nextWeapon = '';
   let pendingWeapon = '';
   let queuedWeapon = '';
@@ -601,13 +602,21 @@ export async function startGame(settings, progress) {
     if (pickup && pickup.dist <= 1.8) takePickup(pickup);
   }
   function autoPickup() {
-    if (activeMode !== 'battle' || !battle || weaponId || !battle.player.alive) return;
-    // Only an unarmed player picks weapons up automatically. While armed, the
-    // player swaps deliberately with E so walking over a gun cannot replace an
-    // occupied slot. Weapons the player just dropped stay manual-only so G
-    // never turns into an accidental pickup.
+    if (activeMode !== 'battle' || !battle || !battle.player.alive) return;
     const pickup = battle.nearestPickup(player.x, player.z, true);
-    if (pickup && pickup.dist <= 1.4) takePickup(pickup);
+    if (!pickup || pickup.dist > 1.4) {
+      autoPickupContact = -1;
+      return;
+    }
+    // Auto pickup only fires when entering a weapon's radius. If the player
+    // already stood next to a gun, dropping the last weapon with G must not
+    // turn that same gun into an accidental pickup until they leave and return.
+    if (pickup.id === autoPickupContact) return;
+    autoPickupContact = pickup.id;
+    if (weaponId) return;
+    // While armed, E is the only way to swap; walking over a gun never
+    // replaces an occupied slot.
+    takePickup(pickup);
   }
   function meleeSwing(time) {
     if (time + .01 < nextShot || time + .01 < switchStarted + switchDuration) return false;
@@ -686,6 +695,7 @@ export async function startGame(settings, progress) {
 
   function reset(mode = selectedMode, difficulty = selectedDifficulty, startingWeapon = primary) {
     clearControls();
+    autoPickupContact = -1;
     deathTransition = null;
     range.classList.remove('player-falling');
     pendingWeapon = queuedWeapon = '';
