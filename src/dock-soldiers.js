@@ -166,6 +166,11 @@ function createRig(model, root) {
       footGoal.x += (i ? -.024 : .024)*lift*moving;
       footGoal.y += lift*(.074 + .057*Math.min(1,cycleLength/1.5))*moving;
       root.localToWorld(footGoal);
+      if(phase<.5 && moving>.1){
+        if(!leg.plant || leg.lastPhase>=.5 || leg.plant.distanceTo(footGoal)>.6)leg.plant=footGoal.clone();
+        footGoal.copy(leg.plant);
+      }else leg.plant=null;
+      leg.lastPhase=phase;
       pole.set(i ? .10 : -.10, .06, 1).applyQuaternion(root.quaternion);
       solve(leg, footGoal, pole);
       leg.tip.parent.getWorldQuaternion(parentTurn).invert();
@@ -174,10 +179,10 @@ function createRig(model, root) {
         .multiply(leg.restFoot);
     }
     for (let i = 0; i < hands.length; i++) {
-      muzzlePoint.fromArray(i ? rifleAnchors.support : rifleAnchors.grip);
+      muzzlePoint.fromArray(i ? (gun.userData.weapon?.support ?? rifleAnchors.support) : (gun.userData.weapon?.grip ?? rifleAnchors.grip));
       if (i && reload > 0) {
         const reach = Math.min(1, reload*6, (1-reload)*6);
-        muzzlePoint.lerp(rigGoal.fromArray(rifleAnchors.magazine),reach);
+        muzzlePoint.lerp(rigGoal.fromArray(gun.userData.weapon?.magazine ?? rifleAnchors.magazine),reach);
         muzzlePoint.y -= .13*Math.sin(Math.PI*reload)*reach;
       }
       gun.localToWorld(muzzlePoint);
@@ -259,7 +264,8 @@ export async function loadDockSoldiers() {
     if(shotgun){
       for(const part of weapon.group.children) if(part!==weapon.muzzle) part.visible=false;
       weapon.group.add(shotgun);
-      weapon.muzzle.position.z=.63;
+      weapon.group.userData.weapon=shotgun.userData.weapon;
+      weapon.muzzle.position.fromArray(shotgun.userData.weapon?.muzzle ?? rifleAnchors.muzzle);
     }
     body.add(weapon.group);
     root.add(body);

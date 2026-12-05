@@ -8,7 +8,7 @@ const aimRay = new THREE.Ray();
 const aimAt = new THREE.Vector3();
 export function resetBot(bot, time, random) {
   Object.assign(bot, {
-    path: [],
+    path: [], goal:null, replans:0, blockedFor:0, trajectory:[], observations:[],
     nextPlan: time + random() * 0.65,
     nextFire: time + 0.5 + random(),
     target: null,
@@ -36,7 +36,7 @@ export function tickBot(bot, world, dt) {
       const seen = d < 34 && visible(bot, a);
       if (!seen && !(match.reconUntil?.[bot.team] > t)) continue;
       const alliesOnTarget=match.actors.reduce((n,ally)=>n+Number(ally!==bot && ally.alive && ally.team===bot.team && ally.target===a),0);
-      const cost = (seen ? 0 : 40) + d + Math.min(3,alliesOnTarget)*1.65 - (bot.target===a?3:0) + random()*1.6;
+      const cost = (seen ? 0 : 40) + d + Math.min(3,alliesOnTarget)*1.65 - (bot.target===a?3:0);
       if (cost < best) {
         best = cost;
         enemy = a;
@@ -51,7 +51,10 @@ export function tickBot(bot, world, dt) {
     let goal = { x: lane, z: -12 };
     if(enemy){
       bot.memory={x:enemy.x,z:enemy.z};
-      bot.lastSeen=t;
+      bot.observations.push({source:sight?'vision':'recon',time:t,precision:sight?0:2,x:enemy.x,z:enemy.z});
+      if(bot.observations.length>12)bot.observations.shift();
+      if(sight)bot.lastSeen=t;
+      bot.teamKnownAt=t;bot.personallyVisible=sight;
     }
     bot.cover=null;
     if (!enemy) {
@@ -78,18 +81,18 @@ export function tickBot(bot, world, dt) {
       }
     } else if (sight && Math.hypot(enemy.x-bot.x,enemy.z-bot.z)<(bot.weapon === 'shotgun' ? 11 : bot.weapon === 'smg' ? 18 : 23)) {
       bot.phase='engage';
-      const dx=enemy.x-bot.x,dz=enemy.z-bot.z,len=Math.max(.01,Math.hypot(dx,dz));
+      const dx=bot.memory.x-bot.x,dz=bot.memory.z-bot.z,len=Math.max(.01,Math.hypot(dx,dz));
       const offset=bot.strafeSide*(1.2+random()*1.6);
       const candidate={x:bot.x+dz/len*offset,z:bot.z-dx/len*offset};
       goal=open(bot,candidate.x,candidate.z) && visible(candidate,enemy)?candidate:bot;
-      bot.strafeSide*=-1;
+      if(!world.corridor?.(bot,candidate))bot.strafeSide*=-1;
     }
     else {
       bot.phase = bot.id % 3 && Math.abs(enemy.z-bot.z)>10 ? 'flank' : 'seek';
       goal =
         bot.phase === 'flank' && Math.abs(bot.z - enemy.z) > 8
-          ? { x: lane, z: enemy.z + (bot.team === 'blue' ? 4 : -4) }
-          : enemy;
+          ? { x: lane, z: bot.memory.z + (bot.team === 'blue' ? 4 : -4) }
+          : bot.memory;
     }
     if (match.hardpoint && bot.phase !== 'retreat' && bot.phase !== 'take-cover') {
       const sector = sectors[match.hardpoint.index];
@@ -100,7 +103,13 @@ export function tickBot(bot, world, dt) {
         if (!sight) bot.phase = 'objective';
       } else if (Math.hypot(goal.x-sector.x,goal.z-sector.z)>3) goal = bot;
     }
-    bot.path = goal===bot ? [] : route(bot, goal).slice(1);
+    const changed=!bot.goal || Math.hypot(goal.x-bot.goal.x,goal.z-bot.goal.z)>2;
+    const next=bot.path[0];
+    if(goal===bot)bot.path=[];
+    else if(changed || !next || bot.blockedFor>1.5){
+      bot.goal={x:goal.x,z:goal.z};bot.routeReason=changed?'goal-changed':!next?'route-complete':'no-progress';
+      bot.path=route(bot,goal).slice(1);bot.rawPath=bot.path.map(p=>[...p]);bot.replans++;bot.blockedFor=0;
+    }
   }
   const next = bot.path[0];
   const oldX=bot.x,oldZ=bot.z;
@@ -110,14 +119,17 @@ export function tickBot(bot, world, dt) {
       dz = next[1] - bot.z,
       d = Math.hypot(dx, dz);
     const strideFactor = bot.hitZone === 'leg' ? 1-.45*Math.min(1,reactionWeight(bot,t)) : 1;
-    const scale = Math.min(1, (dt * strideFactor * (bot.phase==='engage'?1.75:3.1)) / Math.max(0.001, d));
+    const following=bot.path[1];
+    const corner=following ? Math.abs(Math.atan2(following[0]-next[0],following[1]-next[1])-Math.atan2(dx,dz)) : 0;
+    const cornerSpeed=corner>.7 && d<1.5 ? .55 : 1;
+    const scale = Math.min(1, (dt * cornerSpeed * strideFactor * (bot.phase==='engage'?1.75:3.1)) / Math.max(0.001, d));
     const x = bot.x + dx * scale,
       z = bot.z + dz * scale;
     if (open(bot, x, z)) {
       bot.x = x;
       bot.z = z;
       moving = 1;
-    } else {
+    } else if(bot.blockedFor>.55) {
       const side = bot.id % 2 ? 1 : -1;
       const slideX = bot.x - dz * scale * side,
         slideZ = bot.z + dx * scale * side;
@@ -127,11 +139,12 @@ export function tickBot(bot, world, dt) {
         moving = 1;
       }
     }
-    if (scale === 1 || !moving) bot.path.shift();
+    bot.blockedFor=moving?0:bot.blockedFor+dt;
+    if (scale === 1 && moving) bot.path.shift();
     bot.turnGoal = Math.atan2(-dx, -dz);
   }
   const enemy = bot.target;
-  if(enemy?.alive && bot.phase==='engage')bot.turnGoal=Math.atan2(bot.x-enemy.x,bot.z-enemy.z);
+  if(enemy?.alive && bot.personallyVisible && bot.phase==='engage')bot.turnGoal=Math.atan2(bot.x-enemy.x,bot.z-enemy.z);
   const turn=Math.atan2(Math.sin(bot.turnGoal-bot.yaw),Math.cos(bot.turnGoal-bot.yaw));
   bot.yaw+=THREE.MathUtils.clamp(turn,-dt*5.8,dt*5.8);
   if (enemy?.alive && Math.abs(turn)<.22 && t >= bot.nextFire && bot.phase === 'engage' && visible(bot, enemy)) {
@@ -177,6 +190,7 @@ export function tickBot(bot, world, dt) {
       footstep?.(bot);
     }
   }
+  if(!bot.trajectory.length || t-bot.trajectory.at(-1).time>.25){bot.trajectory.push({x:bot.x,z:bot.z,time:t});if(bot.trajectory.length>80)bot.trajectory.shift();}
   bot.movingWeight=THREE.MathUtils.damp(bot.movingWeight,Number(distance>1e-5),17,dt);
   bot.reloadProgress = t < bot.reloadEnds ? 1 - (bot.reloadEnds - t) * 1000 / weapons[bot.weapon].reload : 0;
   readySpring(bot, bot.phase === 'engage' || t - bot.lastShot < 1.2, dt);

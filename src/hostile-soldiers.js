@@ -1,3 +1,4 @@
+import {navLinkClear} from './riposte/navigation.js';
 import {weapons} from './weapons.js';
 import {battleDamage} from './battle-combat.js';
 import {world} from './world-scale.js';
@@ -37,6 +38,7 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
   const from = new THREE.Vector3(), eye = new THREE.Vector3(), to = new THREE.Vector3();
   const delta = new THREE.Vector3(), up = new THREE.Vector3(0, 0, 1);
   const ray = new THREE.Ray();
+  const edgeClear = new Int8Array(gridSize*4).fill(-1);
   const blocked = new Uint8Array(gridSize), distance = new Int16Array(gridSize);
   const fromCell = new Int16Array(gridSize), queue = new Int16Array(gridSize);
   let shotCount = 0, entryCursor = 0, gridDirty = true;
@@ -49,6 +51,7 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
   }
 
   function rebuildGrid() {
+    edgeClear.fill(-1);
     for (let i = 0; i < gridSize; i++) blocked[i] = Number(!open(xAt(i), zAt(i)));
   }
   function xAt(i) { return dockBounds.left + (i % columns + .5) * gridStep; }
@@ -93,6 +96,9 @@ export function createHostiles(soldiers, root, obstacles, staticHit, damage, onF
         const next = side === 0 ? cell - columns : side === 1 ? cell + columns
           : side === 2 ? (column ? cell - 1 : -1) : (column < columns - 1 ? cell + 1 : -1);
         if (next < 0 || next >= gridSize || blocked[next] || distance[next] >= 0) continue;
+        const edge=cell*4+side;
+        if(edgeClear[edge]<0)edgeClear[edge]=Number(navLinkClear(obstacles,xAt(cell),zAt(cell),0,xAt(next),zAt(next),0,bodyRadius));
+        if(!edgeClear[edge])continue;
         distance[next] = distance[cell] + 1;
         fromCell[next] = cell;
         queue[count++] = next;

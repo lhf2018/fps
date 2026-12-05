@@ -3,3 +3,33 @@ BenDBSS, MIT. Revision 31ca050d8ce59f4885c01a3237f68cdf186c9b60.
 https://github.com/BenDBSS/Riposte-Frontline-Source/blob/31ca050d8ce59f4885c01a3237f68cdf186c9b60/src/06k-modeles-base.js
 Meshes batched by material, with a separate magazine and original grip, sight and muzzle anchors.
 License: ../credits/riposte-frontline/LICENSE
+
+P9 / grip and navigation source reuse (local adaptation, 2026-12-05):
+Fixed revision: 31ca050d8ce59f4885c01a3237f68cdf186c9b60.
+Copyright (c) 2026 BenDBSS. MIT; full license and resource exclusions retained in
+../credits/riposte-frontline/LICENSE and NOTICE.md.
+
+src/riposte/p9.js:
+- src/06oa-modeles-pistolets.js: defineGun('usp', 'pistol', ...) builder body.
+- src/06jb-formes.js: profTrace, profGeo, prof, guard, zSection (profile geometry),
+  plus their small geometry cache helpers.
+- src/06-weapons.js / src/06c-models.js: part, bx, cz, cy, rb adapters.
+Local changes: Three.js ES modules, local P9 name/material palette, tactical optic,
+separate body/slide/magazine nodes, rigid material batching, model-derived previews.
+
+src/riposte/grip.js:
+- src/06f-hands.js: gripShape, gripSdf, allocation-free box/capsule distance queries.
+Local changes: ES module imports; local curved gloves sample these distances.
+handGrasp and attachToHand are NOT ported: local gloves use curves, not upstream
+finger bones, and existing magazine transforms remain in use.
+
+src/riposte/navigation.js:
+- src/03-nav.js: navLinkClear segment/slab intersection, adapted to local Box3
+  collision data and expanded by local character radius (not upstream map boxes).
+
+src/riposte/locomotion.js:
+- src/06ac-loco.js: locoFamSel. Local procedural directional stride families;
+  no upstream animation clips or Mixamo baked animation assets copied.
+
+No new upstream audio, texture, animation, logo or brand assets imported by this change.
+Existing M4A1/L96 source and resource notices remain applicable.

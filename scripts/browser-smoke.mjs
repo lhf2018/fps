@@ -19,7 +19,10 @@ async function open(width, height, query, launch = false) {
   page.on('requestfailed', request => errors.push(request.url() + ' ' + request.failure()?.errorText));
   page.on('response', response => { if (response.status() >= 400) errors.push(response.url() + ' ' + response.status()); });
   await page.goto(new URL((launch ? './' : './play.html') + '?' + query + '&debug=1&fullscreen=0', base).href);
-  if (!launch) await page.locator('#action:enabled').waitFor({ timeout: 90000 });
+  if (!launch) {
+    await page.locator('#action:enabled').waitFor({ timeout: 90000 });
+    await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:120000});
+  }
   return page;
 }
 async function enter(page, selector = '#action') {
@@ -52,7 +55,7 @@ try {
   await page.getByRole('button', {name:'返回',exact:true}).click();
   await page.getByRole('button', {name:'单人游戏'}).click();
   await page.locator('[data-mode="mission"]').click();
-  await page.locator('#difficulty').selectOption('easy');
+  await page.locator('input[name="difficulty"][value="easy"]').check();
   assert.equal(await page.locator('canvas').count(), 0);
   assert.ok(!requests.some(url => /\/game\.js|\/materials\/|\/characters\/|\/hands\//.test(url)));
   const initialRequests = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name));
@@ -82,6 +85,7 @@ try {
     releaseSky();
   }
   await page.locator('#action:enabled').waitFor({ timeout: 90000 });
+  await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:120000});
   const values = await page.evaluate(() => window.loadValues);
   assert.ok(values.length >= 5 && values.at(-1) === 100 && values.every((value, i) => i === 0 || value >= values[i - 1]),
     JSON.stringify(values));
@@ -123,6 +127,7 @@ try {
   await page.locator('[data-mode="training"]').click();
   await page.locator('#launch').click();
   await page.locator('#action:enabled').waitFor({ timeout: 90000 });
+  await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:120000});
   assert.equal(await page.evaluate(() => rangeDebug.stats().light), 'night');
   assert.equal(await page.evaluate(() => rangeDebug.stats().mission), null);
   if (!process.env.RANGE_HEADLESS) {

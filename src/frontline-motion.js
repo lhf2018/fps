@@ -1,3 +1,6 @@
+import {locoFamSel} from './riposte/locomotion.js';
+const directionFamily=Array.from({length:8},(_,i)=>{const a=-Math.PI+i*Math.PI/4;return {a,ux:Math.sin(a),uz:Math.cos(a),c:{v:1,cyc:Math.cos(a)<-.25?.75:Math.abs(Math.sin(a))>.7?.88:1,ty:0}};});
+const directionSelection={};
 // Riposte: Frontline (BenDBSS, MIT), vmKick and poseSoldier, adapted to the dock rigs.
 // The initial displacement and velocity are sampled at shot age so replay uses the same impulse.
 export function shotMotion(out, weapon, age, aim, shotTime) {
@@ -19,7 +22,7 @@ export function shotMotion(out, weapon, age, aim, shotTime) {
 
 export function strideLength(speed, forward, crouch) {
   const t = Math.min(1, speed / 4.5);
-  const amplitude = (.17 + .16 * t) * (1 - .3 * crouch) * (forward < -.25 ? .75 : 1);
+  const amplitude = (.17 + .16 * t) * (1 - .3 * crouch) * locoFamSel(directionFamily,Math.acos(Math.max(-1,Math.min(1,forward))),directionSelection).cyc;
   const support = .62 - .18 * Math.min(1, speed / 5);
   return 2 * amplitude / support;
 }

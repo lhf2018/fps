@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Vector3,Box3} from 'three';
+import {gripShape,gripSdf} from '../src/riposte/grip.js';
+import {navLinkClear} from '../src/riposte/navigation.js';
+import {createP9} from '../src/riposte/p9.js';
+test('radius sweep rejects a thin wall between otherwise clear cells',()=>{
+ const wall=new Box3(new Vector3(.35,0,-1),new Vector3(.37,2,1));
+ assert.equal(navLinkClear([wall],0,0,0,.72,0,0),false);
+ assert.equal(navLinkClear([wall],0,2,0,.72,2,0),true);
+ assert.equal(navLinkClear([wall],0,1.2,0,.72,1.2,0),false);
+});
+test('rounded grip and companion-hand capsule distinguish air from penetration',()=>{
+ const shapes=[gripShape({c:[0,0,0],h:[.02,.05,.03],r:.005}),gripShape({a:[-.04,0,0],b:[-.04,.04,0],r:.01})];
+ assert.ok(gripSdf(shapes,new Vector3(0,0,0))<0);
+ assert.ok(Math.abs(gripSdf(shapes,new Vector3(.02,0,0)))<1e-8);
+ assert.ok(gripSdf(shapes,new Vector3(.1,0,0))>0);
+ assert.ok(gripSdf(shapes,new Vector3(-.04,.02,0))<0);
+});
+test('P9 variants preserve metre scale, open guard, independent slide and magazine',()=>{
+ for(const tactical of [false,true]){
+  const gun=createP9(tactical), data=gun.userData;
+  const bounds=new Box3().setFromObject(gun);
+  assert.ok(bounds.getSize(new Vector3()).z>.19 && bounds.getSize(new Vector3()).z<.25);
+  assert.ok(gun.getObjectByName('slide'));assert.ok(gun.getObjectByName('magazine'));
+  assert.equal(gun.getObjectByName('p9-tactical').visible,tactical);
+  assert.ok(data.muzzle[2]<-.14);assert.ok(data.gripDef.R.length>3);
+ }
+});

@@ -1,3 +1,4 @@
+import {navLinkClear} from './riposte/navigation.js';
 import {updateHardpoint} from './hardpoint.js';
 import {createSectorBeacons} from './hardpoint-visuals.js';
 import {callSign} from './call-signs.js';
@@ -342,6 +343,7 @@ export function createBattleMode({
     coverPoints: map.covers.flatMap(({ bounds: b }) =>
       [b.min.z - 1, b.max.z + 1].map((z) => ({ x: (b.min.x + b.max.x) / 2, z })),
     ),
+    corridor:(bot,goal)=>navLinkClear(obstacles,bot.x,bot.z,0,goal.x,goal.z,0),
     open: (bot, x, z) =>
       isDockWalkable(obstacles, x, z) &&
       !match.actors.some(
@@ -416,6 +418,7 @@ export function createBattleMode({
       return lastClip;
     },
     getScoreboard: () => getScoreboard(match),
+    navigationDebug:()=>match.actors.filter(a=>a.id && a.alive).map(a=>({id:a.id,goal:a.goal,reason:a.routeReason,path:a.path,rawPath:a.rawPath,trajectory:a.trajectory,observations:a.observations,personallyVisible:a.personallyVisible,replans:a.replans,blockedFor:a.blockedFor})),
     getMatchState: () => ({
       rule:match.rule,goal:match.goal,limit:match.limit,
       time: match.time, hardpoint:match.hardpoint && {...match.hardpoint},

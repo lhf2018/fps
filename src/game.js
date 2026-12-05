@@ -318,7 +318,7 @@ export async function startGame(settings, progress) {
         camera.rotation.set(0,a.yaw,0);
         lookPitch = recoilPitch = jumpHeight = verticalSpeed = 0;
         grounded = true; eyeHeight = standingHeight;
-        pendingWeapon = queuedWeapon = '';
+        pendingWeapon = queuedWeapon = '';pendingSlotTransition=false;
         burstHeat = bufferedTriggerUntil = kick = kickVelocity = 0;
         switchStarted = -Infinity;
         boltStarted = -Infinity;
@@ -422,6 +422,7 @@ export async function startGame(settings, progress) {
   let autoPickupContact = -1;
   let nextWeapon = '';
   let pendingWeapon = '';
+  let pendingSlotTransition=false;
   let queuedWeapon = '';
   let switchStarted = -Infinity;
   let sprint = 0;
@@ -536,12 +537,13 @@ export async function startGame(settings, progress) {
   }
 
   function updateWeaponSwitch(time) {
-    if (pendingWeapon && time + .01 >= switchStarted + stowDuration) {
+    if ((pendingWeapon || pendingSlotTransition) && time + .01 >= switchStarted + stowDuration) {
       if (weaponId) magazines[weaponId] = ammo;
       weaponId = pendingWeapon;
+      pendingSlotTransition=false;
       pendingWeapon = '';
       weapon = weapons[weaponId] ?? UNARMED;
-      slotIndex = slots.indexOf(weaponId);
+      slotIndex = Math.max(0,slots.indexOf(weaponId));
       ammo = weaponId ? (magazines[weaponId] ?? weapon.capacity) : 0;
       setWeapon(weaponId);
       if(mission.active) mission.history.event('weapon',0,null,null,weaponId);
@@ -562,15 +564,15 @@ export async function startGame(settings, progress) {
     return 0;
   }
   function switchToSlot(index) {
-    slotIndex = index;
-    weaponId = slots[index] ?? '';
-    weapon = weapons[weaponId] ?? UNARMED;
-    ammo = weaponId ? (magazines[weaponId] ?? weapon.capacity) : 0;
-    setWeapon(weaponId);
-    updateAmmo();
+    // Inventory mutations use the same replacement boundary as keyboard switching.
+    pendingWeapon=slots[index] ?? '';
+    pendingSlotTransition=true;queuedWeapon='';
+    switchStarted=elapsed;
+    refilledAt=reloadProgress=reloadSoundsPlayed=0;
+    slotIndex=index;updateAmmo();
   }
   function dropCurrentWeapon() {
-    if (activeMode !== 'battle' || !weaponId || !battle) return;
+    if (activeMode !== 'battle' || !weaponId || !battle || elapsed < switchStarted + switchDuration) return;
     if (weaponId) magazines[weaponId] = ammo;
     battle.dropWeapon(weaponId, player.x, player.z, false);
     slots[slotIndex] = '';
@@ -708,7 +710,7 @@ export async function startGame(settings, progress) {
     autoPickupContact = -1;
     deathTransition = null;
     range.classList.remove('player-falling');
-    pendingWeapon = queuedWeapon = '';
+    pendingWeapon = queuedWeapon = '';pendingSlotTransition=false;
     switchStarted = -Infinity;
     aim = weaponClearance = 0;
     flash.clearSmoke();
@@ -1549,7 +1551,7 @@ export async function startGame(settings, progress) {
     const scoped = weaponId === 'l96' && aim >= .85 && (state === 'playing' || deathTransition);
     range.classList.toggle('scoped', scoped);
     blaster.visible = lowered < .96 && !scoped;
-    if (!deathTransition) poseReload(renderReload, aim, kick, time / 1000, cycle);
+    if (!deathTransition) poseReload(renderReload, aim, kick, time / 1000, cycle, lowered);
     worstWristError = Math.max(worstWristError, rig.wristError);
   }
 
@@ -1732,6 +1734,7 @@ export async function startGame(settings, progress) {
       forceKill(id){return activeMode==='battle' && battle.forceKill(id);},
       damageActor(id,by,amount,zone){return activeMode==='battle' && battle.damageActor(id,by,amount,zone);},
       getScoreboard(){return battle?.getScoreboard();},
+      navigation(){return battle?.navigationDebug();},
       getMatchState(){return battle?.getMatchState();},
       getBattleStats(){return battle?.player.stats;},
       getLoadout(){return {slots:[...slots],slotIndex,weapon:weaponId,ammo,magazines:{...magazines},reserves:{...reserves}};},
@@ -1776,6 +1779,7 @@ export async function startGame(settings, progress) {
           confirmedHits, ammo, weapon: weaponId, reserve: reserves[weaponId], reloadProgress, boltProgress: boltProgress(weapon,elapsed-boltStarted),
           position: player.toArray(), grounded, feet: jumpHeight, switching: elapsed < switchStarted + switchDuration,
           clearance: weaponClearance, weaponVisible: blaster.visible, target: target.position.toArray(), recoil: kick,
+          contact:{palmGap:rig.palmGap,penetration:rig.penetration,wristAngleJump:rig.wristAngleJump,shoulderCompensation:rig.shoulderCompensation,elbowDirection:rig.elbowDirection},
           wrist: rig.wristError, elbow: rig.elbowError, worstWristError, phase: rig.phase, oldMagazine: rig.oldMagazine, spareMagazine: rig.spareMagazine,
           light: daylightMode, reflection: reflection.status, antialias: quality.antialias,
           soldiers: mission.active ? mission.soldierCount : 0, hostileShots: mission.hostileShots, soldierBursts: impacts.soldierBursts, explosions: explosions.ages(), waterImpacts: impacts.waterEffects(), mission: mission.active ? mission.snapshot(player) : null };

@@ -183,9 +183,10 @@ export function createGlove(side) {
     return {rest,curve,surface,plate,radius:[.0085,.0089,.0082,.0073,.0099][i]};
   });
   let lastOpen = -1, lastTrigger = -1;
+  const contactProbe=new THREE.Vector3(),contactGradient=new THREE.Vector3();
   const outward = new THREE.Vector3(), lateral = new THREE.Vector3(), basis = new THREE.Matrix4();
-  function pose(open=0, trigger=0) {
-    if (Math.abs(open-lastOpen)<.004 && Math.abs(trigger-lastTrigger)<.004) return;
+  function pose(open=0, trigger=0, contact=null) {
+    if (Math.abs(open-lastOpen)<.004 && Math.abs(trigger-lastTrigger)<.004 && !contact) return;
     lastOpen=open; lastTrigger=trigger;
     curves.forEach(({rest,curve,surface,plate,radius}, digit) => {
       curve.points.forEach((p,i) => {
@@ -194,6 +195,19 @@ export function createGlove(side) {
         if (left) { p.x += (digit===4?-1:1)*open*t*.030; p.y -= open*t*.024; }
         else if (digit===0) { p.y -= trigger*t*.008; p.z += trigger*t*.010; }
       });
+      // Adapt the upstream contact-distance constraint to this glove's curve controls.
+      // Preserve the local stitched glove rather than importing a second hand skeleton.
+      if(contact)for(let k=1;k<curve.points.length;k++){
+        const p=curve.points[k], d=contact(p)-radius;
+        if(d<0 && d>-.025){
+          const e=.0005;
+          contactGradient.set(
+            contact(contactProbe.copy(p).add(new THREE.Vector3(e,0,0)))-contact(contactProbe.copy(p).add(new THREE.Vector3(-e,0,0))),
+            contact(contactProbe.copy(p).add(new THREE.Vector3(0,e,0)))-contact(contactProbe.copy(p).add(new THREE.Vector3(0,-e,0))),
+            contact(contactProbe.copy(p).add(new THREE.Vector3(0,0,e)))-contact(contactProbe.copy(p).add(new THREE.Vector3(0,0,-e))));
+          if(contactGradient.lengthSq()>1e-12)p.addScaledVector(contactGradient.normalize(),Math.min(.012,-d));
+        }
+      }
       for (let j=0;j<surface.rings;j++) {
         const t = Math.min(1,j/36);
         curve.getPoint(t,ringCenter);
@@ -215,7 +229,7 @@ export function createGlove(side) {
     });
   }
   pose();
-  return {root,wrist,pose};
+  return {root,wrist,pose,palmPoint:new THREE.Vector3(left?0:.002,left?-.020:-.048,left?-.345:.044).sub(wrist)};
 }
 
 const fingerPlane = new THREE.Vector3(0,0,1);

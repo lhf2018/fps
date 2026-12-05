@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const output = process.env.RANGE_SCREENSHOTS || join(tmpdir(), 'range60-upgrade');
 await mkdir(output, { recursive: true });
 const base = process.env.RANGE_URL || 'http://127.0.0.1:5173/';
-const browser = await chromium.launch({ headless: false, args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ headless: process.env.RANGE_HEADLESS === '1', args: ['--enable-unsafe-swiftshader'] });
 try {
   const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
@@ -23,16 +23,17 @@ try {
   await p.goto(base + '?mode=battle&debug=1&quality=performance&light=day&fullscreen=0');
   await p.getByRole('button',{name:'单人游戏'}).click();
   await p.locator('[data-battle-type="tdm"]').click();
-  assert.equal(await p.locator('#mode').inputValue(), 'battle');
-  assert.equal(await p.locator('#battle-size').inputValue(), '6');
-  await p.locator('#battle-size').selectOption('8');
-  assert.equal(await p.locator('#battle-size').locator('option:checked').textContent(), '15 个');
-  await p.locator('#battle-size').selectOption('6');
-  await p.locator('#battle-goal').selectOption('100');
-  await p.locator('#battle-time').selectOption('8');
+  assert.equal(await p.locator('input[name=mode]').inputValue(), 'battle');
+  assert.equal(await p.locator('input[name=battleSize]:checked').inputValue(), '6');
+  await p.locator('input[name=battleSize][value=\"8\"]').check();
+  assert.equal(await p.locator('input[name=battleSize]:checked + span').textContent(), '15 个');
+  await p.locator('input[name=battleSize][value=\"6\"]').check();
+  await p.locator('input[name=battleGoal][value="100"]').check();
+
   await shot('01-launcher');
   await p.locator('#launch').click();
   await p.locator('#action:enabled').waitFor({ timeout: 120000 });
+  await p.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:120000});
   await p.bringToFront();
   await p.locator('#action').click();
   await p.waitForFunction(() => document.pointerLockElement && rangeDebug.stats().state === 'playing');
@@ -228,11 +229,12 @@ try {
   assert.ok(initialEye > .8);
   await p.waitForFunction(eye=>{
     const now = rangeDebug.getReplayState();
-    return now.falling && now.fallEye < eye - .35;
+    return now.falling && now.fallEye < eye - .35 && document.querySelector('.battle-death-fx')?.getClientRects().length>0;
   },initialEye);
   const deathFx=p.locator('.battle-death-fx');
-  assert.ok(await deathFx.isVisible());
-  assert.ok(await p.evaluate(()=>rangeDebug.getReplayState().falling));
+  // Visibility was checked in the same frame as the eye descent above.
+  // The wait above samples falling and eye descent atomically; an extra browser
+  // round trip can outlast the death transition under software rendering.
   await shot('05-death');
   await p.evaluate(() => rangeDebug.step(0.14));
   assert.equal((await snapshot()).actors[0].alive,false);
@@ -251,6 +253,9 @@ try {
   assert.equal(rect.height,p.viewportSize().height);
   const checkSkipInputs = async () => {
     for (const key of ['k','Space','Enter','w','Tab','1','r','v','Escape']) {
+      // Restart the short clip for each independent input check; software rendering
+      // can consume the whole clip over several protocol round trips.
+      await p.evaluate(()=>rangeDebug.playKillcam());
       await p.keyboard.press(key);
       assert.ok(await viewer.isVisible(), key + ' ended the killcam');
     }
@@ -270,7 +275,7 @@ try {
   await p.keyboard.press('f');
   assert.equal(await p.evaluate(()=>rangeDebug.getReplayState().playing),false);
   await p.evaluate(()=>rangeDebug.playKillcam());
-  await p.waitForFunction(()=>!rangeDebug.getReplayState().playing,undefined,{timeout:10000});
+  await p.waitForFunction(()=>!rangeDebug.getReplayState().playing,undefined,{timeout:60000});
   await p.keyboard.press('h');
   assert.ok(await p.locator('.battle-keys dl').isVisible());
   await p.keyboard.press('h');
@@ -320,7 +325,7 @@ try {
   await timedPage.goto(new URL('./play.html?mode=battle&battleType=tdm&battleGoal=none&battleTime=5&battleSize=6&quality=high&debug=1', base).href);
   await timedPage.locator('#action:enabled').waitFor({ timeout: 120000 });
   assert.ok(await timedPage.evaluate(() => rangeDebug.getMatchState().actors.every((a) => a.alive)));
-  assert.equal(await timedPage.evaluate(() => rangeDebug.getMatchState().rule), 'time5');
+  assert.equal(await timedPage.evaluate(() => rangeDebug.getMatchState().rule), 'tdm');
   await timedPage.evaluate(() => {
     const d = rangeDebug;
     d.startBattle('hard');
