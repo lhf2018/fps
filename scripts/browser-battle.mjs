@@ -37,6 +37,8 @@ try {
   await p.bringToFront();
   await p.locator('#action').click();
   await p.waitForFunction(() => document.pointerLockElement && rangeDebug.stats().state === 'playing');
+  // The live match starts with a three-second countdown; debug resets skip it.
+  await p.waitForFunction(() => (rangeDebug.getMatchState()?.countdown ?? 0) < 0.01, undefined, { timeout: 30000 });
   await p.waitForFunction(()=>rangeDebug.getAudioState().samples.includes('shot-m4a1'));
   const audio = await p.evaluate(()=>rangeDebug.getAudioState());
   assert.equal(audio.context,'running');
@@ -172,7 +174,7 @@ try {
   }
   await p.evaluate(() => rangeDebug.startBattle());
   assert.equal(await p.evaluate(()=>rangeDebug.getMatchState().goal),100);
-  assert.equal(await p.locator('#battle-hud meter').count(),1);
+  assert.equal(await p.locator('#battle-hud meter').count(),2);
   assert.equal(await p.evaluate(() => rangeDebug.getScoreboard().length), 12);
   await p.evaluate(() => rangeDebug.step(9));
   const snapshot = () => p.evaluate(() => rangeDebug.getMatchState());
@@ -304,7 +306,7 @@ try {
   for (const team of ['blue','red']) {
     const table = p.locator('.battle-board table[data-team=' + team + ']');
     assert.equal(await table.locator('tbody tr').count(), 6);
-    assert.deepEqual(await table.locator('th').allTextContents(), ['名称','得分','击杀','死亡','助攻']);
+    assert.deepEqual(await table.locator('th').allTextContents(), ['名称','得分','击杀','死亡','助攻','K/D','命中率','状态']);
   }
   assert.equal(await p.locator('.my-score td').evaluateAll(cells => cells.every(c => getComputedStyle(c).backgroundColor === 'rgb(185, 237, 255)')),true);
   assert.equal(await p.locator('.battle-board tbody tr').count(), 12);
@@ -356,7 +358,7 @@ try {
   });
   assert.equal(await timedPage.evaluate(() => rangeDebug.getScoreboard().find((a) => a.id === 1).assists), 1);
   await timedPage.evaluate(()=>{rangeDebug.damageActor(0,7,70);rangeDebug.step(.12);});
-  assert.equal(await timedPage.locator('.battle-health meter').evaluate(el=>el.value),80);
+  assert.equal(await timedPage.locator('.battle-health label:first-child meter').evaluate(el=>el.value),80);
   await timedPage.evaluate(()=>rangeDebug.step(300));
   const timed=await timedPage.evaluate(()=>rangeDebug.getMatchState());
   assert.ok(timed.result && Math.abs(timed.time-300)<.02 && timed.goal===null);

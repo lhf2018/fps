@@ -34,6 +34,8 @@ export function createBattleMode({
   onEvent,
   onSpawn,
   onBotStep,
+  onNearMiss,
+  onBotGrenade,
   random,
 }) {
   const root = new THREE.Group();
@@ -53,7 +55,7 @@ export function createBattleMode({
   function dropSoldier(actor) {
     let body=fallen.get(actor.id);
     if(!body){
-      const model=makeSoldier(actor.weapon);
+      const model=makeSoldier(actor.weapon, actor.team);
       body={model};
       fallen.set(actor.id,body);
       bodies.add(model.root);
@@ -62,6 +64,7 @@ export function createBattleMode({
     body.started=match.time;
     body.landed=false;
     body.side=actor.hitSide ?? 1;
+    body.variant=actor.id % 3;
     body.heading=actor.model.root.rotation.y;
     body.turn=0;
     // Near a wall, rotate the fall towards the first clear patch of deck.
@@ -77,7 +80,7 @@ export function createBattleMode({
     model.root.rotation.copy(actor.model.root.rotation);
     model.root.visible=true;
     model.pose(actor.gait,0,0,-actor.pitch,0);
-    model.fall(0,body.side);
+    model.fall(0,body.side,body.variant);
     actor.model.root.visible=actor.model.beam.visible=false;
   }
 
@@ -94,7 +97,7 @@ export function createBattleMode({
       if(age<.65){
         const fall=THREE.MathUtils.smoothstep(age,0,.58);
         model.root.rotation.y=heading+turn*fall;
-        model.fall(fall,side);
+        model.fall(fall,side,body.variant);
       }
     }
     dust.tick(match.time);
@@ -170,6 +173,7 @@ export function createBattleMode({
     red: new THREE.MeshBasicMaterial({ color: 0xff816f }),
   };
   const teamMarker = new THREE.OctahedronGeometry(0.085);
+  const enemyMarker = new THREE.BoxGeometry(0.105, 0.105, 0.105);
   let match = createMatch(),
     points,
     ticks = 0,
@@ -214,6 +218,8 @@ export function createBattleMode({
       return false;
     }
     respawnActor(a, p, match.time, initial);
+    a.noiseTime = -Infinity;
+    a.noiseUntil = 0;
     if (a.model) {
       a.model.reset();
       a.model.root.visible = true;
@@ -227,10 +233,12 @@ export function createBattleMode({
     const id = match.actors.length;
     if (id >= 24 || !['blue', 'red'].includes(team)) return null;
     const a = createActor(id, team, callSign(id));
-    a.weapon = id % 4 === 0 ? 'shotgun' : id % 4 === 2 ? 'smg' : 'carbine';
+    const roll = id % 12;
+    a.weapon = roll === 0 ? 'l96' : roll === 1 || roll === 7 ? 'm4a1'
+      : roll === 4 ? 'shotgun' : roll === 9 ? 'smg' : 'carbine';
     if (!models[id]) {
-      const m = makeSoldier(a.weapon),
-        mark = new THREE.Mesh(teamMarker, teamMaterials[team]);
+      const m = makeSoldier(a.weapon, team),
+        mark = new THREE.Mesh(team === 'red' ? enemyMarker : teamMarker, teamMaterials[team]);
       mark.position.y = 1.96;
       m.root.add(mark);
       root.add(m.root);
@@ -274,11 +282,19 @@ export function createBattleMode({
     for (let i = 1; i < teamSize * 2; i++) spawnBot(i < teamSize ? 'blue' : 'red');
     replay.capture(match);
   }
+  function markNoise(a, x, z, radius, duration = 1.8) {
+    a.noiseTime = match.time;
+    a.noiseUntil = match.time + duration;
+    a.noiseX = x;
+    a.noiseZ = z;
+    a.noiseRadius = radius;
+  }
   function beginShot(a) {
     a.protectedUntil = 0;
     a.lastShot = match.time;
     a.shotX = a.x;
     a.shotZ = a.z;
+    markNoise(a, a.x, a.z, a.weapon === 'shotgun' ? 52 : 44, 2.2);
     a.stats.weapons[a.weapon].shots++;
     recordCombatEvent('shot', a);
   }
@@ -297,12 +313,24 @@ export function createBattleMode({
   function shootPellet(a,ray,max) {
     const target = traceActor(a,ray,max);
     const zone = impact.zone;
+    const listener = match.actors[0];
+    if (listener?.alive && a !== listener && target !== listener) {
+      const point = new THREE.Vector3(listener.x, listener.y - .25, listener.z);
+      const along = point.clone().sub(ray.origin).dot(ray.direction);
+      if (along > .5 && along < max) {
+        const miss = ray.distanceToPoint(point);
+        if (miss < 1.6 && match.time >= (listener.whizUntil ?? 0)) {
+          listener.whizUntil = match.time + .11;
+          onNearMiss?.(listener.x - ray.origin.x, listener.z - ray.origin.z, 1 - miss / 1.6);
+        }
+      }
+    }
     if (target) max = impact.distance;
     replay.record({type:'ray',time:match.time,actor:a.id,weapon:a.weapon,
       value:[...ray.origin.toArray(),...ray.direction.toArray(),max]});
     if (
       !target ||
-      !damageActor(match, target, a, battleDamage(weapons[a.weapon], max, zone), zone, recordCombatEvent)
+      !damageActor(match, target, a, battleDamage(weapons[a.weapon], max, zone, match.hardcore), zone, recordCombatEvent)
     )
       return null;
     ray.at(max, impact.point);
@@ -339,7 +367,11 @@ export function createBattleMode({
     visible,
     random,
     shoot,
-    footstep: (bot) => onBotStep?.(bot),
+    footstep: (bot) => {
+      markNoise(bot, bot.x, bot.z, bot.phase === 'engage' ? 8 : 13, 1.1);
+      onBotStep?.(bot);
+    },
+    botGrenade: (bot, x, z) => onBotGrenade?.(bot, x, z),
     coverPoints: map.covers.flatMap(({ bounds: b }) =>
       [b.min.z - 1, b.max.z + 1].map((z) => ({ x: (b.min.x + b.max.x) / 2, z })),
     ),
@@ -356,6 +388,11 @@ export function createBattleMode({
   };
   function tickBattle(dt, input, deferPlayerSpawn=false) {
     if (match.result) return match.result;
+    if (match.countdown > 1e-6) {
+      match.countdown = Math.max(0, match.countdown - dt);
+      if (match.countdown < 1e-6) match.countdown = 0;
+      return null;
+    }
     match.time += dt;
     updateBodies();
     updatePickups();
@@ -363,6 +400,9 @@ export function createBattleMode({
     if (p.alive) Object.assign(p, input);
     for (const a of match.actors) {
       if (match.result) break;
+      if (a.model?.mark) {
+        a.model.mark.visible = a.alive && (a.team === p.team || match.reconUntil[p.team] > match.time);
+      }
       if (a.model && match.time - a.lastShot > 0.045) a.model.beam.visible = false;
       if (!a.alive) {
         if (a.model) a.model.root.visible = false;
@@ -399,6 +439,24 @@ export function createBattleMode({
     recordFoley(name, gain) {
       recordCombatEvent('foley',match.actors[0],null,{name,gain});
     },
+    explode(x, y, z, radius = 6, damage = 120, attackerId = 0) {
+      const attacker = match.actors[attackerId];
+      if (!attacker?.alive) return 0;
+      let hits = 0;
+      const origin = new THREE.Vector3(x, y, z);
+      for (const target of match.actors) {
+        if (!target.alive || target.team === attacker.team) continue;
+        const distance = origin.distanceTo(new THREE.Vector3(target.x, target.y - .6, target.z));
+        if (distance > radius) continue;
+        const amount = damage * (1 - distance / radius) * .9;
+        if (damageActor(match, target, attacker, amount, 'body', recordCombatEvent)) hits++;
+      }
+      return hits;
+    },
+    noise(x, z, radius) {
+      const a = match.actors[0];
+      if (a?.alive) markNoise(a, x, z, radius, 1.2);
+    },
     get finalClip() { return finalClip; },
     resetBattle,
     tickBattle,
@@ -420,8 +478,8 @@ export function createBattleMode({
     getScoreboard: () => getScoreboard(match),
     navigationDebug:()=>match.actors.filter(a=>a.id && a.alive).map(a=>({id:a.id,goal:a.goal,reason:a.routeReason,path:a.path,rawPath:a.rawPath,trajectory:a.trajectory,observations:a.observations,personallyVisible:a.personallyVisible,replans:a.replans,blockedFor:a.blockedFor})),
     getMatchState: () => ({
-      rule:match.rule,goal:match.goal,limit:match.limit,
-      time: match.time, hardpoint:match.hardpoint && {...match.hardpoint},
+      rule:match.rule,goal:match.goal,limit:match.limit,hardcore:match.hardcore,countdown:match.countdown,
+      time: match.time, smokes:match.smokes?.length ?? 0, hardpoint:match.hardpoint && {...match.hardpoint},
       fallen: [...fallen].filter(([,body])=>body.model.root.visible).map(([id,body])=>({
         id,x:body.model.root.position.x,z:body.model.root.position.z,age:match.time-body.started,
         tilt:body.model.fallAngle,

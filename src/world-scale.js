@@ -11,4 +11,4 @@ export const rifleAnchors = {
 };
 
 // Camera-local framing shared by the player and the killer's replay camera.
-export const firstPerson = Object.freeze({x:.082, y:-.092, z:-.199, size:1.16});
+export const firstPerson = Object.freeze({x:.108, y:-.128, z:-.222, size:.72});

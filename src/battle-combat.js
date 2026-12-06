@@ -4,7 +4,7 @@ import {weapons} from './weapons.js';
 import {createHardpoint} from './hardpoint.js';
 import { resolveBattle } from './battle-rules.js';
 
-export function battleDamage(weapon, distance, zone = 'body') {
+export function battleDamage(weapon, distance, zone = 'body', hardcore = false) {
   if (weapon.lethalHit) return weapon.damage;
   const defaults = weapon.pellets > 1 ? weapons.shotgun : weapons.carbine;
   const start = weapon.falloffStart ?? defaults.falloffStart;
@@ -12,7 +12,12 @@ export function battleDamage(weapon, distance, zone = 'body') {
   // Buckshot keeps its punch up close and then loses it faster than a rifle
   // round; falloffFloor lets a weapon define where that curve bottoms out.
   const floor = weapon.falloffFloor ?? 0.4;
-  return weapon.damage * (1 - drop * (1 - floor)) * ({ head: 1.5, body: 1, shoulder: .95, arm: .75, leg: .75, limbs: 0.75 }[zone] ?? 1);
+  const zoneFactor = ({ head: 1.5, body: 1, shoulder: .95, arm: .75, leg: .75, limbs: 0.75 }[zone] ?? 1);
+  if (hardcore) {
+    if (zone === 'head') return 1000;
+    return weapon.damage * (1 - drop * (1 - floor) * .5) * 1.65 * zoneFactor;
+  }
+  return weapon.damage * (1 - drop * (1 - floor)) * zoneFactor;
 }
 
 export function createStats() {
@@ -33,8 +38,8 @@ export function createStats() {
 }
 
 export function createMatch(difficulty = 'normal', spec = {}) {
-  const { type = 'tdm', goal = 50, limit = 480 } = typeof spec === 'object' ? spec : resolveBattle(spec, '50', '8');
-  return { difficulty, rule: type, type, hardpoint: type === 'hardpoint' ? createHardpoint() : null, time: 0, limit, goal, result: null, scores: { blue: 0, red: 0 }, reconUntil: {blue: 0, red: 0}, actors: [] };
+  const { type = 'tdm', goal = 50, limit = 480, hardcore = false, countdown = 0 } = typeof spec === 'object' ? spec : resolveBattle(spec, '50', '8');
+  return { difficulty, rule: type, type, hardcore, countdown, hardpoint: type === 'hardpoint' ? createHardpoint() : null, time: 0, limit, goal, result: null, scores: { blue: 0, red: 0 }, reconUntil: {blue: 0, red: 0}, actors: [] };
 }
 
 export function decideResult(match) {

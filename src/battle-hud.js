@@ -14,14 +14,14 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   hud.id = 'battle-hud';
   hud.hidden = true;
   hud.innerHTML =
-    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div>';
+    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div>';
   let boardSignature;
   const tables = {};
   for (const team of ['blue','red']) {
     const table = document.createElement('table');
     table.dataset.team = team;
     table.setAttribute('aria-label', team === 'blue' ? '蓝队' : '红队');
-    table.innerHTML = '<thead><tr><th>名称</th><th>得分</th><th>击杀</th><th>死亡</th><th>助攻</th></tr></thead>';
+    table.innerHTML = '<thead><tr><th>名称</th><th>得分</th><th>击杀</th><th>死亡</th><th>助攻</th><th>K/D</th><th>命中率</th><th>状态</th></tr></thead>';
     tables[team] = table.createTBody();
     hud.querySelector('.board-columns').append(table);
   }
@@ -60,14 +60,39 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   const radar = document.createElement('figure');
   radar.className = 'battle-radar';
   radar.innerHTML = '<canvas width="200" height="200" aria-label="战术雷达"></canvas><figcaption>战术雷达</figcaption>';
+  const squad = document.createElement('div');
+  squad.className = 'battle-squad';
   const rewards = document.createElement('div');
   rewards.className = 'battle-awards';
-  hud.append(radar, rewards);
+  hud.append(radar, squad, rewards);
   const map = radar.querySelector('canvas').getContext('2d');
+  const compass = hud.querySelector('.battle-compass');
+  const compassStrip = compass.querySelector('.compass-strip');
+  for (let cycle = 0; cycle < 2; cycle++) {
+    for (let degree = 0; degree < 360; degree += 10) {
+      const item = document.createElement('span');
+      const cardinal = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[degree];
+      item.textContent = cardinal ?? (degree % 30 === 0 ? String(degree) : '·');
+      if (cardinal) item.className = 'cardinal';
+      if (degree % 30 === 0) item.classList.add('major');
+      compassStrip.append(item);
+    }
+  }
   const feed = hud.querySelector('.battle-feed');
   const banner = hud.querySelector('.battle-banner');
   let previousFeed = [];
   let killWindow = [];
+  let calloutTimer = 0;
+  const callout = hud.querySelector('.battle-callout');
+  function showCallout(text) {
+    callout.textContent = text;
+    callout.hidden = false;
+    callout.classList.remove('show');
+    void callout.offsetWidth;
+    callout.classList.add('show');
+    clearTimeout(calloutTimer);
+    calloutTimer = setTimeout(() => { callout.hidden = true; }, 2400);
+  }
   function showBanner(text, kind) {
     banner.textContent = text;
     banner.dataset.kind = kind;
@@ -86,7 +111,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     map.rotate(p.yaw);
     map.scale(4, 4);
     map.translate(-p.x, -p.z);
-    map.fillStyle = '#53656b';
+    map.fillStyle = '#7e9498';
     for (const {min, max} of obstacles) map.fillRect(min.x, min.z, max.x-min.x, max.z-min.z);
     if (b.match.hardpoint) {
       const sector = sectors[b.match.hardpoint.index];
@@ -110,7 +135,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       if (!a.alive || a === p) continue;
       const friendly = a.team === p.team, ping = !friendly && !recon;
       if (ping && t - a.lastShot >= 1.2) continue;
-      map.fillStyle = friendly ? '#75daff' : '#ff816d';
+      map.fillStyle = friendly ? '#a6ecff' : '#ff8f78';
       map.globalAlpha = ping ? 1 - (t - a.lastShot) / 1.2 : 1;
       map.beginPath();
       map.arc(ping ? a.shotX : a.x, ping ? a.shotZ : a.z, friendly ? .76 : 1, 0, Math.PI*2);
@@ -119,6 +144,28 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     map.restore();
     map.fillStyle = '#fff8d8';
     map.beginPath(); map.moveTo(100,106); map.lineTo(105,120); map.lineTo(100,117); map.lineTo(95,120); map.fill();
+  }
+  let squadSignature = '';
+  function updateSquad(b) {
+    const mates = b.match.actors.filter(a => a.id !== 0 && a.team === b.player.team);
+    const signature = mates.map(a => a.id + ':' + Math.ceil(a.hp) + ':' + Math.ceil(a.armor) + ':' + Number(a.alive)).join('|');
+    if (signature === squadSignature) return;
+    squadSignature = signature;
+    squad.replaceChildren();
+    for (const mate of mates) {
+      const row = document.createElement('div');
+      row.className = 'squad-row' + (mate.alive ? '' : ' down');
+      const name = document.createElement('span');
+      name.textContent = mate.name;
+      const hp = document.createElement('i');
+      const fill = document.createElement('b');
+      fill.style.width = Math.max(0, Math.min(100, mate.hp)) + '%';
+      hp.append(fill);
+      const armor = document.createElement('em');
+      armor.style.width = Math.max(0, Math.min(100, mate.armor / 50 * 100)) + '%';
+      row.append(name, hp, armor);
+      squad.append(row);
+    }
   }
   function updateFeed(b) {
     const entries = b.feed.filter(e => b.match.time - e.time < 6);
@@ -142,9 +189,10 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   }
   const health=document.createElement('div');
   health.className='battle-health';
-  health.innerHTML='<label>我的生命 <b>100</b><meter min="0" max="100" value="100" aria-label="我的生命"></meter></label>';
+  health.innerHTML='<label>我的生命 <b>100</b><meter min="0" max="100" value="100" aria-label="我的生命"></meter></label><label class="armor">我的护甲 <b>50</b><meter min="0" max="50" value="50" aria-label="我的护甲"></meter></label>';
   hud.append(health);
   const healthMeter=health.querySelector('meter');
+  const armorMeter=health.querySelector('.armor meter');
   const viewer = document.createElement('section');
   viewer.className = 'battle-viewer';
   viewer.hidden = true;
@@ -198,7 +246,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   report.className = 'battle-report';
   report.hidden = true;
   document.querySelector('#next-round').before(report);
-  report.innerHTML = '<p></p><div class="report-metrics"></div><button>观看最近回放</button><button class="final-kill" hidden>回看制胜击杀</button>';
+  report.innerHTML = '<div class="report-mvp"></div><p></p><div class="report-metrics"></div><button>观看最近回放</button><button class="final-kill" hidden>回看制胜击杀</button>';
   const buttons = viewer.querySelectorAll('footer button');
   let clip = null,
     raf = 0,
@@ -368,6 +416,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   return {
     board,
     toggleHelp() { help.lastElementChild.hidden = !help.lastElementChild.hidden; },
+    callout: showCallout,
     award(e, target) {
       const row = document.createElement('div');
       const points = document.createElement('b'), caption = document.createElement('span');
@@ -397,12 +446,17 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     get watchingKillcam(){return !!clip && killerId!==null;},
     startKillcam: data => play(data, true),
     get respawnWeapon() { return respawnWeapon; },
-    openLoadout(id) {
-      selectWeapon(weaponIds.includes(id) ? id : weaponIds[0]);
+    openLoadout(id, selectDefault = true) {
+      if (selectDefault) {
+        selectWeapon(weaponIds.includes(id) ? id : weaponIds[0]);
+      } else {
+        respawnWeapon = null;
+        for (const button of picker.querySelectorAll('button')) button.setAttribute('aria-pressed', 'false');
+      }
       picker.hidden = false;
     },
     selectLoadoutKey(code) {
-      if (!respawnWeapon) return false;
+      if (picker.hidden) return false;
       const index = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(code);
       if (index < 0) return false;
       selectWeapon(weaponIds[index]);
@@ -433,6 +487,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       objective.hidden = true;
       nextUpdate = 0;
       boardSignature = null;
+      squadSignature = '';
       recent = null;
       finalClip = null;
       rewards.replaceChildren();
@@ -441,9 +496,21 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       feed.replaceChildren();
       banner.classList.remove('show');
       banner.textContent = '';
+      const countdownEl = hud.querySelector('.battle-countdown');
+      if (countdownEl) countdownEl.hidden = true;
+      callout.hidden = true;
+      clearTimeout(calloutTimer);
     },
     update(b) {
       const { time, scores, limit, goal } = b.match;
+      const countdown = b.match.countdown ?? 0;
+      const countdownEl = hud.querySelector('.battle-countdown');
+      if (countdown > 0.02) {
+        countdownEl.hidden = false;
+        countdownEl.textContent = String(Math.ceil(countdown));
+      } else if (!countdownEl.hidden) {
+        countdownEl.hidden = true;
+      }
       if (time < nextUpdate) return;
       nextUpdate = time + 0.1;
       const p = b.player,
@@ -451,6 +518,9 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       label('.battle-score b', String(scores.blue));
       label('.battle-score strong', String(scores.red));
       updateObjective(b.match,p);
+      const heading = ((-p.yaw * 180 / Math.PI) % 360 + 360) % 360;
+      const compassWidth = compass.clientWidth || 360;
+      compassStrip.style.transform = 'translateX(' + (compassWidth / 2 - 50 - heading * 10).toFixed(1) + 'px)';
       const pickup = b.nearestPickup?.(p.x, p.z, true);
       const pickupEl = hud.querySelector('.battle-pickup');
       if (pickup && pickup.dist < 1.8) {
@@ -459,17 +529,22 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       } else if (!pickupEl.hidden) {
         pickupEl.hidden = true;
       }
-      label('.match-clock small',b.match.hardpoint?'热点 · '+goal+' 分':goal===null?'限时赛':goal+' 杀获胜');
+      label('.match-clock small',(b.match.hardpoint?'热点 · '+goal+' 分':goal===null?'限时赛':goal+' 杀获胜')+(b.match.hardcore?' · 真实':''));
       label('time',clock(limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
       const hp=Math.ceil(p.hp);
-      label('.battle-health b',String(hp));
+      const armor=Math.ceil(p.armor);
+      label('.battle-health label:first-child b',String(hp));
+      label('.battle-health .armor b',String(armor));
       healthMeter.value=hp;
+      armorMeter.value=armor;
       health.classList.toggle('critical',hp<=30);
+      health.classList.toggle('armor-broken',armor<=0);
       label('.battle-status span:nth-child(1) b',String(s.kills));
       label('.battle-status span:nth-child(2) b',String(s.deaths));
       label('.battle-status span:nth-child(3) b',String(s.assists));
       label('.battle-status em',!p.alive?'阵亡':time<p.protectedUntil?'出生保护':s.streak>1?s.streak+' 连杀':'');
       updateRadar(b);
+      updateSquad(b);
       updateFeed(b);
       if (!hud.querySelector('.battle-board').hidden) {
         const rows = b.getScoreboard();
@@ -481,12 +556,16 @@ export function createBattleHud(obstacles, playSound, clearInput) {
           const row = tables[r.team].insertRow();
           row.dataset.team = r.team;
           if(r.id===p.id) row.classList.add('my-score');
+          const phases = {spawn:'部署',respawn:'复活',engage:'交战',patrol:'巡逻',seek:'搜索',flank:'绕后',retreat:'撤退','take-cover':'依托掩体',objective:'争夺据点'};
           for (const v of [
             r.id===p.id ? r.name+'（你）' : r.name,
             r.score,
             r.kills,
             r.deaths,
             r.assists,
+            r.kd.toFixed(2),
+            Math.round(r.accuracy*100)+'%',
+            phases[r.phase] ?? r.phase,
           ])
             row.insertCell().textContent = v;
         }
@@ -504,7 +583,11 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       const outcome = m.result === 'draw' ? '平局' : m.result === 'blue' ? '蓝队胜利' : '红队胜利';
       document.querySelector('#settlement-title').textContent =
         outcome + '　' + m.scores.blue + ' ∶ ' + m.scores.red;
-      report.querySelector('p').textContent='MVP　'+rows[0].name+'　｜　个人排名　'+rank+' / '+rows.length;
+      const mvp = rows[0];
+      report.querySelector('.report-mvp').innerHTML =
+        '<small>MVP</small><b>' + mvp.name + '</b><span>' + mvp.score + ' 分 · '
+        + mvp.kills + '/' + mvp.deaths + ' · K/D ' + mvp.kd.toFixed(2) + '</span>';
+      report.querySelector('p').textContent='个人排名　'+rank+' / '+rows.length+'　｜　'+rows.length+' 名干员';
       const metrics=report.querySelector('.report-metrics');
       metrics.replaceChildren();
       for(const [name,value] of [['击杀',p.kills],['死亡',p.deaths],['助攻',p.assists],['K/D',p.kd.toFixed(2)],['得分',p.score],['命中率',(p.accuracy*100).toFixed(1)+'%'],['伤害',Math.round(p.damage)],['爆头',p.headshots],['最长连杀',p.bestStreak],['复活',p.respawns],...(m.hardpoint?[['控制时间',Math.floor(p.holdSeconds)+' 秒']]:[])]){
@@ -514,6 +597,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       saveBattleRecord({
         ...p,
         version: 1,
+        at: Date.now(),
         mode: 'battle',
         rule: m.rule,
         difficulty: m.difficulty,

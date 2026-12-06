@@ -434,8 +434,8 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   part(alloy, windowFrame, 0,sightCenter.y,sightCenter.z-opticDepth/2);
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(.071,.063),
     new THREE.MeshPhysicalMaterial({
-      color: 0x649e9c, metalness: 0.24, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.12,
-      transparent: true, opacity: 0.16, depthWrite: false,
+      color: 0xa9c3bf, metalness: 0, roughness: 0.06, clearcoat: 0.25, clearcoatRoughness: 0.08,
+      transparent: true, opacity: 0.055, depthWrite: false, envMapIntensity: 0.3,
     }));
   glass.position.copy(sightCenter);
   glass.position.z -= 0.012;

@@ -24,7 +24,10 @@ strong { font-size: 31px; font-variant-numeric: tabular-nums; }
 .ammo { position: absolute; right: 28px; bottom: 25px; min-width: 92px; padding: 9px 12px; background: #101915ed; border-left: 2px solid var(--accent); }
 .ammo small { color: #c4d1c8; }
 #crosshair, #hit { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
-#crosshair { width: 5px; height: 5px; background: white; border-radius: 50%; box-shadow: 0 0 0 2px #1119; }
+#crosshair {
+  width: 5px; height: 5px; background: var(--crosshair-color, #fff); border-radius: 50%;
+  box-shadow: 0 0 0 2px #1119; transform: translate(-50%, -50%) scale(var(--crosshair-scale, 1));
+}
 #hit { opacity: 0; color: #f5f5e9; width: 0; height: 0; --gap: 6px; --length: 6px; }
 #hit i { position:absolute; left:-1px; bottom:0; width:2px; height:var(--length);
   transform-origin:50% 100%; transform:rotate(var(--angle)) translateY(calc(-1 * var(--gap)));
@@ -307,11 +310,15 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 .battle-status b {font:650 17px/1 monospace;color:#fff;margin-left:3px}
 .battle-status em {font-style:normal;color:#c8ead7}
 .battle-status em:empty {display:none}
-.battle-health {position:absolute;bottom:73px;left:18px;width:130px;padding:8px 12px;color:#d8e5e7;background:#122029e8;border-left:2px solid #8ccac9;border-radius:3px}
+.battle-health {position:absolute;bottom:73px;left:18px;width:148px;padding:8px 12px;color:#d8e5e7;background:#122029e8;border-left:2px solid #8ccac9;border-radius:3px}
 .battle-health label {display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px;font-size:12px}
+.battle-health label + label {margin-top:5px}
 .battle-health b {font:650 18px monospace;color:white}
-.battle-health meter {grid-column:1/-1;width:100%;height:9px;accent-color:#92d8b2}
-.battle-health.critical b {color:#ffac9c}
+.battle-health meter {grid-column:1/-1;width:100%;height:8px;accent-color:#92d8b2}
+.battle-health .armor b {color:#b7ddff}
+.battle-health .armor meter {accent-color:#77b6e5;height:6px}
+.battle-health.critical label:first-child b {color:#ffac9c}
+.battle-health.armor-broken .armor b {color:#ffac9c}
 .battle-board tbody tr.my-score {background:#30524f;color:#fff;font-weight:700;box-shadow:inset 3px 0 #aff1d1}
 .battle-feed {border:0;border-right:2px solid #9daebc;background:linear-gradient(90deg,#17232c88,#122029eb);line-height:1.85}
 .battle-board {background:#132029f5;border:1px solid #899ca955;border-top:3px solid #b9d6d1;border-radius:6px;padding:22px}
@@ -329,7 +336,7 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 .battle-report button {background:#284238;color:#d2ebdb;border:1px solid #83aa91;margin-bottom:10px}
 
 .battle #crosshair {width:2px;height:2px;box-shadow:0 0 2px #172028}
-.battle #crosshair i {position:absolute;left:0;bottom:1px;width:2px;height:5px;transform-origin:50% 100%;transform:rotate(var(--arm,0deg)) translateY(calc(-1 * var(--spread,7px)));background:#fff;box-shadow:0 0 2px #101a20}
+.battle #crosshair i {position:absolute;left:0;bottom:1px;width:2px;height:5px;transform-origin:50% 100%;transform:rotate(var(--arm,0deg)) translateY(calc(-1 * var(--spread,7px)));background:var(--crosshair-color,#fff);box-shadow:0 0 2px #101a20}
 .battle #crosshair i:nth-child(2){--arm:90deg}
 .battle #crosshair i:nth-child(3){--arm:180deg}
 .battle #crosshair i:nth-child(4){--arm:270deg}
@@ -356,12 +363,12 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 .battle-viewer.killcam.fatal::after {content:'×';width:auto;height:auto;border:0;box-shadow:none;color:#ff9b78;font:700 34px monospace;text-shadow:0 0 5px #211}
 @media(max-width:600px){.battle-radar{top:67px;left:8px;width:80px}.battle-feed{right:8px;font-size:11px}.battle-awards{left:calc(50% + 15px)}}
 
-.battle-board {width:min(860px,96vw);box-sizing:border-box;padding:clamp(8px,2vw,22px)}
+.battle-board {width:min(1040px,96vw);box-sizing:border-box;padding:clamp(8px,2vw,22px)}
 .board-columns {display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:clamp(4px,1.3vw,16px)}
-.board-columns table {width:100%;table-layout:fixed;background:#172f3d;border-top:4px solid #6dc9ff}
+.board-columns table {width:100%;table-layout:fixed;background:#172f3d;border-top:4px solid #6dc9ff;font-size:clamp(10px,1.05vw,13px)}
 .board-columns table[data-team=red] {background:#3b282d;border-color:#ff998d}
-.board-columns th,.board-columns td {padding:8px 3px;text-align:center;font-variant-numeric:tabular-nums}
-.board-columns th:first-child,.board-columns td:first-child {width:32%;text-align:left;padding-left:6px}
+.board-columns th,.board-columns td {padding:6px 2px;text-align:center;font-variant-numeric:tabular-nums}
+.board-columns th:first-child,.board-columns td:first-child {width:24%;text-align:left;padding-left:6px}
 .battle-board .board-columns tr.my-score td {background:#b9edff;color:#082530;font-weight:800;border-color:#dcf8ff}
 .battle-keys {position:absolute;bottom:24px;left:50%;transform:translateX(-50%);font:12px system-ui;color:#e9f4f5}
 .battle-keys p {margin:0 auto;width:max-content;padding:4px 8px;background:#112029c9}
@@ -752,3 +759,248 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
   .launch-surface::before { animation: none; }
 }
 
+
+/* ---------- 操控与界面设置 ---------- */
+#gameplay-settings { margin-top: 14px; }
+.setting-grid { display: grid; gap: 7px; }
+.setting-row {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr) 56px;
+  align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
+}
+.setting-row > span { white-space: nowrap; }
+.setting-row input[type="range"] {
+  width: 100%; height: 18px; margin: 0; accent-color: var(--accent);
+}
+.setting-row select {
+  width: 100%; min-height: 30px; padding: 3px 6px; font-size: 12px;
+  color: var(--text); background: #1b2b32; border: 1px solid #4b6267; border-radius: 3px;
+}
+.setting-row output {
+  text-align: right; font-variant-numeric: tabular-nums; color: var(--accent);
+}
+#pause-settings { margin: 12px 0 4px; border-top: 1px solid #ffffff1f; padding-top: 10px; }
+#pause-settings summary {
+  cursor: pointer; font-size: 13px; color: var(--muted); list-style: none;
+  display: flex; align-items: center; gap: 8px; min-height: 32px;
+}
+#pause-settings summary::-webkit-details-marker { display: none; }
+#pause-settings summary::before { content: '▸'; color: var(--accent); }
+#pause-settings[open] summary::before { content: '▾'; }
+#pause-settings .setting-grid { margin-top: 8px; }
+
+/* ---------- 键位重绑 ---------- */
+#settings-reset, #keybind-reset, #tutorial-restart {
+  min-height: 30px; padding: 4px 10px; font-size: 12px;
+  color: var(--muted); background: #18282f; border: 1px solid #42575d;
+  box-shadow: none;
+}
+#settings-reset:hover, #keybind-reset:hover, #tutorial-restart:hover { color: var(--text); border-color: #6f8a90; }
+.keybind-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin: 14px 0 6px; padding-top: 10px;
+  border-top: 1px solid #ffffff1f; font-size: 12px; color: var(--muted);
+}
+.keybind-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+.keybind-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 6px; min-height: 30px; font-size: 12px; color: #b7c7ca;
+}
+.keybind-key {
+  min-width: 74px; min-height: 26px; padding: 2px 8px;
+  font: 600 11px/1.2 monospace; color: #d8e8e6;
+  background: #1b2b32; border: 1px solid #4b6267; border-radius: 3px;
+  box-shadow: none;
+}
+.keybind-key:hover { border-color: #8ab0b0; }
+.keybind-key.listening { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- 界面缩放（只作用于角落面板，保持准星与居中 HUD 不动） ---------- */
+#range .identity,
+#range .stats,
+#range .ammo,
+#range #objective-card,
+#range #mission-map,
+#range #mission-vitals,
+#range #supply-hint,
+#range .battle-status,
+#range .battle-health,
+#range .battle-feed,
+#range .battle-radar,
+#range .battle-keys,
+#range .battle-awards,
+#range .battle-pickup {
+  zoom: var(--ui-scale, 1);
+}
+
+/* ---------- 投掷物与闪光 ---------- */
+.throwables {
+  position: absolute; right: 28px; bottom: 112px;
+  display: flex; align-items: center; gap: 8px; min-width: 92px;
+  padding: 7px 11px; background: #101915ed; border-left: 2px solid var(--accent);
+  font-size: 12px; color: #d8e5e7;
+}
+.throwables span {
+  padding: 1px 5px; border: 1px solid #647d7a; border-radius: 3px;
+  color: var(--accent); font: 600 11px/1.4 monospace;
+}
+.throwables b { font-size: 12px; }
+.throwables small { margin-left: auto; color: #b8c9c8; font-variant-numeric: tabular-nums; }
+#flashbang {
+  position: absolute; inset: 0; z-index: 6; pointer-events: none;
+  background: #fff; opacity: 0;
+}
+
+/* ---------- 干员档案与战绩 ---------- */
+.profile-card {
+  margin-bottom: 14px; padding: 12px 14px;
+  background: linear-gradient(150deg, #1a2b32ee, #101a1fee);
+  border: 1px solid #41565b; border-left: 3px solid var(--accent); border-radius: 4px;
+}
+.profile-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; color: #b7c9c7; }
+.profile-head b { font: 700 16px/1 monospace; color: var(--accent); }
+.profile-xp { height: 5px; margin: 9px 0 5px; background: #26363a; border-radius: 3px; overflow: hidden; }
+.profile-xp i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fbf8a, var(--accent)); transition: width .3s; }
+#profile-xp-label { margin: 0 0 9px; font: 10px/1.3 monospace; color: #8fa3a1; }
+.profile-stats { display: flex; gap: 14px; font-size: 11px; color: #9db1ae; }
+.profile-stats b { color: #e6f2ed; font: 600 13px monospace; margin-left: 3px; }
+.records-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+.records-summary div { padding: 7px 8px; background: #16262d; border: 1px solid #3b5055; }
+.records-summary small { display: block; font-size: 10px; color: #8fa3a1; }
+.records-summary b { font: 600 14px monospace; color: #e4f1ec; }
+.records-list { margin: 10px 0; }
+.records-list h3 { margin: 0 0 5px; font-size: 12px; color: var(--accent); letter-spacing: .08em; }
+.record-row { display: flex; align-items: baseline; gap: 9px; padding: 4px 0; border-bottom: 1px solid #ffffff0f; font-size: 11px; color: #a8bab8; }
+.record-row b { width: 22px; color: #cfe6df; }
+.record-row b.win { color: #9af0b8; }
+.record-row b.loss { color: #ff9a8a; }
+.record-row b.draw { color: #ffd27d; }
+.records-empty, .records-note { margin: 4px 0; font-size: 10px; color: #839592; }
+
+#lightning {
+  position: absolute; inset: 0; z-index: 5; pointer-events: none;
+  background: #dfe9f2; opacity: 0;
+}
+
+.battle-countdown {
+  position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%);
+  font: 800 clamp(56px, 9vw, 112px)/1 "Arial Narrow", system-ui, sans-serif;
+  color: #f4fbf6; text-shadow: 0 0 18px #000, 0 0 4px #000;
+  letter-spacing: .04em; pointer-events: none;
+}
+
+/* ---------- 新手教学 ---------- */
+#tutorial {
+  position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%);
+  width: min(460px, calc(100vw - 40px)); padding: 11px 15px;
+  background: #0d181ee8; border: 1px solid #4e6a6b; border-left: 3px solid var(--accent);
+  color: #dfece8; z-index: 4; pointer-events: none;
+}
+.tutorial-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--accent); letter-spacing: .08em; }
+.tutorial-head b { font: 600 11px monospace; color: #b8d0ca; }
+#tutorial p { margin: 6px 0 3px; font-size: 14px; line-height: 1.5; }
+#tutorial small { font-size: 10px; color: #809592; }
+
+/* ---------- HUD 统一：去掉四角科幻括号，瞄准时收敛 ---------- */
+.stats::after, .ammo::after, #mission-vitals::after, #objective-card::after,
+.battle-score::after, .battle-status::after, .battle-health::after, .battle-board::after,
+.throwables::after { display: none !important; }
+.battle-radar, .battle-feed, .battle-status, .battle-keys, .battle-awards, .battle-pickup,
+#mission-map, #objective-card { transition: opacity .16s ease-out; }
+#range.aiming .battle-radar,
+#range.aiming .battle-feed,
+#range.aiming .battle-status,
+#range.aiming .battle-keys,
+#range.aiming .battle-awards,
+#range.aiming .battle-pickup,
+#range.aiming #mission-map { opacity: 0; }
+.battle-radar canvas {
+  background:
+    repeating-linear-gradient(0deg, transparent 0 19px, #afcdd026 19px 20px),
+    repeating-linear-gradient(90deg, transparent 0 19px, #afcdd026 19px 20px),
+    #0b171d;
+}
+
+/* ---------- 顶部罗盘 ---------- */
+.battle-compass {
+  position: absolute; top: 70px; left: 50%; transform: translateX(-50%);
+  width: min(380px, 42vw); height: 23px; overflow: hidden;
+  border-bottom: 1px solid #9db8b855; color: #c3d6d6;
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+}
+.compass-strip { position: absolute; top: 0; left: 0; display: flex; height: 100%; will-change: transform; }
+.compass-strip span {
+  flex: 0 0 100px; width: 100px; text-align: center;
+  font: 600 10px/1.9 monospace; color: #9db5b4;
+}
+.compass-strip span.major { color: #dfeeea; }
+.compass-strip span.cardinal { color: var(--accent); font-size: 11px; }
+.battle-compass .compass-mark {
+  position: absolute; left: 50%; bottom: 0; width: 1px; height: 8px;
+  background: var(--accent); transform: translateX(-50%);
+}
+#range.aiming .battle-compass { opacity: 0; }
+
+.contract-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid #ffffff0f; }
+.contract-row > div { flex: 1; min-width: 0; }
+.contract-row span { display: block; font-size: 11px; color: #c5d7d3; }
+.contract-row i { display: block; height: 4px; margin-top: 4px; background: #26373a; border-radius: 2px; overflow: hidden; }
+.contract-row i b { display: block; height: 100%; background: linear-gradient(90deg, #6fbf8a, var(--accent)); }
+.contract-row button {
+  min-height: 28px; padding: 3px 8px; font-size: 10px; color: #cfe8df;
+  background: #1b2b32; border: 1px solid #4b6267; border-radius: 3px; box-shadow: none;
+}
+.contract-row button:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.contract-row button:disabled { opacity: .62; }
+
+.model-link {
+  display: inline-block; margin: 7px 0 0; font-size: 11px;
+  color: var(--accent); text-decoration: none; border-bottom: 1px dashed #c9fa7666;
+}
+.model-link:hover { color: #eaffc4; border-bottom-color: var(--accent); }
+
+#ammo-mode { font: 600 10px/1.6 monospace; color: #8fa4a2; letter-spacing: .12em; }
+.ammo.low-ammo { border-left-color: #ff856b; }
+.ammo.low-ammo strong { color: #ff9d82; text-shadow: 0 0 10px #ff6b4a55; }
+
+/* ---------- 小队状态 ---------- */
+.battle-squad {
+  position: absolute; top: 206px; left: 18px; width: 150px;
+  display: grid; gap: 4px; padding: 7px 9px;
+  background: #101c23d9; border-left: 2px solid #6d8f91;
+}
+.squad-row {
+  display: grid; grid-template-columns: 42px 1fr; grid-template-rows: 4px 3px;
+  align-items: center; gap: 2px 6px; font-size: 10px; color: #bfd2d1;
+}
+.squad-row span { grid-row: 1 / 3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.squad-row i { grid-column: 2; height: 4px; background: #2a3a3c; border-radius: 2px; overflow: hidden; }
+.squad-row i b { display: block; height: 100%; background: #8fe0a9; }
+.squad-row em { grid-column: 2; height: 3px; background: #6ea6d8; border-radius: 2px; }
+.squad-row.down { opacity: .35; }
+#range.aiming .battle-squad { opacity: 0; }
+.battle-squad { transition: opacity .16s ease-out; }
+
+/* ---------- 无线电字幕 ---------- */
+.battle-callout {
+  position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
+  padding: 6px 12px; font-size: 12px; color: #d4ebe4;
+  background: #0e1b21e8; border-left: 2px solid #8ccac9;
+  opacity: 0; pointer-events: none;
+}
+.battle-callout.show { animation: callout-in 2.4s ease-out both; }
+@keyframes callout-in {
+  0% { opacity: 0; transform: translate(-50%, 5px); }
+  10%, 78% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -3px); }
+}
+#range.aiming .battle-callout { opacity: .55; }
+
+.report-mvp {
+  display: grid; grid-template-columns: auto 1fr; gap: 2px 12px;
+  align-items: baseline; margin: 0 0 10px; padding: 8px 12px;
+  background: #17282ee8; border-left: 3px solid var(--accent);
+}
+.report-mvp small { font-size: 10px; letter-spacing: .16em; color: var(--accent); }
+.report-mvp b { font: 700 20px/1.2 system-ui; color: #f1f8f4; }
+.report-mvp span { grid-column: 2; font: 11px monospace; color: #a9bfbb; }

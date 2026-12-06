@@ -17,7 +17,11 @@
         </div>
         <div class="ammo">
           <span>弹匣</span><strong id="ammo">30</strong><small id="reserve"> / 30</small>
+          <div id="ammo-mode"></div>
           <div id="reload-hint" hidden></div>
+        </div>
+        <div class="throwables" id="throwables" hidden>
+          <span id="throwable-key">Q</span><b id="throwable-name">破片手雷</b><small id="throwable-count">×2</small>
         </div>
         <div id="mission-hud" hidden>
           <section id="objective-card" aria-label="当前任务">
@@ -40,6 +44,13 @@
             <div><span>护甲</span><meter id="armor-bar" min="0" max="75" value="50"></meter><strong id="armor-value">50</strong></div>
           </div>
         </div>
+        <aside id="tutorial" hidden aria-live="polite">
+          <div class="tutorial-head"><span>基础训练</span><b id="tutorial-progress">1 / 5</b></div>
+          <p id="tutorial-text">用 WASD 移动，走到掩体后再继续。</p>
+          <small>按 T 跳过教学</small>
+        </aside>
+        <div id="flashbang" aria-hidden="true"></div>
+        <div id="lightning" aria-hidden="true"></div>
         <div id="damage" aria-hidden="true"></div>
         <div id="hurt-dir" aria-hidden="true"><i></i></div>
         <div id="low-hp" aria-hidden="true"></div>
@@ -70,6 +81,13 @@
             <input id="fullscreen" type="checkbox" checked> 全屏游戏
           </label>
           <p id="fullscreen-status" class="fullscreen-status" role="status" hidden></p>
+          <details id="pause-settings">
+            <summary>设置</summary>
+            <div class="setting-grid" id="pause-settings-grid"></div>
+            <div class="keybind-head"><span>键位</span><button id="keybind-reset" type="button">恢复默认键位</button></div>
+            <div class="keybind-grid" id="keybind-grid"></div>
+            <div class="menu-actions"><button id="tutorial-restart" type="button">重看教学</button><button id="settings-reset" type="button">恢复默认</button></div>
+          </details>
           <div class="menu-actions">
             <button id="action" disabled>进入游戏</button>
             <a id="leave-mission" class="menu-link" href="./">返回设置</a>

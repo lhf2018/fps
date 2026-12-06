@@ -67,8 +67,11 @@ export class RangeAudio {
     this.wet.connect(this.compressor);
     this.master = context.createGain();
     this.master.gain.value = .96;
+    this.volume = context.createGain();
+    this.volume.gain.value = 1;
+    this.volume.connect(destination);
     this.compressor.connect(this.master);
-    this.master.connect(destination);
+    this.master.connect(this.volume);
     // Player reports are close-mic and 20 dB quieter than a finished mix.
     // Drive them into a soft clipper, lift the low shelf and make up the level
     // instead of playing the dry take at unity.
@@ -96,7 +99,7 @@ export class RangeAudio {
     }
     this.playerClip.curve = clipCurve;
     this.playerReports.connect(this.playerShelf).connect(this.playerDrive).connect(this.playerOut).connect(this.playerClip);
-    this.playerClip.connect(destination);
+    this.playerClip.connect(this.volume);
     // Tap the space after the drive, like a finished weapon bus: the dry
     // recording is far too quiet for a pre-drive reverb send to be audible.
     this.playerSend = context.createGain();
@@ -126,6 +129,18 @@ export class RangeAudio {
     this.lastShot = null;
     this.duckUntil = 0;
     this.lastPlayerVoice = null;
+  }
+
+  setSpace(openness) {
+    const value = Math.min(1, Math.max(0, Number(openness) || 0));
+    const now = this.context.currentTime;
+    this.wet.gain.setTargetAtTime(.34 + .42 * value, now, .25);
+    this.playerSend.gain.setTargetAtTime(.62 + .58 * value, now, .25);
+  }
+
+  setVolume(value) {
+    const gain = Math.min(1, Math.max(0, Number(value) || 0));
+    this.volume.gain.setTargetAtTime(gain, this.context.currentTime, .03);
   }
 
   makeNoise(seconds) {

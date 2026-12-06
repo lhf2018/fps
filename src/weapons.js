@@ -4,6 +4,7 @@ const rifleHandling = {adsRate:18, adsSpread:.28, movingSpread:.9, falloffStart:
 export const weapons = {
   carbine: {
     ...rifleHandling,
+    recoilPattern: { up: [1, 1.05, 1.08, 1.14, 1.24, 1.36, 1.48, 1.6], side: [0, .16, -.2, .24, -.3, .36, -.42, .46] },
     label: '卡宾枪',
     damage: 39,
     interval: 100,
@@ -17,16 +18,19 @@ export const weapons = {
   },
   m4a1: {
     ...rifleHandling,
+    recoilPattern: { up: [.95, 1, 1.04, 1.1, 1.18, 1.28, 1.4, 1.5], side: [0, -.14, .18, -.22, .26, -.32, .36, -.4] },
     label:'M4A1', damage:35, interval:82, spread:.008, recoil:1.05,
     capacity:30, reserve:210, reload:1750, pellets:1, automatic:true,
   },
   l96: {
     ...rifleHandling,
+    recoilPattern: { up: [2.7], side: [.1] },
     label:'AWM', damage:300, lethalHit:true, interval:1080, boltCycle:950, spread:.003, recoil:2.6,
     capacity:5, reserve:35, reload:2400, pellets:1, automatic:false,
   },
   shotgun: {
     ...rifleHandling,
+    recoilPattern: { up: [2.5], side: [0] },
     label: '霰弹枪',
     // 12 gauge buckshot: full power inside the pattern's point-blank window,
     // then a steep drop past 30 m instead of the old gentle rifle-style ramp.
@@ -49,6 +53,7 @@ export const weapons = {
   },
   smg: {
     ...rifleHandling,
+    recoilPattern: { up: [.72, .78, .84, .9, .96, 1.04, 1.12, 1.2], side: [0, -.22, .26, -.3, .34, -.38, .42, -.46] },
     label: '冲锋枪', falloffStart:10, falloffLength:24,
     damage: 26,
     interval: 62,
@@ -62,6 +67,7 @@ export const weapons = {
   },
   pistol: {
     ...rifleHandling,
+    recoilPattern: { up: [1.4, 1.5, 1.6], side: [.1, -.12, .14] },
     label: '手枪', adsRate: 14, adsSpread: .3, movingSpread: .8, falloffStart: 8, falloffLength: 22,
     damage: 46,
     interval: 200,

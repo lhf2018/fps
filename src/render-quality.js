@@ -62,6 +62,7 @@ export function selectQuality(renderer, options) {
     antialias: options.get('aa') !== '0',
     reflection: options.get('reflection') !== '0',
     atmosphere: options.get('volume') === '1',
+    storm: options.get('weather') === 'storm',
     bloom: options.get('bloom')
       ? (options.get('bloom') === '1' ? (graded ? .30 : .20) : 0)
       : graded ? profile.bloom * 1.65 : profile.bloom,

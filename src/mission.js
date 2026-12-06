@@ -115,8 +115,19 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
       enemy.phase = 'dead';
       enemy.model.visible = enemy.tracer.visible = false;
     }
+    // Each deployment shuffles the three field tasks; their world props stay
+    // where they are, so the route through the yard changes between runs.
+    // The terminal briefing always comes first; the two follow-up tasks swap
+    // order so the route through the yard changes between deployments.
+    const tasks = objectives.slice(1, 3);
+    for (let i = tasks.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [tasks[i], tasks[j]] = [tasks[j], tasks[i]];
+    }
+    objectives.splice(1, 2, ...tasks);
     objectives.forEach(({ group }, i) => { group.visible = i < 3; });
-    objectives[1].group.userData.setAlarm(true);
+    objectives.find(objective => objective.name === '关闭警报')?.group.userData.setAlarm(true);
+    objectives.find(objective => objective.name === '读取终端')?.group.userData.setRead?.(false);
     for (const supply of supplies) {
       supply.readyAt = 0;
       supply.group.visible = true;
@@ -292,8 +303,10 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     if (objective < 3 && near(player, objectives[objective].group.position)) {
       const unlocked = time >= unlockAt[objective];
       if (!unlocked) return setMessage('等待本波最后一批敌机部署');
-      if (objective === 1) objectives[1].group.userData.setAlarm(false);
-      if (objective === 2) objectives[2].group.visible = false;
+      const completed = objectives[objective];
+      if (completed.name === '关闭警报') completed.group.userData.setAlarm(false);
+      if (completed.name === '读取终端') completed.group.userData.setRead?.(true);
+      if (completed.name === '收集电池') completed.group.visible = false;
       objective++;
       objectives[objective].group.visible = true;
       setMessage('下一目标 · ' + objectives[objective].name);

@@ -104,7 +104,8 @@ try {
     await page.waitForFunction(() => {
       const pixels = document.querySelector('#mission-map canvas').getContext('2d').getImageData(0,0,540,510).data;
       let count = 0;
-      for (let i=0; i<pixels.length; i+=4) if (pixels[i] === 157 && pixels[i+1] === 216 && pixels[i+2] === 236) count++;
+      const routeColors = new Set(['157,216,236', '237,150,105', '197,227,140']);
+      for (let i=0; i<pixels.length; i+=4) if (routeColors.has(pixels[i]+','+pixels[i+1]+','+pixels[i+2])) count++;
       return count > 120;
     });
     await screenshot(page,'verified-objective-route');
@@ -515,15 +516,18 @@ try {
       }
       waves.add(mission.wave);
       if (completeObjectives && mission.objective < 3 && mission.time >= 81 + 95 * mission.objective) {
-        const station = stations[mission.objective];
+        // Objectives are shuffled each deployment; travel to the live waypoint
+        // instead of assuming the old terminal/alarm/battery order.
+        const station = [mission.nextPoint.x, mission.nextPoint.z];
         if (!d.place(...station)) throw Error('Station is blocked: ' + station);
         if (d.stats().mission.hint !== '按 E ' + mission.task) throw Error('Missing interaction prompt');
         d.interact();
         d.stepTicks();
-        visited.push(d.stats().mission.objective);
-        if (mission.objective === 2) {
-          extractionArrivals = d.stats().mission.reinforcements;
-          if (!d.stats().mission.hint.includes('进入出发点的绿圈')) throw Error('Missing return guidance');
+        const after = d.stats().mission;
+        visited.push(after.objective);
+        if (after.objective === 3) {
+          extractionArrivals = after.reinforcements;
+          if (!after.hint.includes('进入出发点的绿圈')) throw Error('Missing return guidance');
         }
         d.place(0, 3.3);
       }

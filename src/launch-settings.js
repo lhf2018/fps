@@ -1,4 +1,10 @@
 import { battleTeamSizes, battleGoals, battleTimes } from './battle-rules.js';
+import { crosshairColors } from './game-settings.js';
+
+const numeric = (min, max, step) => Array.from(
+  { length: Math.round((max - min) / step) + 1 },
+  (_, index) => String(Number((min + index * step).toFixed(2))),
+);
 
 const values = {
   battleType: ['tdm', 'hardpoint'],
@@ -6,8 +12,10 @@ const values = {
   battleTime: battleTimes.map((option) => option.value),
   battleSize: battleTeamSizes.map(String),
   mode: ['training', 'mission', 'battle'],
+  rules: ['arcade', 'hardcore'],
   difficulty: ['normal', 'easy', 'hard'],
   light: ['night', 'day'],
+  weather: ['clear', 'storm'],
   primary: ['carbine', 'm4a1', 'l96', 'shotgun', 'smg'],
   pistol: ['standard', 'tactical'],
   melee: ['knife', 'stiletto', 'bowie'],
@@ -23,6 +31,23 @@ const values = {
   ssao: ['', '1', '0'],
   reflection: ['1', '0'],
   volume: ['0', '1'],
+  fov: numeric(60, 110, 1),
+  sensitivity: numeric(.2, 2, .05),
+  adsSensitivity: numeric(.2, 1.2, .05),
+  masterVolume: numeric(0, 1, .05),
+  crosshairScale: numeric(.6, 1.8, .1),
+  uiScale: numeric(.85, 1.15, .05),
+  crosshair: Object.keys(crosshairColors),
+};
+
+const defaults = {
+  fov: '78',
+  sensitivity: '1',
+  adsSensitivity: '0.7',
+  masterVolume: '0.8',
+  crosshairScale: '1',
+  uiScale: '1',
+  crosshair: 'white',
 };
 
 const settingsKey = 'range60.launch.v1';
@@ -38,7 +63,9 @@ export function readSettings(query = new URLSearchParams(location.search)) {
   for (const [key, allowed] of Object.entries(values)) {
     const requested = query.get(key)?.toLowerCase();
     const stored = saved[key] ?? (key === 'light' ? oldLight : undefined);
-    settings.set(key, allowed.includes(requested) ? requested : allowed.includes(stored) ? stored : allowed[0]);
+    settings.set(key, allowed.includes(requested) ? requested
+      : allowed.includes(stored) ? stored
+        : defaults[key] ?? allowed[0]);
   }
   if (query.has('debug')) settings.set('debug', '1');
   return settings;

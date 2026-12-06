@@ -174,7 +174,7 @@ export function createImpacts(scene, advanceDebris) {
       slot.mark.material.color.set(slot.hot ? 0xcac5ba : 0x91867b);
       slot.mark.material.opacity=1;
     }
-    slot.dustMaterial.color.set(surface==='soft' ? 0xc39062 : 0xb2b5ae);
+    slot.dustMaterial.color.set(slot.soldierDown ? 0x6f1c14 : surface==='soft' ? 0xc39062 : 0xb2b5ae);
     if(slot.hot) {
       pulse.position.copy(point).addScaledVector(normal,.15);
       pulse.intensity=.7;

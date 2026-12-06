@@ -9,6 +9,7 @@ export function createMissionProps(dockConcrete) {
   const edge = standard(0x252c2b, .77, .32);
   const latch = standard(0x8a8b76, .53, .61);
   const screen = new THREE.MeshStandardMaterial({ color: 0x6badbc, emissive: 0x5daec3, emissiveIntensity: .65 });
+  const screenRead = new THREE.MeshStandardMaterial({ color: 0x8fcfa2, emissive: 0x77e39a, emissiveIntensity: 1.15 });
   const light = new THREE.MeshStandardMaterial({ color: 0xd94f29, emissive: 0xf84c29, emissiveIntensity: .85 });
   const alarmIdle = standard(0x6b3c2b, .69, .12);
   const concrete = dockConcrete.clone();
@@ -85,16 +86,22 @@ export function createMissionProps(dockConcrete) {
       part(group, caseMetal, 0, .51, 0, .38, .80, .33);
       part(group, edge, 0, .91, 0, .46, .22, .39).rotation.x = -.17;
       if (isTerminal) {
-        part(group, screen, 0, .935, .198, .33, .127, .012).rotation.x = -.17;
+        const panel = part(group, screen, 0, .935, .198, .33, .127, .012);
+        panel.rotation.x = -.17;
         for (const x of [-.12, -.06, 0, .06, .12]) {
           part(group, latch, x, .842, .202, .036, .018, .013);
         }
+        group.userData.setRead = read => { panel.material = read ? screenRead : screen; };
       } else {
         const beacon = part(group, light, 0, 1.067, 0, .16, .093, .13);
         part(group, latch, 0, .91, .205, .14, .11, .015);
         const switchLamp = part(group, light, 0, .91, .221, .079, .068, .02);
+        const warning = new THREE.PointLight(0xff3b1f, 7, 6, 2);
+        warning.position.set(0, 1.08, .1);
+        group.add(warning);
         group.userData.setAlarm = active => {
           beacon.material = switchLamp.material = active ? light : alarmIdle;
+          warning.intensity = active ? 7 : 0;
         };
       }
       decal(group, stenciled, color, .33, .12).position.set(0, .63, .171);

@@ -9,12 +9,15 @@ const aimAt = new THREE.Vector3();
 export function resetBot(bot, time, random) {
   Object.assign(bot, {
     path: [], goal:null, replans:0, blockedFor:0, trajectory:[], observations:[],
+    role: bot.weapon === 'l96' ? 'sniper' : ['entry', 'anchor', 'flank', 'support'][bot.id % 4],
     nextPlan: time + random() * 0.65,
     nextFire: time + 0.5 + random(),
+    noiseTime: -Infinity, noiseUntil: 0, noiseRadius: 0,
     target: null,
     memory: null, lastSeen: -Infinity, strafeSide: bot.id%2 ? 1 : -1,
     readyWeight: 0, readyVelocity: 0, movingWeight: 0, turnGoal: bot.yaw, travelX:0, travelZ:1, cycleLength:1.28, nextPose:0,
     reloadEnds: 0, reloadProgress: 0, burst: 0,
+    grenades: 1, grenadeReady: time + 7 + random() * 8,
     rounds: weapons[bot.weapon].capacity,
     reserve: weapons[bot.weapon].reserve,
     gait: random() * 4,
@@ -25,6 +28,35 @@ export function resetBot(bot, time, random) {
 export function tickBot(bot, world, dt) {
   const { match, visible, route, shoot, random, open, footstep } = world;
   const t = match.time;
+  const segmentHitsCircle = (x1, z1, x2, z2, cx, cz, radius) => {
+    const vx = x2 - x1, vz = z2 - z1;
+    const length2 = vx * vx + vz * vz;
+    const t = length2 ? Math.max(0, Math.min(1, ((cx - x1) * vx + (cz - z1) * vz) / length2)) : 0;
+    const px = x1 + vx * t - cx, pz = z1 + vz * t - cz;
+    return px * px + pz * pz <= radius * radius;
+  };
+  const canSee = (bot, target) => {
+    const dx = target.x - bot.x, dz = target.z - bot.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance > 34) return false;
+    if (match.smokes?.some(cloud =>
+      cloud.until > performance.now() / 1000
+      && segmentHitsCircle(bot.x, bot.z, target.x, target.z, cloud.x, cloud.z, cloud.radius))) return false;
+    // A narrow forward cone plus a close peripheral bubble: a bot facing away
+    // no longer notices a player standing behind it.
+    if (distance > 3.2) {
+      const facing = Math.atan2(-dx, -dz);
+      const off = Math.atan2(Math.sin(facing - bot.yaw), Math.cos(facing - bot.yaw));
+      if (Math.abs(off) > 1.05) return false;
+    }
+    return visible(bot, target);
+  };
+  const hear = (bot, target) => {
+    const until = target.noiseUntil ?? -Infinity;
+    if (until < t || t - (target.noiseTime ?? -Infinity) > 2.4) return false;
+    const x = target.noiseX ?? target.x, z = target.noiseZ ?? target.z;
+    return Math.hypot(x - bot.x, z - bot.z) < (target.noiseRadius ?? 0);
+  };
   if (t >= bot.nextPlan) {
     bot.nextPlan = t + 0.7 + random() * 0.5;
     let best = Infinity,
@@ -33,10 +65,15 @@ export function tickBot(bot, world, dt) {
     for (const a of match.actors) {
       if (!a.alive || a.team === bot.team) continue;
       const d = Math.hypot(a.x - bot.x, a.z - bot.z);
-      const seen = d < 34 && visible(bot, a);
-      if (!seen && !(match.reconUntil?.[bot.team] > t)) continue;
+      const seen = canSee(bot, a);
+      const heard = !seen && hear(bot, a);
+      const shared = !seen && !heard && match.actors.some(ally =>
+        ally !== bot && ally.alive && ally.team === bot.team && ally.target === a
+        && ally.personallyVisible && t - ally.lastSeen < 1.4
+        && Math.hypot(ally.x - a.x, ally.z - a.z) < 30);
+      if (!seen && !heard && !shared && !(match.reconUntil?.[bot.team] > t)) continue;
       const alliesOnTarget=match.actors.reduce((n,ally)=>n+Number(ally!==bot && ally.alive && ally.team===bot.team && ally.target===a),0);
-      const cost = (seen ? 0 : 40) + d + Math.min(3,alliesOnTarget)*1.65 - (bot.target===a?3:0);
+      const cost = (seen ? 0 : heard ? 18 : shared ? 26 : 40) + d + Math.min(3,alliesOnTarget)*1.65 - (bot.target===a?3:0);
       if (cost < best) {
         best = cost;
         enemy = a;
@@ -47,11 +84,15 @@ export function tickBot(bot, world, dt) {
       bot.nextFire = Math.max(bot.nextFire, t + (0.18 + random() * 0.48) * world.reaction);
     bot.target = enemy;
     const eastPatrol = bot.x > 24 || (match.actors.length > 12 && bot.id % 4 === 3);
-    const lane = eastPatrol ? 38 : ((bot.id % 3) - 1) * 9;
-    let goal = { x: lane, z: -12 };
+    const lane = eastPatrol ? 38 : bot.role === 'flank' ? ((bot.id % 2) ? 15 : -15) : ((bot.id % 3) - 1) * 9;
+    let goal = { x: lane, z: bot.role === 'sniper' ? (bot.team === 'blue' ? -6 : -22) : -12 };
     if(enemy){
-      bot.memory={x:enemy.x,z:enemy.z};
-      bot.observations.push({source:sight?'vision':'recon',time:t,precision:sight?0:2,x:enemy.x,z:enemy.z});
+      const heard = !sight && hear(bot, enemy);
+      const precision = sight ? 0 : heard ? 2.4 : 1.8;
+      const mx = heard ? (enemy.noiseX ?? enemy.x) : enemy.x;
+      const mz = heard ? (enemy.noiseZ ?? enemy.z) : enemy.z;
+      bot.memory={x:mx,z:mz};
+      bot.observations.push({source:sight?'vision':heard?'sound':'recon',time:t,precision,x:mx,z:mz});
       if(bot.observations.length>12)bot.observations.shift();
       if(sight)bot.lastSeen=t;
       bot.teamKnownAt=t;bot.personallyVisible=sight;
@@ -79,7 +120,7 @@ export function tickBot(bot, world, dt) {
           goal = bot.cover = p;
         }
       }
-    } else if (sight && Math.hypot(enemy.x-bot.x,enemy.z-bot.z)<(bot.weapon === 'shotgun' ? 11 : bot.weapon === 'smg' ? 18 : 23)) {
+    } else if (sight && Math.hypot(enemy.x-bot.x,enemy.z-bot.z)<(bot.weapon === 'shotgun' ? 11 : bot.weapon === 'smg' ? 18 : bot.weapon === 'l96' ? 46 : 23)) {
       bot.phase='engage';
       const dx=bot.memory.x-bot.x,dz=bot.memory.z-bot.z,len=Math.max(.01,Math.hypot(dx,dz));
       const offset=bot.strafeSide*(1.2+random()*1.6);
@@ -122,7 +163,8 @@ export function tickBot(bot, world, dt) {
     const following=bot.path[1];
     const corner=following ? Math.abs(Math.atan2(following[0]-next[0],following[1]-next[1])-Math.atan2(dx,dz)) : 0;
     const cornerSpeed=corner>.7 && d<1.5 ? .55 : 1;
-    const scale = Math.min(1, (dt * cornerSpeed * strideFactor * (bot.phase==='engage'?1.75:3.1)) / Math.max(0.001, d));
+    const roleSpeed = bot.role === 'entry' ? 1.12 : bot.role === 'anchor' ? .84 : bot.role === 'sniper' ? .72 : bot.role === 'support' ? .92 : 1;
+    const scale = Math.min(1, (dt * cornerSpeed * strideFactor * roleSpeed * (bot.phase==='engage'?1.75:3.1)) / Math.max(0.001, d));
     const x = bot.x + dx * scale,
       z = bot.z + dz * scale;
     if (open(bot, x, z)) {
@@ -144,10 +186,23 @@ export function tickBot(bot, world, dt) {
     bot.turnGoal = Math.atan2(-dx, -dz);
   }
   const enemy = bot.target;
-  if(enemy?.alive && bot.personallyVisible && bot.phase==='engage')bot.turnGoal=Math.atan2(bot.x-enemy.x,bot.z-enemy.z);
+  if (bot.grenades > 0 && t >= bot.grenadeReady && enemy?.alive && !bot.personallyVisible && bot.memory) {
+    const lobDistance = Math.hypot(bot.memory.x - bot.x, bot.memory.z - bot.z);
+    if (lobDistance > 7 && lobDistance < 20 && world.botGrenade?.(bot, bot.memory.x, bot.memory.z)) {
+      bot.grenades--;
+      bot.grenadeReady = t + 16 + random() * 10;
+    }
+  }
+  if(enemy?.alive && bot.personallyVisible && (bot.phase==='engage' || bot.phase==='take-cover' || bot.phase==='retreat')) {
+    bot.turnGoal=Math.atan2(bot.x-enemy.x,bot.z-enemy.z);
+  } else if (!enemy && !next) {
+    // Idle sentries sweep their arc instead of staring at a fixed heading.
+    bot.turnGoal += Math.sin(t * .7 + bot.id * 2.3) * dt * 1.15;
+  }
   const turn=Math.atan2(Math.sin(bot.turnGoal-bot.yaw),Math.cos(bot.turnGoal-bot.yaw));
   bot.yaw+=THREE.MathUtils.clamp(turn,-dt*5.8,dt*5.8);
-  if (enemy?.alive && Math.abs(turn)<.22 && t >= bot.nextFire && bot.phase === 'engage' && visible(bot, enemy)) {
+  const peeking = bot.phase !== 'take-cover' || bot.peekOut;
+  if (enemy?.alive && Math.abs(turn)<.22 && t >= bot.nextFire && (bot.phase === 'engage' || (bot.phase === 'take-cover' && peeking)) && visible(bot, enemy)) {
     const weapon = weapons[bot.weapon];
     const error = world.reaction * (0.17 + Math.hypot(bot.x - enemy.x, bot.z - enemy.z) * 0.024);
     bot.model.root.position.set(bot.x,0,bot.z);
@@ -195,7 +250,10 @@ export function tickBot(bot, world, dt) {
   bot.reloadProgress = t < bot.reloadEnds ? 1 - (bot.reloadEnds - t) * 1000 / weapons[bot.weapon].reload : 0;
   readySpring(bot, bot.phase === 'engage' || t - bot.lastShot < 1.2, dt);
   const kneel = Math.max(0,Math.min(1,(bot.downUntil-t)*5));
-  bot.crouch = THREE.MathUtils.damp(bot.crouch,Math.max(bot.phase === 'take-cover' ? .65 : 0,kneel*1.8),16,dt);
+  const peekCycle = Math.sin(t * 2.15 + bot.id * 1.7);
+  bot.peekOut = bot.phase !== 'take-cover' || peekCycle > .55;
+  const coverCrouch = bot.phase === 'take-cover' ? .78 - .66 * Math.max(0, peekCycle) : 0;
+  bot.crouch = THREE.MathUtils.damp(bot.crouch,Math.max(coverCrouch,kneel*1.8),16,dt);
   model.showFlash(t - bot.lastShot < 0.06);
   if (t >= (bot.nextPose ?? 0)) {
     bot.nextPose = t + (bot.movingWeight>.02 ? 1/30-.00001 : .075);

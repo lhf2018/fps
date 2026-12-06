@@ -237,7 +237,9 @@ addEventListener('resize',()=>{
   camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight,false);
 });
-measure(); selectWeapon('carbine');
+measure();
+const requestedWeapon = new URLSearchParams(location.search).get('weapon');
+selectWeapon(labels[requestedWeapon] ? requestedWeapon : 'carbine');
 window.viewer = {
   weapon: id => selectWeapon(id),
   view: v => { viewName=v; frameView(); },

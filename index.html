@@ -14,9 +14,29 @@
           <p class="launch-brand">RANGE 60</p>
           <h1 id="title">码头靶场</h1>
           <form id="launch-settings" action="./play.html" method="get">
-            <section data-page="home" class="menu-list">
-              <button type="button" data-go="modes"><span class="entry"><span class="entry-title">单人游戏</span><small>训练 / 撤离 / 热点 / 竞技</small></span></button>
-              <button type="button" data-go="graphics"><span class="entry"><span class="entry-title">画面设置</span><small>光线 / 画质</small></span></button>
+            <section data-page="home" hidden>
+              <div class="profile-card" id="profile-card">
+                <div class="profile-head"><span>干员档案</span><b id="profile-level">LV 1</b></div>
+                <div class="profile-xp"><i id="profile-xp-bar"></i></div>
+                <p id="profile-xp-label">0 / 90 XP</p>
+                <div class="profile-stats">
+                  <span>撤离 <b id="profile-wins">0</b></span>
+                  <span>击杀 <b id="profile-kills">0</b></span>
+                  <span>K/D <b id="profile-kd">0.00</b></span>
+                </div>
+              </div>
+              <div class="menu-list">
+                <button type="button" data-go="modes"><span class="entry"><span class="entry-title">单人游戏</span><small>训练 / 撤离 / 热点 / 竞技</small></span></button>
+                <button type="button" data-go="records"><span class="entry"><span class="entry-title">战绩与档案</span><small>等级 / 最近对局</small></span></button>
+                <button type="button" data-go="graphics"><span class="entry"><span class="entry-title">画面设置</span><small>光线 / 画质 / 操控</small></span></button>
+              </div>
+            </section>
+            <section data-page="records" hidden>
+              <div class="records-summary" id="records-summary"></div>
+              <div class="records-list" id="contracts"></div>
+              <div class="records-list" id="recent-battles"></div>
+              <div class="records-list" id="mission-records"></div>
+              <p class="records-note">最近 32 局团队竞技保存在本机；撤离记录按难度累计。</p>
             </section>
             <section data-page="modes" class="menu-list" hidden>
               <button type="button" data-mode="training"><span class="entry"><span class="entry-title">60 秒训练</span><small>悬浮靶</small></span></button>
@@ -145,6 +165,13 @@
                       <label class="seg"><input type="radio" name="difficulty" value="hard"><span>困难</span></label>
                     </div>
                   </div>
+                  <div class="option-field" id="rules-label" hidden>
+                    <span class="option-label">规则</span>
+                    <div class="segmented" role="radiogroup" aria-label="规则">
+                      <label class="seg"><input type="radio" name="rules" value="arcade"><span>竞技</span></label>
+                      <label class="seg"><input type="radio" name="rules" value="hardcore"><span>真实</span></label>
+                    </div>
+                  </div>
                   <div class="option-field" id="battle-goal-label" hidden>
                     <span class="option-label">得分目标</span>
                     <div class="segmented" id="battle-goal-group" role="radiogroup" aria-label="得分目标"></div>
@@ -170,6 +197,7 @@
                   <span data-battle><kbd>Tab</kbd> 计分板</span><span data-battle><kbd>F</kbd> 跳过回放</span>
                 </div>
               </details>
+              <a class="model-link" href="./weapon-viewer.html?weapon=carbine" target="_blank" rel="noopener">在 3D 检视器中查看枪模</a>
               <button id="launch" type="submit">开始训练</button>
                 </div>
               </div>
@@ -180,6 +208,11 @@
                 <label><input type="radio" name="light" value="day"> 白天</label>
                 <label><input type="radio" name="light" value="night" checked> 夜晚</label>
               </fieldset>
+              <fieldset id="weather-mode">
+                <legend>天气</legend>
+                <label><input type="radio" name="weather" value="clear" checked> 晴朗</label>
+                <label><input type="radio" name="weather" value="storm"> 暴雨</label>
+              </fieldset>
               <div class="graphics-options">
                 <label>画质 <select name="quality"><option value="">自动</option><option value="performance">性能</option><option value="medium">中</option><option value="high">高</option><option value="ultra">超高</option></select></label>
                 <label>抗锯齿 <select name="aa"><option value="1">开</option><option value="0">关</option></select></label>
@@ -189,6 +222,18 @@
                 <label>湿地反射 <select name="reflection"><option value="1">开</option><option value="0">关</option></select></label>
                 <label>远景雾 <select name="volume"><option value="0">低</option><option value="1">高</option></select></label>
               </div>
+              <fieldset id="gameplay-settings">
+                <legend>操控与界面</legend>
+                <div class="setting-grid">
+                  <label class="setting-row"><span>视野</span><input type="range" name="fov" min="60" max="110" step="1" value="78"><output>78°</output></label>
+                  <label class="setting-row"><span>鼠标灵敏度</span><input type="range" name="sensitivity" min="0.2" max="2" step="0.05" value="1"><output>1.00×</output></label>
+                  <label class="setting-row"><span>开镜灵敏度</span><input type="range" name="adsSensitivity" min="0.2" max="1.2" step="0.05" value="0.7"><output>0.70×</output></label>
+                  <label class="setting-row"><span>主音量</span><input type="range" name="masterVolume" min="0" max="1" step="0.05" value="0.8"><output>80%</output></label>
+                  <label class="setting-row"><span>准星大小</span><input type="range" name="crosshairScale" min="0.6" max="1.8" step="0.1" value="1"><output>1.0×</output></label>
+                  <label class="setting-row"><span>界面缩放</span><input type="range" name="uiScale" min="0.85" max="1.15" step="0.05" value="1"><output>1.00×</output></label>
+                  <label class="setting-row"><span>准星颜色</span><select name="crosshair"><option value="white">白色</option><option value="green">绿色</option><option value="amber">琥珀</option><option value="cyan">青色</option><option value="magenta">品红</option></select><output></output></label>
+                </div>
+              </fieldset>
             </section>
             <button type="button" class="menu-back" hidden>返回</button>
           </form>

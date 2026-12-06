@@ -250,9 +250,27 @@ export async function loadDockSoldiers() {
   const shadowPlane = new THREE.PlaneGeometry(.89, .68);
   const rifleTemplate = rifle();
   for(const key of ['muzzle','flash','magazine']) rifleTemplate[key].name = 'rig-' + key;
-  function createSoldier(shotgun = null) {
+  const teamTint = {
+    blue: new THREE.Color(0.60, 0.76, 1.0),
+    red: new THREE.Color(1.0, 0.74, 0.56),
+  };
+  const teamCover = {
+    blue: new THREE.Color(0x67839c),
+    red: new THREE.Color(0xb08460),
+  };
+  function createSoldier(shotgun = null, team = 'red') {
     const root = new THREE.Group();
     const model = clone(scene);
+    const tint = teamTint[team] ?? teamTint.blue;
+    // Clone fabrics per soldier so the two teams read differently at distance
+    // without tinting faces, hands or the weapon.
+    model.traverse(mesh => {
+      if (!mesh.isMesh || !mesh.material || /Head|Eye/i.test(mesh.material.name)) return;
+      mesh.material = mesh.material.clone();
+      if (/Pads|Puches|Plate|Mil_Suit_R5$|Mil_Suit_R5\./i.test(mesh.material.name)) {
+        mesh.material.color.multiply(tint);
+      }
+    });
     model.scale.multiplyScalar(scale);
     model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
     const baseHeight = model.position.y;
@@ -276,8 +294,13 @@ export async function loadDockSoldiers() {
       const bounds = new THREE.Box3().setFromObject(cap,true);
       const center = bounds.getCenter(new THREE.Vector3());
       const size = bounds.getSize(new THREE.Vector3());
-      const helmet = new THREE.Mesh(shell,helmetCover);
-      helmet.add(new THREE.Mesh(binding,bindingMaterial));
+      const cover = helmetCover.clone();
+      cover.color.lerp(teamCover[team] ?? teamCover.blue, .82);
+      const helmet = new THREE.Mesh(shell,cover);
+      const band = bindingMaterial.clone();
+      band.color.set(team === 'red' ? 0xe06a4c : 0x4d9de0);
+      band.emissive?.set(team === 'red' ? 0x38130b : 0x08243d);
+      helmet.add(new THREE.Mesh(binding, band));
       const mount=new THREE.Mesh(mountShape,helmetTrim);
       mount.position.set(0,.35,.86);
       mount.rotation.x=-.24;
@@ -319,7 +342,7 @@ export async function loadDockSoldiers() {
         weapon.flash.visible = false;
       },
       get fallAngle() { return body.rotation.x; },
-      fall(amount, sign) {
+      fall(amount, sign, variant = 0) {
         if(!falling) for(const joint of fold) joint.start.copy(joint.bone.quaternion);
         falling=true;
         const [pitch,roll,twist,foldWeight,height] = fallClip(amount, fallFrame);
@@ -327,8 +350,13 @@ export async function loadDockSoldiers() {
           bone.quaternion.copy(start);
           bone.rotateX(bend*foldWeight);
         }
-        body.rotation.set(pitch, sign * twist, sign * roll);
-        body.position.y = height;
+        // Three crumple profiles keep repeated deaths from looking cloned:
+        // straight back, a shoulder-first twist, and a heavier forward slump.
+        const pitchScale = variant === 1 ? .82 : variant === 2 ? 1.12 : 1;
+        const twistScale = variant === 1 ? 1.35 : variant === 2 ? .78 : 1;
+        const rollScale = variant === 1 ? 1.18 : variant === 2 ? .9 : 1;
+        body.rotation.set(pitch * pitchScale, sign * twist * twistScale, sign * roll * rollScale);
+        body.position.y = height * (variant === 1 ? .94 : 1);
         model.position.y = baseHeight;
         weapon.flash.visible = false;
       },

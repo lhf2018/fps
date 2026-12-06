@@ -16,6 +16,7 @@ import { createDock, dockBounds } from './dock-scene.js';
 import { createTargetFragments } from './target-fragments.js';
 import { createTrainingTarget } from './training-target.js';
 import { createDroneExplosions } from './drone-explosions.js';
+import { createThrowables } from './throwables.js';
 import { createImpacts } from './impacts.js';
 import { createDebrisPhysics } from './debris-physics.js';
 import { selectQuality, createPipeline } from './render-quality.js';
@@ -23,6 +24,15 @@ import { loadDockSoldiers } from './dock-soldiers.js';
 import { createMission, missionSeconds, weapons } from './mission.js';
 import { createMissionGuide } from './mission-guide.js';
 import { letBrowserPaint } from './loading-frame.js';
+import {
+  applyGameplaySettings, createSettingRow, crosshairColors, gameplayDefaults, gameplayFields,
+  readGameplaySettings,
+} from './game-settings.js';
+import { saveSettings } from './launch-settings.js';
+import {
+  assignKeybind, keybindActions, keybindDefaults, keyLabel, readKeybinds, saveKeybinds,
+} from './keybinds.js';
+import { levelColors, profileSummary, unlockedCrosshair } from './progression.js';
 
 const range = document.querySelector('#range');
 const overlay = document.querySelector('#overlay');
@@ -49,6 +59,7 @@ const armorBar = document.querySelector('#armor-bar');
 const healthValue = document.querySelector('#health-value');
 const armorValue = document.querySelector('#armor-value');
 const reloadHint = document.querySelector('#reload-hint');
+const ammoMode = document.querySelector('#ammo-mode');
 const leaveMission = document.querySelector('#leave-mission');
 const damageFx = document.querySelector('#damage');
 const reserveLabel = document.querySelector('#reserve');
@@ -56,6 +67,16 @@ const ammoLabel = document.querySelector('#ammo');
 const hit = document.querySelector('#hit');
 const hurtDir = document.querySelector('#hurt-dir');
 const impactFx = document.querySelector('#impact-fx');
+const flashbangFx = document.querySelector('#flashbang');
+const lightningFx = document.querySelector('#lightning');
+const throwablesPanel = document.querySelector('#throwables');
+const throwableKey = document.querySelector('#throwable-key');
+const throwableName = document.querySelector('#throwable-name');
+const throwableCount = document.querySelector('#throwable-count');
+const tutorialEl = document.querySelector('#tutorial');
+const tutorialText = document.querySelector('#tutorial-text');
+const tutorialProgress = document.querySelector('#tutorial-progress');
+const tutorialRestart = document.querySelector('#tutorial-restart');
 const roundLength = 60_000;
 const flashDuration = 42;
 const fixedStep = 1 / 60;
@@ -83,7 +104,11 @@ export async function startGame(settings, progress) {
   const teamSize = battleTeamSize(settings.get('battleSize'));
   const selectedDifficulty = settings.get('difficulty');
   const daylightMode = settings.get('light');
+  const gameplay = readGameplaySettings(settings);
+  applyGameplaySettings(gameplay, range);
+  const binds = readKeybinds();
   const battleSpec = resolveBattle(settings.get('battleType'), settings.get('battleGoal'), settings.get('battleTime'));
+  battleSpec.hardcore = settings.get('rules') === 'hardcore';
   const missionTitle = selectedMode === 'battle' ? (battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
   await progress(12, '正在初始化 3D 渲染');
   const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -100,7 +125,8 @@ export async function startGame(settings, progress) {
   const canvas = renderer.domElement;
   range.prepend(canvas);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(world.fov, 1, world.near, world.far);
+  let baseFov = gameplay.fov;
+  const camera = new THREE.PerspectiveCamera(baseFov, 1, world.near, world.far);
   camera.rotation.order = 'YXZ';
   scene.add(camera);
   let completed = 15;
@@ -126,7 +152,7 @@ export async function startGame(settings, progress) {
       }),
     preloadedReports,
   ]);
-  const { ground, obstacles, targetMaterial, rainTime, updateHarbor, disposeEnvironment } = dock;
+  const { ground, obstacles, lamps, targetMaterial, rainTime, updateHarbor, disposeEnvironment } = dock;
   const { model: blaster, setVariant, setPistolVariant, setWeapon, poseReload, meleeStrike, setRigDebug, rig, sightCenter, dot, flash } = viewmodel;
   await progress(76, '正在组装任务和界面');
 
@@ -136,6 +162,10 @@ export async function startGame(settings, progress) {
   const advanceDebris = createDebrisPhysics(obstacles, ground.position.y);
   const impacts = createImpacts(transient, advanceDebris);
   const explosions = createDroneExplosions(transient, advanceDebris);
+  const throwables = createThrowables(scene, obstacles, {
+    onExplode(kind, x, y, z, owner) { throwableExploded(kind, x, y, z, owner); },
+    onFlash(x, y, z) { flashbangBurst(x, y, z); },
+  });
   const fragments = createTargetFragments(transient, target, advanceDebris);
   transient.add(target, flash.light, ...flash.smoke);
   transient.traverse(object => object.layers.set(directViewLayer));
@@ -154,15 +184,15 @@ export async function startGame(settings, progress) {
   // A dedicated three-point rig for the first-person weapon and hands. These
   // lights live on layer 1 only, so the dock, soldiers and reflections keep
   // their own daylight and do not receive a studio key from the player's face.
-  const weaponKey = new THREE.PointLight(0xfff2dd, quality.lighting ? .68 : 0, 1.20, 2);
+  const weaponKey = new THREE.PointLight(0xfff2dd, quality.lighting ? .50 : 0, 1.20, 2);
   weaponKey.position.set(-.27, .17, -.22);
   weaponKey.layers.set(1);
   camera.add(weaponKey);
-  const weaponFill = new THREE.PointLight(0xb9d6ee, quality.lighting ? .32 : 0, 1.30, 2);
+  const weaponFill = new THREE.PointLight(0xb9d6ee, quality.lighting ? .24 : 0, 1.30, 2);
   weaponFill.position.set(.29, .015, -.34);
   weaponFill.layers.set(1);
   camera.add(weaponFill);
-  const weaponRim = new THREE.PointLight(0xffd3a2, quality.lighting ? .38 : 0, 1.05, 2);
+  const weaponRim = new THREE.PointLight(0xffd3a2, quality.lighting ? .30 : 0, 1.05, 2);
   weaponRim.position.set(.02, .17, -.62);
   weaponRim.layers.set(1);
   camera.add(weaponRim);
@@ -171,26 +201,25 @@ export async function startGame(settings, progress) {
   // as a light source reflected on the steel.
   // A soft front fill reads the flats of the receiver without bleaching the
   // blued steel to chrome.
-  const weaponFace = new THREE.PointLight(0xffe7cc, quality.lighting ? .19 : 0, 1.55, 2);
+  const weaponFace = new THREE.PointLight(0xffe7cc, quality.lighting ? .12 : 0, 1.55, 2);
   weaponFace.position.set(.055, .020, -.235);
   weaponFace.layers.set(1);
   camera.add(weaponFace);
   RectAreaLightUniformsLib.init();
-  const weaponSoftbox = new THREE.RectAreaLight(0xfff1dc, 4.6, .55, .30);
+  const weaponSoftbox = new THREE.RectAreaLight(0xfff1dc, 2.7, .55, .30);
   weaponSoftbox.position.set(-.28, .30, -.28);
   weaponSoftbox.lookAt(0, 0, -.52);
   weaponSoftbox.layers.set(1);
   camera.add(weaponSoftbox);
-  const weaponSoftboxCool = new THREE.RectAreaLight(0xc9e0ff, 1.8, .30, .20);
+  const weaponSoftboxCool = new THREE.RectAreaLight(0xc9e0ff, 1.1, .30, .20);
   weaponSoftboxCool.position.set(.44, .10, -.30);
   weaponSoftboxCool.lookAt(0, 0, -.52);
   weaponSoftboxCool.layers.set(1);
   camera.add(weaponSoftboxCool);
-  // Night keeps the rig, but at a level that still belongs under the dock lamps.
-  const weaponLightScale = daylightMode === 'day' ? 1 : .62;
-  for (const light of [viewmodelLight, weaponKey, weaponFill, weaponRim, weaponFace, weaponSoftbox, weaponSoftboxCool]) {
-    light.intensity *= weaponLightScale;
-  }
+  // Night starts dim and brightens only when the player walks under a practical
+  // lamp; this keeps the weapon inside the scene's exposure instead of pasted on.
+  const weaponLightRig = [viewmodelLight, weaponKey, weaponFill, weaponRim, weaponFace, weaponSoftbox, weaponSoftboxCool];
+  const weaponLightBase = weaponLightRig.map(light => light.intensity);
   camera.layers.enable(directViewLayer);
   const reflection = createDockReflection(renderer, scene, ground, quality);
   const pipeline = createPipeline(renderer, scene, camera, quality);
@@ -291,6 +320,7 @@ export async function startGame(settings, progress) {
   let battleHud;
   let battle;
   let renderKillerView;
+  let nextMissionWeapon = '';
   let deathTransition = null;
   const sampleFall = firstPersonFall.sampler();
   const fallFrame = [];
@@ -345,7 +375,9 @@ export async function startGame(settings, progress) {
   }
   function prepareBattle() {
     return battle ??= createBattleMode({scene, concrete:dock.concrete, obstacles, route:mission.walkingRoute,
-      staticHit, makeSoldier:weapon=>soldiers.createSoldier(viewmodel.worldWeapon(weapon)), worldWeapon: viewmodel.worldWeapon, random:()=>random(),
+      staticHit, makeSoldier:(weapon, team)=>soldiers.createSoldier(
+        weapon === 'shotgun' ? viewmodel.worldWeapon(weapon) : null, team,
+      ), worldWeapon: viewmodel.worldWeapon, random:()=>random(),
       onBotStep(bot) {
         const dx = bot.x - player.x, dz = bot.z - player.z;
         const d = Math.hypot(dx, dz);
@@ -354,6 +386,19 @@ export async function startGame(settings, progress) {
         const nearRail = Math.hypot(bot.x - 4.85, bot.z + 4.5) < 1.85;
         const surface = isPuddle(bot.x, bot.z) ? 'step-water' : nearRail ? 'step-metal' : 'step-concrete';
         playSound(surface, .42 / (1 + d * .14), pan);
+      },
+      onBotGrenade(bot, x, z) {
+        const origin = new THREE.Vector3(bot.x, 1.3, bot.z);
+        const direction = new THREE.Vector3(x - bot.x, 1.4, z - bot.z).normalize();
+        return Boolean(throwables.throwable('frag', origin, direction, bot.id));
+      },
+      onNearMiss(dx, dz, strength) {
+        const d = Math.max(1, Math.hypot(dx, dz));
+        const pan = THREE.MathUtils.clamp(
+          (dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / d, -1, 1,
+        );
+        playSound('whiz', .25 + strength * .55, pan);
+        suppression = Math.min(1, suppression + strength * .55);
       },
       onSpawn(a) {
         if (battleHud.respawnWeapon) {
@@ -392,7 +437,17 @@ export async function startGame(settings, progress) {
         if(e.type === 'death' && e.actor === 0){
           playSound('battle-death');
           battleHud.openLoadout(slots[0] || weaponId);
+          battleHud.callout('蓝队：玩家阵亡');
           beginDeath(clip, battle.player.hitSide);
+        }
+        if (e.type === 'kill') {
+          const killer = battle.match.actors[e.actor];
+          if (killer && killer.id !== 0 && killer.team === battle.player.team) {
+            battleHud.callout(killer.name + '：目标清除');
+            if (killer.stats.streak > 1 && killer.stats.streak % 3 === 0) {
+              battleHud.callout('侦察在线 · 全队 6 秒');
+            }
+          }
         }
         if(e.type === 'damage' && e.target === 0) {
           damageFx.animate([{opacity:.7},{opacity:0}],{duration:240});
@@ -459,8 +514,9 @@ export async function startGame(settings, progress) {
   const movement = new THREE.Vector2();
   ray.far = camera.far;
   const playerRadius = world.radius;
-  const crouchKeys = ['KeyC', 'ControlLeft', 'ControlRight'];
-  const wantsToCrouch = () => crouchKeys.some(code => keys.has(code));
+  const crouchKeys = () => [binds.crouch, 'ControlLeft', 'ControlRight'].filter(Boolean);
+  const wantsToCrouch = () => crouchKeys().some(code => keys.has(code));
+  let heldKeys = new Set();
   let eyeHeight = standingHeight;
   let jumpHeight = 0;
   let grounded = true;
@@ -511,7 +567,12 @@ export async function startGame(settings, progress) {
   let shots = 0;
   let lockRequest;
   let lookPitch = 0;
+  let lookYaw = 0;
   let recoilPitch = 0;
+  let recoilYaw = 0;
+  let shotFresh = false;
+  let lastShotTime = -Infinity;
+  let suppression = 0;
   let refilledAt = 0;
   let nextShot = 0;
   let meleeLockedUntil = 0;
@@ -529,7 +590,15 @@ export async function startGame(settings, progress) {
   let kick = 0;
   let flashStarted = -Infinity;
   let kickVelocity = 0;
-  let burstHeat = 0, bufferedTriggerUntil = 0;
+  let burstHeat = 0, burstShots = 0, bufferedTriggerUntil = 0;
+  const throwableOrder = ['frag', 'smoke', 'flash'];
+  const throwableCounts = { frag: 2, smoke: 2, flash: 1 };
+  let throwableIndex = 0;
+  let nextThrowable = false, nextCycleThrowable = false;
+  let nextLightning = 7000 + Math.random() * 12000;
+  let nextSpaceCheck = 0;
+  let nextRipple = 0;
+  const ripplePoint = new THREE.Vector3(), rippleNormal = new THREE.Vector3(0, 1, 0);
   const muzzleMotion = {};
   const turnLag = new THREE.Vector2();
   let breath = 0;
@@ -551,7 +620,14 @@ let shellsInserted = 0;
   }
 
   function playerFoley(name, gain = 1) {
-    if (activeMode === 'battle') battle.recordFoley(name, gain);
+    if (activeMode === 'battle') {
+      battle.recordFoley(name, gain);
+      if (battle.player?.alive) {
+        if (name.startsWith('step-')) battle.noise(player.x, player.z, name === 'step-water' ? 9 : 12);
+        else if (name === 'jump' || name === 'land') battle.noise(player.x, player.z, name === 'land' ? 16 : 9);
+        else if (/^(reload|shotgun-|weapon-)/.test(name)) battle.noise(player.x, player.z, 7);
+      }
+    }
     playSound(name, gain);
   }
 
@@ -559,9 +635,145 @@ let shellsInserted = 0;
     if (element.textContent !== value) element.textContent = value;
   }
 
+  const pauseSettings = document.querySelector('#pause-settings');
+  const settingsGrid = document.querySelector('#pause-settings-grid');
+  const settingsReset = document.querySelector('#settings-reset');
+  const settingRows = new Map();
+  let crosshairSelect;
+  function persistGameplay() {
+    for (const field of gameplayFields) settings.set(field.key, String(gameplay[field.key]));
+    settings.set('crosshair', gameplay.crosshair);
+    saveSettings(settings);
+  }
+  function setGameplay(key, value) {
+    gameplay[key] = value;
+    if (key === 'fov') {
+      baseFov = value;
+      if (state !== 'playing') {
+        camera.fov = value;
+        camera.updateProjectionMatrix();
+      }
+    }
+    if (key === 'masterVolume') sound?.setVolume(value);
+    applyGameplaySettings(gameplay, range);
+    persistGameplay();
+  }
+  function syncSettingRow(field, value) {
+    const row = settingRows.get(field.key);
+    if (!row) return;
+    const input = row.querySelector('input');
+    const output = row.querySelector('output');
+    input.value = value;
+    output.textContent = field.percent ? Math.round(value * 100) + '%'
+      : Number(value).toFixed(field.digits ?? 0) + (field.suffix ?? '');
+  }
+  for (const field of gameplayFields) {
+    const row = createSettingRow(field, gameplay[field.key], value => setGameplay(field.key, value));
+    settingRows.set(field.key, row);
+    settingsGrid.append(row);
+  }
+  {
+    const row = document.createElement('label');
+    row.className = 'setting-row';
+    const caption = document.createElement('span');
+    caption.textContent = '准星颜色';
+    const select = document.createElement('select');
+    const level = profileSummary().level;
+    for (const [key, color] of Object.entries(crosshairColors)) {
+      const option = document.createElement('option');
+      option.value = key;
+      const unlocked = unlockedCrosshair(key, level);
+      option.disabled = !unlocked;
+      option.textContent = color.label + (unlocked ? '' : ' · LV ' + (levelColors[key] ?? 1));
+      select.append(option);
+    }
+    if (!unlockedCrosshair(gameplay.crosshair, level)) {
+      gameplay.crosshair = 'white';
+      settings.set('crosshair', 'white');
+    }
+    select.value = gameplay.crosshair;
+    select.addEventListener('change', () => {
+      crosshairSelect.output.textContent = crosshairColors[select.value].label;
+      setGameplay('crosshair', select.value);
+    });
+    const output = document.createElement('output');
+    output.textContent = crosshairColors[gameplay.crosshair].label;
+    row.append(caption, select, output);
+    crosshairSelect = { select, output };
+    settingsGrid.append(row);
+  }
+  settingsReset.addEventListener('click', () => {
+    for (const field of gameplayFields) {
+      const value = gameplayDefaults[field.key];
+      syncSettingRow(field, value);
+      setGameplay(field.key, value);
+    }
+    crosshairSelect.select.value = gameplayDefaults.crosshair;
+    crosshairSelect.output.textContent = crosshairColors[gameplayDefaults.crosshair].label;
+    setGameplay('crosshair', gameplayDefaults.crosshair);
+  });
+  const keybindGrid = document.querySelector('#keybind-grid');
+  const keybindReset = document.querySelector('#keybind-reset');
+  const keybindButtons = new Map();
+  function refreshKeybinds() {
+    for (const action of keybindActions) {
+      const button = keybindButtons.get(action.key);
+      if (button) {
+        button.textContent = keyLabel(binds[action.key]);
+        button.classList.remove('listening');
+      }
+    }
+    updateThrowables();
+  }
+  function listenForKey(action) {
+    keybindListening = action;
+    const button = keybindButtons.get(action);
+    button.textContent = '按下新键…';
+    button.classList.add('listening');
+  }
+  for (const action of keybindActions) {
+    const row = document.createElement('div');
+    row.className = 'keybind-row';
+    const caption = document.createElement('span');
+    caption.textContent = action.label;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'keybind-key';
+    button.textContent = keyLabel(binds[action.key]);
+    button.addEventListener('click', () => listenForKey(action.key));
+    keybindButtons.set(action.key, button);
+    row.append(caption, button);
+    keybindGrid.append(row);
+  }
+  window.addEventListener('keydown', event => {
+    if (!keybindListening) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.code !== 'Escape' && assignKeybind(binds, keybindListening, event.code)) {
+      saveKeybinds(binds);
+      rebuildHeldKeys();
+      refreshKeybinds();
+    } else {
+      refreshKeybinds();
+    }
+    keybindListening = null;
+  }, true);
+  keybindReset.addEventListener('click', () => {
+    Object.assign(binds, keybindDefaults);
+    saveKeybinds(binds);
+    rebuildHeldKeys();
+    refreshKeybinds();
+  });
+  pauseSettings.hidden = false;
+
   function updateAmmo() {
     const name = !weaponId ? '空手' : activeMode !== 'training' ? weapon.label : '弹匣';
     writeText(ammoLabel.previousElementSibling, name);
+    const mode = !weaponId || weapon.melee ? '近战'
+      : weapon.boltCycle ? '栓动' : weapon.pumpCycle ? '泵动' : weapon.automatic ? '自动' : '半自动';
+    writeText(ammoMode, mode);
+    const low = Boolean(weaponId) && !weapon.melee && ammo <= Math.ceil(weapon.capacity * .25);
+    ammoLabel.closest('.ammo')?.classList.toggle('low-ammo', low);
     if (!weaponId || weapon.melee) {
       writeText(ammoLabel, '—');
       writeText(reserveLabel, '');
@@ -569,6 +781,114 @@ let shellsInserted = 0;
     }
     writeText(ammoLabel, refilledAt ? '…' : String(ammo).padStart(2, '0'));
     writeText(reserveLabel, ' / ' + (activeMode !== 'training' ? reserves[weaponId] : weapon.capacity));
+  }
+
+  const tutorialSteps = [
+    { text: '用 WASD 移动，走到掩体后再继续。', done: () => player.distanceTo(tutorialOrigin) > 1.6 },
+    { text: '向靶子射击：鼠标左键开火。', done: () => shots > 0 },
+    { text: '按住鼠标右键进入瞄准，准星会收拢。', done: () => aim > .72 },
+    { text: '按 R 换弹；实战中弹匣打空会自动换弹。', done: () => tutorialReloads > 0 },
+    { text: '击碎 3 个悬浮靶，完成本轮基础训练。', done: () => score >= 3 },
+  ];
+  let tutorialDone = false;
+  try { tutorialDone = localStorage.getItem('range60.tutorial.v1') === 'done'; } catch { /* defaults */ }
+  let tutorialStep = 0, tutorialReloads = 0;
+  const tutorialOrigin = new THREE.Vector3();
+  function renderTutorial() {
+    const step = tutorialSteps[tutorialStep];
+    tutorialEl.hidden = !step;
+    if (!step) return;
+    tutorialText.textContent = step.text;
+    tutorialProgress.textContent = (tutorialStep + 1) + ' / ' + tutorialSteps.length;
+  }
+  function startTutorial() {
+    tutorialStep = 0;
+    renderTutorial();
+  }
+  function finishTutorial() {
+    tutorialDone = true;
+    tutorialEl.hidden = true;
+    try { localStorage.setItem('range60.tutorial.v1', 'done'); } catch { /* session only */ }
+  }
+  function updateTutorial() {
+    if (tutorialDone || activeMode !== 'training' || tutorialEl.hidden) return;
+    const step = tutorialSteps[tutorialStep];
+    if (!step?.done()) return;
+    tutorialStep++;
+    if (tutorialStep >= tutorialSteps.length) finishTutorial();
+    else renderTutorial();
+  }
+  tutorialRestart.addEventListener('click', () => {
+    tutorialDone = false;
+    try { localStorage.removeItem('range60.tutorial.v1'); } catch { /* session only */ }
+    tutorialStep = 0;
+    if (activeMode === 'training') startTutorial();
+  });
+
+  function updateThrowables() {
+    const kind = throwableOrder[throwableIndex];
+    const count = throwableCounts[kind] ?? 0;
+    throwableName.textContent = throwables.labels[kind];
+    throwableCount.textContent = '×' + count;
+    throwableKey.textContent = keyLabel(binds.throwable) || '—';
+    throwablesPanel.hidden = activeMode !== 'battle' || !weaponId;
+    throwablesPanel.classList.toggle('empty', count <= 0);
+  }
+  function cycleThrowable() {
+    for (let i = 1; i <= throwableOrder.length; i++) {
+      const next = (throwableIndex + i) % throwableOrder.length;
+      if (throwableCounts[throwableOrder[next]] > 0) {
+        throwableIndex = next;
+        updateThrowables();
+        return;
+      }
+    }
+  }
+  function throwGrenade() {
+    if (state !== 'playing' || deathTransition || activeMode !== 'battle' || !weaponId) return false;
+    if (refilledAt || sprint > .55 || !battle?.player.alive) return false;
+    const kind = throwableOrder[throwableIndex];
+    if (!throwableCounts[kind]) return false;
+    const direction = new THREE.Vector3();
+    camera.getWorldDirection(direction);
+    const origin = camera.position.clone().addScaledVector(direction, .35);
+    origin.y -= .04;
+    if (!throwables.throwable(kind, origin, direction, 0)) return false;
+    throwableCounts[kind]--;
+    playerFoley('weapon-stow', .45);
+    updateThrowables();
+    if (!throwableCounts[kind]) cycleThrowable();
+    return true;
+  }
+  function throwableExploded(kind, x, y, z, owner = 0) {
+    if (kind === 'frag') {
+      explosions.burst(new THREE.Vector3(x, y, z), .85);
+      const distance = camera.position.distanceTo(new THREE.Vector3(x, y, z));
+      shakeTrauma = Math.min(1, shakeTrauma + Math.max(0, .55 - distance * .025));
+      playSound('drone-break', .9 / (1 + distance * .12));
+      if (activeMode === 'battle') battle?.explode(x, y, z, 6.4, 135, owner);
+    } else if (kind === 'smoke') {
+      playSound('weapon-stow', .8 / (1 + camera.position.distanceTo(new THREE.Vector3(x, y, z)) * .1));
+    }
+  }
+  function flashbangBurst(x, y, z) {
+    if (activeMode !== 'battle' || !battle?.player.alive) return;
+    const toBlast = new THREE.Vector3(x, y, z).sub(camera.position);
+    const distance = toBlast.length();
+    if (distance > 14) return;
+    const facing = new THREE.Vector3();
+    camera.getWorldDirection(facing);
+    const exposure = Math.max(0, toBlast.normalize().dot(facing));
+    if (exposure <= .05) return;
+    const strength = Math.min(1, (1 - distance / 14) * (.35 + exposure * .65));
+    flashbangFx.getAnimations().forEach(animation => animation.cancel());
+    flashbangFx.animate([
+      { opacity: strength },
+      { opacity: strength * .7, offset: .35 },
+      { opacity: 0 },
+    ], { duration: 900 + strength * 900, easing: 'ease-out' });
+    shakeTrauma = Math.min(1, shakeTrauma + strength * .5);
+    playSound('ui-tab', .6);
   }
 
   function refillReserves() {
@@ -630,6 +950,8 @@ let shellsInserted = 0;
     pendingSlotTransition=true;queuedWeapon='';
     switchStarted=elapsed;
     refilledAt=reloadProgress=reloadSoundsPlayed=0;
+    burstShots=0;
+    shotFresh=true;
     slotIndex=index;updateAmmo();
   }
   function dropCurrentWeapon() {
@@ -788,9 +1110,18 @@ let shellsInserted = 0;
     fragments.clear();
     impacts.clear();
     explosions.clear();
+    throwables.clear();
+    throwableCounts.frag = 2;
+    throwableCounts.smoke = 2;
+    throwableCounts.flash = 1;
+    throwableIndex = 0;
+    nextThrowable = nextCycleThrowable = false;
     reflection.invalidate();
     boltStarted = -Infinity;
-    lookPitch = recoilPitch = shots = elapsed = score = refilledAt = nextShot = hitUntil = kick = targetIndex = 0;
+    lookPitch = lookYaw = recoilPitch = recoilYaw = shots = elapsed = score = refilledAt = nextShot = hitUntil = kick = targetIndex = 0;
+    suppression = 0;
+    shotFresh = false;
+    lastShotTime = -Infinity;
     lastImpactTime = -Infinity;
     impactCombo = 0;
     shownHit = false;
@@ -801,6 +1132,7 @@ let shellsInserted = 0;
     accumulator = sprint = worstWristError = 0;
     turnLag.set(0, 0);
     burstHeat = 0;
+    burstShots = 0;
     flashStarted = -Infinity;
     flash.setStrength(0);
     eyeHeight = standingHeight;
@@ -823,11 +1155,12 @@ let shellsInserted = 0;
     target.visible = mode === 'training';
     confirmedHits = 0;
     nextMissionHud = -1;
-    slots = [startingWeapon, 'pistol', selectedMelee];
-    slotIndex = 0;
+    slots = startingWeapon === 'pistol' ? [primary, 'pistol', selectedMelee] : [startingWeapon, 'pistol', selectedMelee];
+    slotIndex = Math.max(0, slots.indexOf(startingWeapon));
     weaponId = startingWeapon;
     weapon = weapons[weaponId] ?? UNARMED;
     setWeapon(weaponId);
+    nextMissionWeapon = '';
     for (const id of slots) {
       if (!id) continue;
       magazines[id] = weapons[id].capacity;
@@ -838,6 +1171,11 @@ let shellsInserted = 0;
     camera.position.set(0, standingHeight, 3.3);
     previousPlayer.copy(camera.position);
     player.copy(camera.position);
+    tutorialOrigin.copy(camera.position);
+    tutorialReloads = 0;
+    tutorialStep = 0;
+    if (mode === 'training' && !tutorialDone && !debugEnabled) startTutorial();
+    else tutorialEl.hidden = true;
     camera.rotation.set(0, 0, 0);
     if(mode !== 'training') battleHud ??= createBattleHud(obstacles, playSound, clearControls);
     battleHud?.reset(mode === 'battle');
@@ -846,7 +1184,10 @@ let shellsInserted = 0;
       obstacles.push(...arena.covers.map(c=>c.bounds));
       shotBoxes.push(...arena.covers);
     }
+    battleSpec.countdown = simulatedInput ? 0 : 3.0;
     battle?.resetBattle(mode === 'battle',difficulty,battleSpec,teamSize);
+    if (battle?.match) battle.match.smokes = throwables.smokes;
+    updateThrowables();
     document.querySelector('#mission-replay').hidden=true;
     if(mode === 'battle') battleHud.update(battle);
     timer.textContent = '60';
@@ -892,7 +1233,8 @@ let shellsInserted = 0;
     }
     else if (mission.active) {
       if (outcome === 'dead') {
-        battleHud.openLoadout(slots[0] || weaponId);
+        nextMissionWeapon = weaponId;
+        battleHud.openLoadout(weaponId, ['carbine', 'm4a1', 'l96', 'shotgun', 'smg'].includes(weaponId));
         document.querySelector('#mission-replay').hidden = !mission.history.clip;
         beginDeath(mission.history.clip, 1);
       }
@@ -941,6 +1283,7 @@ let shellsInserted = 0;
         || time < boltStarted + (weapon.boltCycle ?? 0)
         || (activeMode !== 'training' && !reserves[weaponId])) return;
     refilledAt = time + weapon.reload;
+    if (activeMode === 'training') tutorialReloads++;
     updateAmmo();
     reloadSoundsPlayed = 0;
     shellsInserted = 0;
@@ -948,9 +1291,11 @@ let shellsInserted = 0;
 
   function fire(time) {
     if ((activeMode === 'training' && time >= roundLength) || time + .01 < nextShot || time + .01 < switchStarted + switchDuration || refilledAt || sprint > .52) return false;
-    if(activeMode === 'battle' && (!battle.player.alive || battle.match.result)) return false;
+    if(activeMode === 'battle' && (!battle.player.alive || battle.match.result || battle.match.countdown > 0)) return false;
     if (!weaponId) return false;
     if (weapon.melee) return meleeSwing(time);
+    shotFresh = time - lastShotTime > .32;
+    lastShotTime = time;
     if (!ammo) {
       reload(time);
       return false;
@@ -1015,7 +1360,8 @@ let shellsInserted = 0;
     const base = weapon.spread * (1 - aim * (1-weapon.adsSpread));
     if (activeMode !== 'battle') return base;
     const stance = !grounded ? 1.9 : wantsToCrouch() ? .8 : 1;
-    return base * (.72 + strideWeight * weapon.movingSpread + burstHeat * .58) * stance;
+    const first = shotFresh ? .5 : 1;
+    return base * (.72 + strideWeight * weapon.movingSpread + burstHeat * .58) * stance * first;
   }
 
   function fireMission(time) {
@@ -1086,7 +1432,7 @@ let shellsInserted = 0;
 
   function clearControls() {
     bufferedTriggerUntil = 0;
-    fireHeld = firePressed = aimHeld = nextJump = nextReload = nextInteract = nextDrop = nextPickup = nextWeaponAction = false;
+    fireHeld = firePressed = aimHeld = nextJump = nextReload = nextInteract = nextDrop = nextPickup = nextWeaponAction = nextThrowable = nextCycleThrowable = false;
     nextWeapon = '';
     mouseX = mouseY = 0;
     keys.clear();
@@ -1201,7 +1547,8 @@ let shellsInserted = 0;
       lockRequest = undefined;
       simulatedInput = false;
       if (state !== 'paused') {
-        const retryWeapon = state === 'finished' && activeMode === 'mission' && battleHud?.respawnWeapon;
+        const retryWeapon = state === 'finished' && activeMode === 'mission'
+          && (battleHud?.respawnWeapon || nextMissionWeapon);
         reset(activeMode, activeDifficulty, retryWeapon || primary);
       }
       if(activeMode !== 'battle') random = Math.random;
@@ -1214,6 +1561,7 @@ let shellsInserted = 0;
         if (audio.state === 'suspended') void audio.resume().catch(() => {});
         if (!sound) {
           sound = new RangeAudio(audio);
+          sound.setVolume(gameplay.masterVolume);
           console.info('[Range 60] audio', sound.version);
           void sound.warmup(activeMode === 'battle', preloadedReports).catch(() => {});
         }
@@ -1238,8 +1586,9 @@ let shellsInserted = 0;
     mouseY += event.movementY;
   });
   function applyLook() {
-    const sensitivity = .0021 * (1 - .35 * aim);
-    camera.rotation.y -= mouseX * sensitivity;
+    const sensitivity = .0021 * gameplay.sensitivity * (1 + (gameplay.adsSensitivity - 1) * aim);
+    lookYaw -= mouseX * sensitivity;
+    camera.rotation.y = lookYaw + recoilYaw;
     lookPitch = THREE.MathUtils.clamp(lookPitch - mouseY * sensitivity, -1.42, 1.42);
     turnLag.x = THREE.MathUtils.clamp(turnLag.x + mouseX * .00075, -.095, .095);
     turnLag.y = THREE.MathUtils.clamp(turnLag.y + mouseY * .0006, -.07, .07);
@@ -1247,11 +1596,23 @@ let shellsInserted = 0;
     updatePitch();
   }
   function updatePitch() {
-    camera.rotation.x = THREE.MathUtils.clamp(lookPitch + recoilPitch, -1.42, 1.42);
+    const sway = aim * (1 + .9 * (suppression ?? 0));
+    const swayPitch = Math.sin(breath * 1.7) * .0016 * sway;
+    const swayYaw = Math.cos(breath * 1.3) * .0010 * sway;
+    camera.rotation.x = THREE.MathUtils.clamp(lookPitch + recoilPitch + swayPitch, -1.42, 1.42);
+    camera.rotation.y = lookYaw + recoilYaw + swayYaw;
   }
 
-  const heldKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ShiftLeft', 'ShiftRight', ...crouchKeys]);
+  let keybindListening = null;
+  function rebuildHeldKeys() {
+    heldKeys = new Set([
+      binds.forward, binds.back, binds.left, binds.right, binds.sprint,
+      ...crouchKeys(), 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
+    ].filter(Boolean));
+  }
+  rebuildHeldKeys();
   window.addEventListener('keydown', event => {
+    if (keybindListening) return;
     if (!event.ctrlKey && !event.altKey && !event.metaKey && battleHud?.selectLoadoutKey(event.code)) {
       event.preventDefault();
       return;
@@ -1271,13 +1632,17 @@ let shellsInserted = 0;
       document.exitPointerLock();
       return;
     }
-    if (event.altKey || event.metaKey || (event.ctrlKey && !heldKeys.has(event.code) && event.code !== 'Space')) return;
+    if (event.code === 'KeyT' && !tutorialEl.hidden) {
+      finishTutorial();
+      return;
+    }
+    if (event.altKey || event.metaKey || (event.ctrlKey && !heldKeys.has(event.code) && event.code !== binds.jump)) return;
     if (activeMode === 'battle' && event.code === 'KeyV' && !event.repeat && battle?.clip) battleHud.startKillcam(battle.clip);
     if (heldKeys.has(event.code)) {
       event.preventDefault();
       keys.add(event.code);
     }
-    if (event.code === 'Space') {
+    if (event.code === binds.jump) {
       event.preventDefault();
       if (!event.repeat) nextJump = true;
     }
@@ -1286,12 +1651,14 @@ let shellsInserted = 0;
       guide.toggleMap();
       nextMissionHud = -1;
     }
-    if (event.code === 'KeyR') nextReload = true;
-    if (event.code === 'KeyE') nextInteract = true;
-    if (event.code === 'Digit1') nextWeapon = slots[0];
-    if (event.code === 'Digit2') nextWeapon = slots[1];
-    if (event.code === 'Digit3') nextWeapon = slots[2];
-    if (event.code === 'KeyG') nextWeaponAction = true;
+    if (event.code === binds.reload) nextReload = true;
+    if (event.code === binds.interact) nextInteract = true;
+    if (event.code === binds.primary) nextWeapon = slots[0];
+    if (event.code === binds.secondary) nextWeapon = slots[1];
+    if (event.code === binds.melee) nextWeapon = slots[2];
+    if (event.code === binds.drop) nextWeaponAction = true;
+    if (event.code === binds.throwable) nextThrowable = true;
+    if (event.code === binds.cycleThrowable) nextCycleThrowable = true;
     if (activeMode !== 'battle') return;
     if (event.code === 'KeyH') battleHud.toggleHelp();
     if (event.code === 'Tab') {
@@ -1371,6 +1738,32 @@ let shellsInserted = 0;
   function simulate(dt) {
     previousPlayer.copy(player);
     const time = elapsed += dt * 1000;
+  if (time >= nextSpaceCheck) {
+    nextSpaceCheck = time + 420;
+    const inContainerAlley = player.x > -13 && player.x < 14 && player.z > -22 && player.z < -3;
+    sound?.setSpace(inContainerAlley ? .18 : .92);
+  }
+  if (time >= nextRipple) {
+    nextRipple = time + 170;
+    for (let i = 0; i < 3; i++) {
+      const x = player.x + (random() - .5) * 14;
+      const z = player.z + (random() - .5) * 14;
+      if (!isPuddle(x, z)) continue;
+      ripplePoint.set(x, .012, z);
+      impacts.emit({ object: { userData: { surface: 'ground' } }, point: ripplePoint, normal: rippleNormal }, false, rippleNormal);
+      break;
+    }
+  }
+  if (quality.storm && time >= nextLightning) {
+    nextLightning = time + 9000 + Math.random() * 14000;
+    const strength = .28 + Math.random() * .4;
+    lightningFx.getAnimations().forEach(animation => animation.cancel());
+    lightningFx.animate([
+      { opacity: strength }, { opacity: strength * .25, offset: .12 },
+      { opacity: strength * .8, offset: .2 }, { opacity: 0 },
+    ], { duration: 520 + strength * 500, easing: 'ease-out' });
+    window.setTimeout(() => playSound('thunder', .55 + Math.random() * .25, Math.random() * 1.2 - .6), 350 + Math.random() * 500);
+  }
     const active = state === 'playing';
     if (active) {
       camera.position.copy(player);
@@ -1388,6 +1781,8 @@ let shellsInserted = 0;
       updateWeaponSwitch(time);
       nextWeapon = '';
       if (nextWeaponAction) { weaponAction(); nextWeaponAction = false; }
+      if (nextCycleThrowable) { cycleThrowable(); nextCycleThrowable = false; }
+      if (nextThrowable) { throwGrenade(); nextThrowable = false; }
       if (nextDrop) { dropCurrentWeapon(); nextDrop = false; }
       if (nextPickup) { pickUpWeapon(); nextPickup = false; }
       if (nextReload) reload(time);
@@ -1411,6 +1806,7 @@ let shellsInserted = 0;
         grounded = false;
       }
       nextJump = nextReload = false;
+      throwables.update(dt);
       if (refilledAt && time >= refilledAt) {
         refilledAt = 0;
         const transfer = activeMode !== 'training' ? Math.min(weapon.capacity - ammo, reserves[weaponId]) : weapon.capacity - ammo;
@@ -1480,12 +1876,13 @@ let shellsInserted = 0;
       if (desiredEye <= eyeHeight || canStandAt(player.x,player.z,jumpHeight,jumpHeight+desiredEye+.09)) eyeHeight = desiredEye;
       camera.position.y = eyeHeight + jumpHeight;
       const running = !crouching && !airborne && !aimHeld && !refilledAt && !fireHeld
-        && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && (keys.has('KeyW') || keys.has('ArrowUp'));
+        && keys.has(binds.sprint) && (keys.has(binds.forward) || keys.has('ArrowUp'));
       sprint = THREE.MathUtils.damp(sprint, Number(running), 13, dt);
       movement.set(
-        Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')),
-        Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp')),
+        Number(keys.has(binds.right) || keys.has('ArrowRight')) - Number(keys.has(binds.left) || keys.has('ArrowLeft')),
+        Number(keys.has(binds.back) || keys.has('ArrowDown')) - Number(keys.has(binds.forward) || keys.has('ArrowUp')),
       ).normalize().rotateAround(center, -camera.rotation.y).multiplyScalar((crouching ? 2.5 : 5 + 2.8 * sprint) * dt);
+      if (activeMode === 'battle' && battle?.match?.countdown > 0) movement.set(0, 0);
       const x = camera.position.x + movement.x;
       const z = camera.position.z + movement.y;
       const oldX = camera.position.x, oldZ = camera.position.z;
@@ -1558,7 +1955,7 @@ let shellsInserted = 0;
     if (activeMode === 'battle' && aimGoal && aim === 0) playerFoley('aim-in', .4);
     aim = THREE.MathUtils.damp(aim, aimGoal, weapon.adsRate, dt);
     if (Math.abs(aim - aimGoal) < 0.001) aim = aimGoal;
-    const fov = world.fov - (weaponId === 'l96' ? 53 : 24) * aim;
+    const fov = baseFov - (weaponId === 'l96' ? 53 : 24) * aim;
     if (camera.fov !== fov) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -1580,7 +1977,9 @@ let shellsInserted = 0;
     if(inBattle && firePressed) bufferedTriggerUntil=time+95;
     const fired = active && (firePressed || (inBattle && time<bufferedTriggerUntil) || (fireHeld && weapon.automatic)) && fire(time);
     firePressed = false;
-    recoilPitch *= Math.exp(-15 * recoilDt);
+    recoilPitch *= Math.exp(-8 * recoilDt);
+    recoilYaw *= Math.exp(-9 * recoilDt);
+    suppression = Math.max(0, suppression - recoilDt * .85);
     shakeTrauma = Math.max(0, shakeTrauma - recoilDt * 3.4);
     if (fired) {
       bufferedTriggerUntil=0;
@@ -1588,9 +1987,16 @@ let shellsInserted = 0;
         burstHeat=Math.min(1.6,burstHeat+(weapon.automatic ? .33 : .75));
       }
       const strength = weapon.recoil * (1 - 0.4 * aim) * (inBattle ? .89 + burstHeat*.23 : 1);
+      const pattern = weapon.recoilPattern ?? { up: [1], side: [0] };
+      const step = shotFresh ? 0 : Math.min(burstShots, pattern.up.length - 1);
+      const tail = shotFresh || burstShots < pattern.up.length ? 1 : .82 + Math.random() * .36;
+      recoilPitch = Math.min(0.19, recoilPitch + 0.0065 * strength * pattern.up[step] * tail);
+      recoilYaw = THREE.MathUtils.clamp(
+        recoilYaw + 0.0052 * strength * pattern.side[step] * tail, -0.09, 0.09,
+      );
+      burstShots = shotFresh ? 1 : burstShots + 1;
       kick = Math.min(strength, kick + 0.31 * strength);
       kickVelocity = Math.min(52 * strength, kickVelocity + 32 * strength);
-      recoilPitch = Math.min(0.034 * strength, recoilPitch + 0.022 * strength);
       shakeTrauma = Math.min(1, shakeTrauma + .11 + weapon.recoil * .04);
     }
     updatePitch();
@@ -1607,7 +2013,7 @@ let shellsInserted = 0;
   let adsReliefValue = .235;
   function pose(renderReload = reloadProgress, time = elapsed) {
     // Keep the reference's 78-degree weapon projection as the world zooms in.
-    const projectionScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(world.fov/2));
+    const projectionScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(baseFov/2));
     weaponView.scale.set(projectionScale * firstPerson.size, projectionScale * firstPerson.size, 1);
     const switchAge = time - switchStarted;
     const lowered = THREE.MathUtils.smoothstep(switchAge, 0, stowDuration)
@@ -1682,6 +2088,18 @@ let shellsInserted = 0;
     range.classList.toggle('scoped', scoped);
     blaster.visible = lowered < .96 && !scoped;
     if (!deathTransition) poseReload(renderReload, aim, kick, time / 1000, cycle, lowered);
+    if (daylightMode === 'day') {
+      for (let i = 0; i < weaponLightRig.length; i++) weaponLightRig[i].intensity = weaponLightBase[i];
+    } else {
+      let lampGlow = 0;
+      for (const lamp of lamps) {
+        const d2 = (player.x - lamp.x) ** 2 + (player.z - lamp.z) ** 2;
+        lampGlow = Math.max(lampGlow, 1 / (1 + d2 / 26));
+      }
+      const scale = .34 + .38 * lampGlow;
+      for (let i = 0; i < weaponLightRig.length; i++) weaponLightRig[i].intensity = weaponLightBase[i] * scale;
+      weaponKey.color.setRGB(.78 + .22 * lampGlow, .78 + .12 * lampGlow, .9 - .2 * lampGlow);
+    }
     worstWristError = Math.max(worstWristError, rig.wristError);
   }
 
@@ -1690,6 +2108,7 @@ let shellsInserted = 0;
       : mission.active ? mission.snapshot(player).health : 101;
     lowHealth = state === 'playing' && health <= 30;
     range.classList.toggle('low-hp', lowHealth);
+    range.classList.toggle('aiming', state === 'playing' && aim >= .6);
     if (lowHealth) {
       const interval = THREE.MathUtils.lerp(540, 940, THREE.MathUtils.clamp((health - 6) / 24, 0, 1));
       if (elapsed >= nextHeartbeat) {
@@ -1700,6 +2119,7 @@ let shellsInserted = 0;
       nextHeartbeat = elapsed + 400;
     }
     if(activeMode === 'battle' && state === 'playing') battleHud.update(battle);
+    updateTutorial();
     const canReload = !weapon.melee && (activeMode === 'training' || reserves[weaponId] > 0);
     const ammoPrompt = elapsed < meleeLockedUntil ? '匕首已锁定 · 无法丢弃' : refilledAt ? '正在换弹' : boltProgress(weapon,elapsed-boltStarted) ? '拉栓上膛' : state !== 'playing' || !weaponId || weapon.melee || ammo > Math.ceil(weapon.capacity * .2) ? ''
       : canReload ? 'R  换弹' : '备弹耗尽';
@@ -1766,6 +2186,7 @@ let shellsInserted = 0;
   explosions.burst(targetHitPoint.set(0, 1.7, -5));
   explosions.update(.12);
   setWeapon('shotgun');
+  throwables.warm();
   await progress(88, '正在编译场景和霰弹枪着色器');
   await renderer.compileAsync(scene, camera);
   pipeline.render();
@@ -1780,6 +2201,7 @@ let shellsInserted = 0;
       pipeline.render();
     }
   }
+  throwables.clear(false);
   mission.warmup(false);
   reset();
   dot.visible = false;
@@ -1812,7 +2234,7 @@ let shellsInserted = 0;
     if (deathTransition) {
       const lower = THREE.MathUtils.smoothstep((now-deathTransition.started)/1000, 0, .23);
       aim = deathTransition.aim * (1-lower);
-      const fov = THREE.MathUtils.lerp(deathTransition.fov,world.fov,lower);
+      const fov = THREE.MathUtils.lerp(deathTransition.fov,baseFov,lower);
       if (camera.fov !== fov) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
@@ -1946,7 +2368,9 @@ let shellsInserted = 0;
         if (!simulatedInput || ![x, y, z].every(Number.isFinite)) return;
         camera.position.copy(player);
         camera.lookAt(x, y, z);
-        lookPitch = camera.rotation.x - recoilPitch;
+        lookPitch = camera.rotation.x;
+        lookYaw = camera.rotation.y;
+        recoilPitch = recoilYaw = 0;
       },
       pause() {
         if (!simulatedInput || state !== 'playing') return;

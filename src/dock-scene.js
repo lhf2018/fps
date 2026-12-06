@@ -76,7 +76,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   // darker and biased blue, so ACES/Neutral still have chroma to work with up there.
   const vivid = quality.look === 'vivid' ? 1 : 0;
   const sky=new THREE.Mesh(new THREE.SphereGeometry(70,40,24), new THREE.ShaderMaterial({
-    uniforms: { panorama: { value: panorama }, daylight, vivid: { value: vivid } },
+    uniforms: { panorama: { value: panorama }, daylight, vivid: { value: vivid }, storm: { value: quality.storm ? 1 : 0 } },
     side:THREE.BackSide,
     depthWrite:false,
     vertexShader:`
@@ -92,6 +92,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       uniform sampler2D panorama;
       uniform float daylight;
       uniform float vivid;
+      uniform float storm;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){
         vec2 i=floor(p),f=fract(p);
@@ -112,9 +113,16 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
         color+=texture2D(panorama,skyUV).rgb*vec3(.14,.20,.28);
         vec3 day = texture2D(panorama, vec2(fract(skyUV.x + .11), .5 + max(0.0, asin(d.y)) * .31831)).rgb;
         day = mix(vec3(.49,.61,.73), day * .72, smoothstep(0.0,.14,d.y));
+        // Pull some of the poster-blue out of the day sky so clouds and haze
+        // read as overcast marine air rather than a saturated game backdrop.
+        day = mix(vec3(dot(day, vec3(.299,.587,.114))), day, .84);
         vec3 lookTint=mix(vec3(1.0),vec3(0.88,0.96,1.14),vivid);
         float lookGain=mix(1.0,0.90,vivid);
-        gl_FragColor=vec4(mix(color, day, daylight)*lookTint*lookGain,1.0);
+        vec3 lit=mix(color, day, daylight)*lookTint*lookGain;
+        float lum=dot(lit, vec3(.299,.587,.114));
+        lit=mix(lit, vec3(lum*.58,lum*.66,lum*.76), storm*.72);
+        lit*=mix(1.0,.58,storm);
+        gl_FragColor=vec4(lit,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -245,6 +253,112 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     box(scene, seamMaterial, 0, -0.010, z, 28, 0.002, 0.017).castShadow = false;
     for (const x of [-5.5, 5.5]) {
       box(scene, lineMaterial, x, -0.007, z + 0.45, 0.085, 0.002, 0.95).castShadow = false;
+    }
+  }
+
+  // A low-alpha detail sheet breaks up the tiled concrete: tyre marks, oil,
+  // salt bloom and drain grates live where the player actually walks.
+  {
+    const detailCanvas = document.createElement('canvas');
+    detailCanvas.width = detailCanvas.height = 1024;
+    const ink = detailCanvas.getContext('2d');
+    const px = x => (x - (floorCenterX - floorWidth / 2)) / floorWidth * 1024;
+    const py = z => (z - (floorCenterZ - floorDepth / 2)) / floorDepth * 1024;
+    ink.clearRect(0, 0, 1024, 1024);
+    // Tyre tracks in the vehicle lanes.
+    for (const lane of [-3.4, 6.2, -19.5, 24.5]) {
+      for (const side of [-.42, .42]) {
+        ink.strokeStyle = 'rgba(18,20,20,.26)';
+        ink.lineWidth = 7;
+        ink.beginPath();
+        ink.moveTo(px(-29), py(lane + side));
+        ink.bezierCurveTo(px(-8), py(lane + side + .4), px(10), py(lane + side - .5), px(43), py(lane + side));
+        ink.stroke();
+      }
+    }
+    // Oil and hydraulic leaks under maintenance props.
+    for (const [x, z, r] of [[-4.2, -4.6, 1.1], [7.8, -9.2, 1.6], [-13.8, -18.4, .9], [31.5, -13.2, 1.3], [12.8, -32.4, .8]]) {
+      const stain = ink.createRadialGradient(px(x), py(z), 1, px(x), py(z), r * 26);
+      stain.addColorStop(0, 'rgba(12,12,10,.48)');
+      stain.addColorStop(.45, 'rgba(22,20,16,.22)');
+      stain.addColorStop(1, 'rgba(22,20,16,0)');
+      ink.fillStyle = stain;
+      ink.beginPath();
+      ink.ellipse(px(x), py(z), r * 26, r * 18, .3, 0, Math.PI * 2);
+      ink.fill();
+    }
+    // Salt bloom and wet edges near the quay fence.
+    for (let i = 0; i < 70; i++) {
+      const x = -27 + Math.random() * 69;
+      const z = Math.random() < .5 ? -48 + Math.random() * 4 : 10 + Math.random() * 3;
+      ink.fillStyle = 'rgba(208,214,204,' + (.03 + Math.random() * .05) + ')';
+      ink.beginPath();
+      ink.ellipse(px(x), py(z), 6 + Math.random() * 34, 2 + Math.random() * 8, Math.random(), 0, Math.PI * 2);
+      ink.fill();
+    }
+    // Floor grates and drainage covers.
+    for (const [x, z] of [[-10.5, -12], [10.5, -22], [30.2, -5], [-22.6, -30]]) {
+      ink.fillStyle = 'rgba(28,32,31,.62)';
+      ink.fillRect(px(x), py(z), 34, 17);
+      ink.strokeStyle = 'rgba(150,160,155,.22)';
+      ink.lineWidth = 1;
+      for (let i = 1; i < 5; i++) {
+        ink.beginPath();
+        ink.moveTo(px(x) + i * 7, py(z));
+        ink.lineTo(px(x) + i * 7, py(z) + 17);
+        ink.stroke();
+      }
+    }
+    const detailTexture = new THREE.CanvasTexture(detailCanvas);
+    detailTexture.colorSpace = THREE.SRGBColorSpace;
+    detailTexture.anisotropy = 8;
+    const detail = new THREE.Mesh(
+      new THREE.PlaneGeometry(floorWidth, floorDepth),
+      new THREE.MeshStandardMaterial({
+        map: detailTexture, transparent: true, roughness: .9, metalness: .04,
+        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+      }),
+    );
+    detail.rotation.x = -Math.PI / 2;
+    detail.position.set(floorCenterX, .002, floorCenterZ);
+    detail.receiveShadow = true;
+    detail.userData.surface = 'ground';
+    scene.add(detail);
+    surfaces.push(detail);
+  }
+
+  // Bollards, barrels and cable spools give the working quay a human scale.
+  {
+    const barrelMat = solid('#4c5b58', .62, .34);
+    const rustBarrel = solid('#6e4632', .78, .18);
+    const ropeMat = solid('#7a6b4d', .92);
+    function barrel(x, z, rusty = false) {
+      const root = group(x, 0, z, Math.random() * 3);
+      const body = mesh(tubeGeometry, rusty ? rustBarrel : barrelMat, 0, .43, 0, root);
+      body.scale.set(.29, .86, .29);
+      for (const y of [.10, .43, .76]) {
+        const ring = mesh(tubeGeometry, hardware, 0, y, 0, root);
+        ring.scale.set(.305, .026, .305);
+      }
+      block(root, 'metal');
+    }
+    for (const [x, z, rusty] of [[-11.8, -2.2, 1], [-10.9, -2.5, 0], [9.6, -21.8, 1], [12.4, -31.6, 0], [23.2, -8.6, 1], [-18.8, -36.4, 0]]) barrel(x, z, rusty);
+    for (let i = 0; i < 12; i++) {
+      const side = i < 6 ? -1 : 1;
+      const x = side * (26.4 + (i % 6) * 2.1);
+      const bollard = mesh(tubeGeometry, steel, x, .28, 11.6, scene);
+      bollard.scale.set(.11, .56, .11);
+      const cap = mesh(tubeGeometry, hardware, x, .57, 11.6, scene);
+      cap.scale.set(.145, .05, .145);
+      block(bollard, 'metal');
+    }
+    // Coiled mooring line beside the quay edge.
+    for (let i = 0; i < 4; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.42 - i * .07, .028, 6, 22), ropeMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(-24.2, .03 + i * .015, 10.2);
+      ring.castShadow = ring.receiveShadow = true;
+      scene.add(ring);
     }
   }
 
@@ -433,6 +547,19 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   }
 
   const localLights = [];
+  const lampPositions = [];
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = glowCanvas.height = 64;
+  const glowCtx = glowCanvas.getContext('2d');
+  const glowPaint = glowCtx.createRadialGradient(32, 32, 1, 32, 32, 32);
+  glowPaint.addColorStop(0, '#fff3d6');
+  glowPaint.addColorStop(.22, '#ffc276cc');
+  glowPaint.addColorStop(1, '#ff9a4500');
+  glowCtx.fillStyle = glowPaint;
+  glowCtx.fillRect(0, 0, 64, 64);
+  const glowTexture = new THREE.CanvasTexture(glowCanvas);
+  glowTexture.colorSpace = THREE.SRGBColorSpace;
+  const coneGeometry = new THREE.CylinderGeometry(.055, 2.4, 1, 12, 1, true);
   function lamp(x, z, height, reachX, reachZ, power, castsShadow) {
     const pole = tube(scene, galvanized, x, height / 2, z, 0.086, height);
     block(pole);
@@ -463,7 +590,23 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       light.shadow.radius = 2.3;
     }
     scene.add(light, light.target);
-    localLights.push({ light, power, emitter });
+    lampPositions.push({ x, z, power });
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTexture, color: vivid ? 0xff9a45 : 0xffb45d, transparent: true,
+      opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    glow.position.set(x, height - .30, z + 1.14);
+    glow.scale.set(2.5, 2.5, 1);
+    scene.add(glow);
+    const cone = new THREE.Mesh(coneGeometry, new THREE.MeshBasicMaterial({
+      color: vivid ? 0xff8f38 : 0xffb45d, transparent: true, opacity: 0,
+      depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+    }));
+    cone.position.set(x, height / 2, z + .55);
+    cone.scale.y = height;
+    cone.renderOrder = 2;
+    scene.add(cone);
+    localLights.push({ light, power, emitter, glow, cone });
   }
 
   lamp(-5.45, -5.6, 5.6, -1.7, -3.5, 125, true);
@@ -636,18 +779,22 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   floor.aoMap.channel = 2;
 
   // Only prepare the environment chosen in the launcher.
-  scene.environmentIntensity = isDay ? .67 : .84;
+  scene.environmentIntensity = isDay ? .67 : .72;
   scene.fog.color.set(isDay ? '#9aafbc' : '#263545');
-  scene.fog.density = isDay ? (quality.atmosphere ? .008 : .0031) : (quality.atmosphere ? .012 : .0065);
+  scene.fog.density = quality.storm ? (isDay ? .0095 : .015)
+    : isDay ? (quality.atmosphere ? .008 : .0031) : (quality.atmosphere ? .0105 : .0060);
+  if (quality.storm) scene.fog.color.set(isDay ? '#6e7d84' : '#1b2630');
   fill.color.set(isDay ? 0xc2e1ff : 0xb4d5ff);
   fill.groundColor.set(isDay ? 0xa89a83 : 0x615247);
-  fill.intensity = isDay ? .85 : .68;
+  fill.intensity = isDay ? .85 : .50;
   moonlight.color.set(isDay ? 0xffedd3 : 0xaecfff);
-  moonlight.intensity = isDay ? 2.78 : .94;
+  moonlight.intensity = isDay ? 2.78 : .80;
   moonlight.position.set(...(isDay ? [-32, 30, -18] : [-8, 11, -12]));
-  for (const { light, power, emitter } of localLights) {
+  for (const { light, power, emitter, glow, cone } of localLights) {
     light.intensity = quality.lighting ? power * (isDay ? .02 : 1) : 0;
     emitter.emissiveIntensity = isDay ? .12 : 3.7;
+    glow.material.opacity = isDay || !quality.lighting ? 0 : .52;
+    cone.visible = false;
     light.shadow.needsUpdate = true;
   }
   cyan.emissiveIntensity = isDay ? .44 : 3.8;
@@ -682,12 +829,13 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   }
   rainGeometry.setAttribute('position',new THREE.Float32BufferAttribute(rainPositions,3));
   rainGeometry.setAttribute('dropEnd',new THREE.Float32BufferAttribute(rainEnds,1));
+  const stormUniform={value:quality.storm?1:0};
   const rain=new THREE.LineSegments(rainGeometry,new THREE.ShaderMaterial({
-    uniforms:{rainTime, daylight},
+    uniforms:{rainTime, daylight, storm:stormUniform},
     transparent:true,depthWrite:false,
     vertexShader:`
       attribute float dropEnd;
-      uniform float rainTime, daylight;
+      uniform float rainTime, daylight, storm;
       varying float opacity;
       void main(){
         float speed=9.5+fract(position.x*17.41)*4.5;
@@ -703,7 +851,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
           +exp(-length((p.xz-vec2(15.0,-18.0))*0.24));
         opacity=smoothstep(1.5,4.5,viewDistance)*(1.0-smoothstep(10.0,27.0,viewDistance));
         opacity*=smoothstep(0.0,0.6,p.y)*(1.0-smoothstep(7.0,10.0,p.y))*(0.035+0.19*lamp);
-        opacity*= (dropEnd>0.0?0.11:1.0) * mix(1.0,.30,daylight);
+        opacity*= (dropEnd>0.0?0.11:1.0) * mix(1.0,.30,daylight) * mix(1.0,2.3,storm);
         gl_Position=projectionMatrix*eye;
       }
     `,
@@ -717,6 +865,6 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   }));
   rain.frustumCulled=false;
   rain.layers.set(1);scene.add(rain);
-  return { ground, obstacles, concrete: materials.castConcrete, targetMaterial: steel, rainTime, updateHarbor,
+  return { ground, obstacles, lamps: lampPositions, concrete: materials.castConcrete, targetMaterial: steel, rainTime, updateHarbor,
     disposeEnvironment() { environment.dispose(); } };
 }
