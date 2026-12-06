@@ -69,13 +69,33 @@ try {
       sound.play('shot-ax',gain,pan,1,true);
       if(sound.diagnostics().lastRecording !== 'shot-ax') throw Error('AX sample fallback');
       const result=await context.startRendering();
-      return [0,1].map(ch=>Math.sqrt(result.getChannelData(ch).reduce((sum,v)=>sum+v*v,0)/result.length));
+      const left=result.getChannelData(0),right=result.getChannelData(1);
+      const rms=ch=>Math.sqrt(ch.reduce((sum,v)=>sum+v*v,0)/ch.length);
+      let peak=0,clipped=0;
+      for(let i=0;i<left.length;i++){
+        const a=Math.max(Math.abs(left[i]),Math.abs(right[i]));
+        if(a>peak) peak=a;
+        if(a>=.999) clipped++;
+      }
+      const start=Math.floor(context.sampleRate*.03),end=Math.floor(context.sampleRate*.4);
+      let tail=0;
+      for(let i=start;i<end;i++){
+        const v=(left[i]+right[i])*.5;
+        tail+=v*v;
+      }
+      return {rms:[rms(left),rms(right)],peak,clipped,tail:Math.sqrt(tail/(end-start))};
     }
     return {near:await render(.8,-.85),far:await render(.16,.85)};
   });
-  assert.ok(levels.near[0] > levels.near[1]*2);
-  assert.ok(levels.far[1] > levels.far[0]*2);
-  assert.ok(levels.near[0] > levels.far[1]*2);
+  assert.ok(levels.near.rms[0] > levels.near.rms[1]*2);
+  assert.ok(levels.far.rms[1] > levels.far.rms[0]*2);
+  assert.ok(levels.near.rms[0] > levels.far.rms[1]*2);
+  // The close-mic recordings are only ~15 ms of crack; the range layer and
+  // body must carry the report past that without clipping the player bus.
+  assert.ok(levels.near.peak < .99);
+  assert.equal(levels.near.clipped, 0);
+  assert.ok(levels.near.tail > .01);
+  assert.ok(levels.near.tail > levels.far.tail * 3);
   await p.keyboard.press('F3');
   await p.waitForFunction(()=>document.querySelector('.render-stats').textContent.includes('shaders'));
   assert.match(await p.locator('.render-stats').innerText(),/FPS.*CPU.*GPU.*calls.*mirror.*scale/);

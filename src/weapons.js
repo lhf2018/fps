@@ -1,3 +1,5 @@
+import { meleeWeapons } from './melee.js';
+
 const rifleHandling = {adsRate:18, adsSpread:.28, movingSpread:.9, falloffStart:12, falloffLength:30};
 export const weapons = {
   carbine: {
@@ -27,14 +29,18 @@ export const weapons = {
     ...rifleHandling,
     label: '霰弹枪', falloffStart:5, falloffLength:17,
     damage: 24,
-    interval: 680,
+    interval: 700,
     spread: 0.066,
     recoil: 2.5,
     capacity: 6,
     reserve: 42,
-    reload: 2050,
+    // Six shells, loaded one at a time, then one stroke of the action.
+    reload: 3300,
+    reloadPerShell: 6,
     pellets: 8,
     automatic: false,
+    // Each shot is followed by working the slide.
+    pumpCycle: 620,
   },
   smg: {
     ...rifleHandling,
@@ -64,7 +70,7 @@ export const weapons = {
   },
   knife: {
     ...rifleHandling,
-    label: '近战', melee: true, range: 2.1,
+    label: '战术匕首', melee: true, dropLocked: true, style: 'slash', range: 2.1,
     damage: 130,
     interval: 380,
     spread: 0,
@@ -75,15 +81,48 @@ export const weapons = {
     pellets: 1,
     automatic: false,
   },
+  stiletto: {
+    ...rifleHandling,
+    label: '穿刺匕首', melee: true, dropLocked: true, style: 'thrust', range: 2.35,
+    damage: 170,
+    interval: 460,
+    spread: 0,
+    recoil: 0.16,
+    capacity: 0,
+    reserve: 0,
+    reload: 1,
+    pellets: 1,
+    automatic: false,
+  },
+  bowie: {
+    ...rifleHandling,
+    label: '猎刀', melee: true, dropLocked: true, style: 'cleave', range: 2.5,
+    damage: 105,
+    interval: 640,
+    spread: 0,
+    recoil: 0.3,
+    capacity: 0,
+    reserve: 0,
+    reload: 1,
+    pellets: 1,
+    automatic: false,
+  },
 };
+export { meleeWeapons };
 
 export function boltProgress(weapon, age) {
   if (!weapon.boltCycle || age < 0 || age >= weapon.boltCycle) return 0;
   return age / weapon.boltCycle;
 }
 
+// Pump-action shotguns cycle the slide after every shot instead of a bolt.
+export function pumpProgress(weapon, age) {
+  if (!weapon.pumpCycle || age < 0 || age >= weapon.pumpCycle) return 0;
+  return age / weapon.pumpCycle;
+}
+
 // Values 0 and 1 are present in existing replay archives; new weapons append after them.
-export const replayWeapons = ['carbine', 'shotgun', 'm4a1', 'l96', 'smg', 'pistol', 'knife'];
+export const replayWeapons = ['carbine', 'shotgun', 'm4a1', 'l96', 'smg', 'pistol', ...meleeWeapons];
 
 const playerReports = {carbine:'shot-ax', m4a1:'shot-m4a1', l96:'shot-sniper', shotgun:'shot-shotgun', smg:'shot-m4a1', pistol:'shot-ax'};
 

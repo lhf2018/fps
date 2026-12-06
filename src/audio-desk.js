@@ -78,6 +78,7 @@ async function activate() {
   spectrum = new Uint8Array(analyser.frequencyBinCount);
   await audio.resume();
   await ready;
+  state.textContent = 'READY · ' + engine.diagnostics().version;
   if (!raf) render();
 }
 for (const button of grid.children) {
@@ -86,8 +87,9 @@ for (const button of grid.children) {
     await activate();
     const id = button.dataset.sound;
     button.classList.add('playing');
-    state.textContent = reports.has(id) ? 'WEAPON / LIVE RECORDING'
-      : id.startsWith('step') ? 'FOLEY / SURFACE RESPONSE' : 'SYNTHESIS / LIVE';
+    state.textContent = (reports.has(id) ? 'WEAPON / LIVE RECORDING'
+      : id.startsWith('step') ? 'FOLEY / SURFACE RESPONSE' : 'SYNTHESIS / LIVE')
+      + ' · ' + engine.diagnostics().version;
     if (id === 'music') engine.stopMusic();
     if (id === 'rain') engine.stopRain();
     for (let variation = 0; variation < 3; variation++) {

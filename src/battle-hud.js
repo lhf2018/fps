@@ -414,6 +414,10 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       // Restart even when a second death arrives before the first fade ends.
       for(const animation of deathFx.getAnimations()) animation.currentTime=0;
     },
+    hideDeath() {
+      deathFx.hidden=true;
+      for(const animation of deathFx.getAnimations()) animation.cancel();
+    },
     close,
     get playing() {
       return !!clip;

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>霰弹枪 · 材质与机构检查</title>
+<style>
+:root{color-scheme:dark;font:13px/1.45 Inter,"Microsoft YaHei",system-ui,sans-serif;color:#e8eeea;background:#0b0f11}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}
+body{background:radial-gradient(circle at 50% 42%,#2b3439,#141a1d 55%,#080a0c)}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+header{position:fixed;inset:0 0 auto;z-index:3;display:flex;justify-content:space-between;padding:22px 28px;pointer-events:none}
+h1{font:700 19px/1.2 Inter,sans-serif;letter-spacing:.02em;margin:0 0 4px}
+header p{margin:0;color:#8fa0a8;font:11px ui-monospace,monospace;letter-spacing:.14em}
+#stats{color:#7f929b;font:11px ui-monospace,monospace;text-align:right;white-space:pre}
+aside{position:fixed;z-index:4;right:22px;top:50%;transform:translateY(-50%);width:236px;padding:14px;border:1px solid #ffffff1f;border-radius:8px;background:#0d1316e0;backdrop-filter:blur(16px);box-shadow:0 20px 60px #0009}
+aside h2{font:600 11px/1 ui-monospace,monospace;letter-spacing:.16em;color:#9fb3bd;margin:0 0 10px}
+.row{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+button{flex:1 1 auto;min-width:62px;padding:7px 6px;border:1px solid #ffffff22;border-radius:5px;background:#182024;color:#dbe6ea;font:inherit;font-size:11px;cursor:pointer}
+button:hover{border-color:#8fd7bd;color:#f2fff8}button[aria-pressed=true]{background:#cfe9d8;color:#101815;border-color:#cfe9d8}
+input[type=range]{width:100%;accent-color:#8fd7bd}
+label{display:block;color:#8496a0;font:10px ui-monospace,monospace;letter-spacing:.1em;margin:10px 0 4px}
+</style></head>
+<body>
+<header><div><h1>RAVEN-12 泵动霰弹枪</h1><p>MATERIAL / MECHANISM INSPECTION</p></div><div id="stats">-</div></header>
+<aside>
+  <h2>机构状态</h2>
+  <div class="row"><button data-view="hero" aria-pressed="true">主视角</button><button data-view="port">抛壳窗</button><button data-view="stock">枪托</button></div>
+  <div class="row"><button data-view="forend">护木</button><button data-view="muzzle">枪口</button><button data-view="trigger">扳机</button></div>
+  <div class="row"><button data-view="left">左侧铭文</button><button data-view="top">俯视</button><button data-view="under">底部</button></div>
+  <label>PUMP CYCLE <span id="pumpLabel">0%</span></label>
+  <input id="pump" type="range" min="0" max="1" step="0.01" value="0">
+  <label>RELOAD <span id="reloadLabel">0%</span></label>
+  <input id="reload" type="range" min="0" max="1" step="0.01" value="0">
+  <label>RECOIL <span id="kickLabel">0</span></label>
+  <input id="kick" type="range" min="0" max="1" step="0.01" value="0">
+  <div class="row" style="margin-top:12px"><button id="spin">自动旋转</button><button id="wire">线框</button></div>
+</aside>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createViewmodel } from '/src/viewmodel.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.append(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+scene.environmentIntensity = .85;
+
+const camera = new THREE.PerspectiveCamera(28, innerWidth/innerHeight, .01, 40);
+const pivot = new THREE.Group();
+scene.add(pivot);
+
+// soft studio ground for contact shadows
+const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 64), new THREE.MeshStandardMaterial({color:0x22282b,roughness:.72,metalness:.05}));
+floor.rotation.x = -Math.PI/2; floor.position.y = -.34; floor.receiveShadow = true;
+scene.add(floor);
+
+const key = new THREE.DirectionalLight(0xfff1dd, 3.1);
+key.position.set(-1.5,2.4,1.6); key.castShadow = true;
+key.shadow.mapSize.set(2048,2048); key.shadow.radius = 3; key.shadow.bias = -.0004;
+Object.assign(key.shadow.camera, {left:-1.2,right:1.2,top:1.2,bottom:-1.2,near:.2,far:8});
+key.shadow.camera.updateProjectionMatrix();
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xbcd7e6, .9); fill.position.set(2.2,1.0,-1.4); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffc79a, 1.7); rim.position.set(-.8,.6,-2.2); scene.add(rim);
+scene.add(new THREE.AmbientLight(0x445055, .55));
+
+const vm = await createViewmodel('shotgun');
+vm.setWeapon('shotgun');
+const housing = vm.model.getObjectByName('housing');
+const gun = vm.model.getObjectByName('shotgun');
+gun.removeFromParent();
+gun.scale.multiply(housing.scale);
+gun.position.set(0,0,0);
+gun.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+pivot.add(gun);
+gun.updateMatrixWorld(true);
+const box = new THREE.Box3().setFromObject(gun);
+const size = box.getSize(new THREE.Vector3());
+const center = box.getCenter(new THREE.Vector3());
+gun.position.sub(center);
+
+const L = Math.max(size.z, .5);
+const views = {
+  hero:   { r:L*1.34, phi:1.28, theta:.72, target:[0,0,0] },
+  port:   { r:L*.42,  phi:1.20, theta:1.34, target:[0,.015,-size.z*.06] },
+  stock:  { r:L*.52,  phi:1.40, theta:.95, target:[0,-.035,size.z*.20] },
+  forend: { r:L*.50,  phi:1.22, theta:.46, target:[0,-.02,-size.z*.24] },
+  muzzle: { r:L*.34,  phi:1.34, theta:3.02, target:[0,size.y*.20,-size.z*.44] },
+  trigger:{ r:L*.32,  phi:1.36, theta:.80, target:[0,-size.y*.32,size.z*.04] },
+  left:   { r:L*.60,  phi:1.42, theta:-1.35, target:[0,-size.y*.05,-size.z*.02] },
+  top:    { r:L*.55,  phi:.35,  theta:.55, target:[0,0,-size.z*.05] },
+  under:  { r:L*.55,  phi:2.55, theta:.75, target:[0,-size.y*.10,-size.z*.02] },
+};
+let spin = false, wire = false;
+let view = views.hero;
+const spherical = new THREE.Spherical(view.r, view.phi, view.theta);
+const target = new THREE.Vector3(0,0,0);
+function applyCamera(){
+  target.set(...(Array.isArray(view.target) ? view.target : [0,0,0]));
+  if (!dragging && !settling) {}
+  camera.position.setFromSpherical(spherical).add(target);
+  camera.lookAt(target);
+}
+let dragging=false, lastX=0, lastY=0, settling=false;
+renderer.domElement.addEventListener('pointerdown', e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);});
+renderer.domElement.addEventListener('pointermove', e=>{
+  if(!dragging)return;
+  spherical.theta -= (e.clientX-lastX)*.007;
+  spherical.phi = THREE.MathUtils.clamp(spherical.phi + (e.clientY-lastY)*.005, .18, Math.PI-.18);
+  lastX=e.clientX; lastY=e.clientY;
+});
+addEventListener('pointerup', ()=>dragging=false);
+renderer.domElement.addEventListener('wheel', e=>{
+  e.preventDefault();
+  spherical.radius = THREE.MathUtils.clamp(spherical.radius*Math.exp(e.deltaY*.0011), L*.10, L*5);
+},{passive:false});
+
+function selectView(name){
+  view = views[name] ?? views.hero;
+  spherical.set(view.r, view.phi, view.theta);
+  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.view===name)));
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>selectView(b.dataset.view));
+document.querySelector('#spin').onclick=e=>{spin=!spin;e.currentTarget.setAttribute('aria-pressed',String(spin));};
+document.querySelector('#wire').onclick=e=>{
+  wire=!wire; e.currentTarget.setAttribute('aria-pressed',String(wire));
+  gun.traverse(o=>{ if(o.isMesh){ for(const m of [o.material].flat()) m.wireframe = wire; } });
+};
+const state = { pump:0, reload:0, kick:0, time:0 };
+const pumpEl=document.querySelector('#pump'), reloadEl=document.querySelector('#reload'), kickEl=document.querySelector('#kick');
+pumpEl.oninput=()=>{ state.pump=+pumpEl.value; document.querySelector('#pumpLabel').textContent=Math.round(state.pump*100)+'%'; };
+reloadEl.oninput=()=>{ state.reload=+reloadEl.value; document.querySelector('#reloadLabel').textContent=Math.round(state.reload*100)+'%'; };
+kickEl.oninput=()=>{ state.kick=+kickEl.value; document.querySelector('#kickLabel').textContent=state.kick.toFixed(2); };
+
+const clock = new THREE.Clock();
+let frames=0, fpsTime=0, fps=0;
+renderer.setAnimationLoop(()=>{
+  const dt = Math.min(clock.getDelta(), .05);
+  state.time += dt;
+  if (spin && !dragging) spherical.theta += dt*.4;
+  vm.poseShotgun?.({ pump:state.pump, reload:state.reload, kick:state.kick, time:state.time });
+  gun.position.set(-center.x, -center.y, -center.z);
+  applyCamera();
+  renderer.render(scene, camera);
+  frames++; fpsTime+=dt;
+  if (fpsTime>.5){ fps=Math.round(frames/fpsTime); frames=0; fpsTime=0;
+    const info=renderer.info.render;
+    document.querySelector('#stats').textContent =
+      `${size.x.toFixed(3)} x ${size.y.toFixed(3)} x ${size.z.toFixed(3)} m\n`+
+      `calls ${info.calls} · tris ${info.triangles.toLocaleString()} · ${fps} fps`;
+  }
+});
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight,false);
+});
+selectView('hero');
+window.viewer = {
+  set(partial){ Object.assign(state, partial); pumpEl.value=state.pump; reloadEl.value=state.reload; kickEl.value=state.kick; },
+  view: selectView, spin: v => spin = v,
+  camera: (r,p,t)=>{ spherical.radius=r; spherical.phi=p; spherical.theta=t; },
+  hero: ()=>{ spherical.set(L*1.34,1.28,.72); },
+  ready: true, length: size.z, height: size.y, width: size.x,
+};
+</script>
+</body></html>

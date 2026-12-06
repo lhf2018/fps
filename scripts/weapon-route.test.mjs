@@ -4,6 +4,8 @@ import {Vector3,Box3} from 'three';
 import {gripShape,gripSdf} from '../src/riposte/grip.js';
 import {navLinkClear} from '../src/riposte/navigation.js';
 import {createP9} from '../src/riposte/p9.js';
+import {createMeleeWeapon, meleeWeapons} from '../src/melee.js';
+import {replayWeapons, weapons} from '../src/weapons.js';
 test('radius sweep rejects a thin wall between otherwise clear cells',()=>{
  const wall=new Box3(new Vector3(.35,0,-1),new Vector3(.37,2,1));
  assert.equal(navLinkClear([wall],0,0,0,.72,0,0),false);
@@ -26,4 +28,15 @@ test('P9 variants preserve metre scale, open guard, independent slide and magazi
   assert.equal(gun.getObjectByName('p9-tactical').visible,tactical);
   assert.ok(data.muzzle[2]<-.14);assert.ok(data.gripDef.R.length>3);
  }
+});
+test('three melee blades share a grip frame and stay in the kit',()=>{
+  assert.deepEqual(meleeWeapons,['knife','stiletto','bowie']);
+  for(const id of meleeWeapons){
+    const blade=createMeleeWeapon(id), bounds=new Box3().setFromObject(blade);
+    const size=bounds.getSize(new Vector3());
+    assert.ok(weapons[id].melee && weapons[id].dropLocked,id);
+    assert.ok(size.z>.24 && size.z<.36,id+' length');
+    assert.ok(bounds.min.z<-.2 && bounds.max.z>.05,id+' grip origin');
+    assert.ok(replayWeapons.includes(id),id+' replay id');
+  }
 });

@@ -96,7 +96,7 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
     sight.copy(viewmodel.sightCenter).applyQuaternion(viewmodel.model.quaternion).negate();
     sight.z -= .235 - motion.z;
     viewmodel.model.position.lerp(sight, aim);
-    viewmodel.dot.visible = aim > .75;
+    viewmodel.dot.visible = aim > .75 && !viewmodel.suppressSightDot;
     viewmodel.poseReload(pose(eye,8,0),aim,motion.z*12,time,cycle);
     viewmodel.flash.setStrength(Math.max(0,1-age/.055));
     for (const model of ghosts.values()) model.root.visible = false;
@@ -147,4 +147,26 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
     }
     return true;
   };
+
+  // Build the replay actor rigs and let the driver link their programs while the fall is
+  // still playing. The killcam's first real frame used to pay for all of it at the moment
+  // the body hit the ground, which is exactly when a hitch is most visible.
+  render.warm = function warm(clip) {
+    const frames = clip?.frames;
+    const frame = frames?.[frames.length - 1];
+    if (!frame?.actors?.length) return null;
+    const stride = clip.stride || 10;
+    for (let i = 0; i < frame.actors.length; i += stride) {
+      const id = i / stride;
+      const gun = frame.actors[i + 6] ?? 0;
+      const kind = frame.kinds?.[id];
+      try {
+        if (kind && kind !== 'soldier') ghost(id + '-' + kind, gun, kind);
+        else ghost(id * replayWeapons.length + gun, gun);
+      } catch (error) { console.warn('killcam warm-up skipped an actor', error); }
+    }
+    return renderer.compileAsync(scene, camera).catch(() => {});
+  };
+
+  return render;
 }

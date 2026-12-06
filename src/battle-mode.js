@@ -100,7 +100,7 @@ export function createBattleMode({
     dust.tick(match.time);
   }
   function spawnPickup(weaponId, x, z, auto = true) {
-    if (!weaponId) return null;
+    if (!weaponId || weapons[weaponId]?.melee) return null;
     const model = worldWeapon(weaponId);
     if (!model) return null;
     model.visible = true;
@@ -384,13 +384,13 @@ export function createBattleMode({
     dropWeapon,
     nearestPickup,
     removePickup,
-    meleeHit(ray, max) {
+    meleeHit(ray, max, weapon = weapons.knife) {
       const a = match.actors[0];
       if (!a?.alive) return null;
       const target = traceActor(a, ray, max);
       if (!target) return null;
       const zone = impact.zone;
-      if (!damageActor(match, target, a, weapons.knife.damage, zone, recordCombatEvent)) return null;
+      if (!damageActor(match, target, a, weapon.damage ?? weapons.knife.damage, zone, recordCombatEvent)) return null;
       ray.at(impact.distance, impact.point);
       impact.normal.copy(ray.direction).negate();
       Object.assign(impact, { distance: impact.distance, killed: !target.alive, weak: zone === 'head' });

@@ -180,7 +180,9 @@ export function createGlove(side) {
     const curve = new THREE.CatmullRomCurve3(rest.map(p=>p.clone()));
     const surface = createSurface(skin,43,20,()=>1,textile);
     const plate = add(new RoundedBoxGeometry(.012,.018,.006,4,.003),armor,0,0,0);
-    return {rest,curve,surface,plate,radius:[.0085,.0089,.0082,.0073,.0099][i]};
+    // Gloved fingers are thicker than bare ones and the old taper pulled the tips into a
+    // point, which is what read as "too thin" up close.
+    return {rest,curve,surface,plate,radius:[.0098,.0103,.0095,.0084,.0112][i]};
   });
   let lastOpen = -1, lastTrigger = -1;
   const contactProbe=new THREE.Vector3(),contactGradient=new THREE.Vector3();
@@ -188,11 +190,14 @@ export function createGlove(side) {
   function pose(open=0, trigger=0, contact=null) {
     if (Math.abs(open-lastOpen)<.004 && Math.abs(trigger-lastTrigger)<.004 && !contact) return;
     lastOpen=open; lastTrigger=trigger;
+    // Each digit answers the grip release a little differently; the same fan on all four
+    // fingers was the other half of why the hand read as a rigid clamp.
     curves.forEach(({rest,curve,surface,plate,radius}, digit) => {
+      const spread = [1, 1.08, 1.02, .88, .86][digit];
       curve.points.forEach((p,i) => {
         const t = i/(rest.length-1);
         p.copy(rest[i]);
-        if (left) { p.x += (digit===4?-1:1)*open*t*.030; p.y -= open*t*.024; }
+        if (left) { p.x += (digit===4?-1:1)*open*t*.030*spread; p.y -= open*t*.024*spread; }
         else if (digit===0) { p.y -= trigger*t*.008; p.z += trigger*t*.010; }
       });
       // Adapt the upstream contact-distance constraint to this glove's curve controls.
@@ -214,7 +219,10 @@ export function createGlove(side) {
         curve.getTangent(t,tangent);
         const cap = Math.max(0,(j-36)/6)*Math.PI/2;
         const fold = Math.cos(2*Math.PI*(t-.33)*17)*Math.exp(-Math.pow((t-.33)*12,2));
-        const r = radius*(1-.21*t+.07*fold)*Math.max(.012,Math.cos(cap));
+        // Two soft bulges put the proximal and distal knuckles back into the silhouette; a
+        // constant taper is what made the fingers look like drinking straws.
+        const knuckles = 1 + .06*Math.exp(-Math.pow((t-.30)*7.5,2)) + .045*Math.exp(-Math.pow((t-.62)*7.5,2));
+        const r = radius*(1-.14*t+.06*fold)*knuckles*Math.max(.012,Math.cos(cap));
         ringCenter.addScaledVector(tangent,Math.sin(cap)*radius*.78);
         setRing(surface,j,ringCenter,tangent,r,r*.90,left ? fingerPlane : reference);
       }
@@ -264,7 +272,7 @@ function createSurface(root, rings, sides, shade, finish) {
   const mesh = new THREE.Mesh(geometry, finish);
   mesh.frustumCulled = false;
   root.add(mesh);
-  return { rings, sides, columns, positions, normals, geometry };
+  return { rings, sides, columns, positions, normals, geometry, mesh };
 }
 
 
@@ -343,7 +351,7 @@ export function createSleeve(root, fabric, wearsWatch = false) {
   const curve = new THREE.CatmullRomCurve3(points);
   const forearm = new THREE.Vector3();
   const outward = new THREE.Vector3(), across = new THREE.Vector3(), frame = new THREE.Matrix4();
-  return function pose(shoulder, elbow, wrist, wristRotation, offscreen, time = 0) {
+  function pose(shoulder, elbow, wrist, wristRotation, offscreen, time = 0) {
     forearm.set(0, 0, 1).applyQuaternion(wristRotation);
     points[0].copy(offscreen);
     points[1].lerpVectors(shoulder, elbow, .54);
@@ -375,5 +383,189 @@ export function createSleeve(root, fabric, wearsWatch = false) {
     }
     invalidate(surface);
     surface.geometry.computeVertexNormals();
+  }
+  pose.setVisible = visible => {
+    surface.mesh.visible = visible;
+    if (watch) watch.root.visible = visible;
   };
+  return pose;
+}
+
+// A dedicated fist for the melee blades. Unlike the firearm hands, whose fingers
+// follow the front strap of a grip, this hand is modelled around the dagger's
+// handle axis: four fingers wrap the handle in the XY plane and the thumb locks
+// over the spine side. Keeping it a separate glove avoids compromising either
+// pose and gives the melee weapon a deliberate, readable grip.
+export function createMeleeHand(roll = 0) {
+  const root = new THREE.Group();
+  root.name = 'melee-hand';
+  const skin = new THREE.Group();
+  const wrist = new THREE.Vector3(.090, -.076, .035);
+  root.add(skin);
+  const {textile, leather, armor, thread} = gloveFinishes();
+
+  function add(geometry, material, x, y, z) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    skin.add(mesh);
+    return mesh;
+  }
+
+  // The back of the hand is a rounded, tapered glove surface rather than a
+  // single box: this reads as a fist wrapped around the handle from the player
+  // camera, with a slight crown over the knuckles.
+  const palmCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(.031, -.004, .072),
+    new THREE.Vector3(.034, -.005, .030),
+    new THREE.Vector3(.035, -.004, -.010),
+    new THREE.Vector3(.032, -.002, -.052),
+  ]);
+  const palmSurface = createSurface(skin, 20, 24, () => 1, textile);
+  for (let j = 0; j < palmSurface.rings; j++) {
+    const t = j / (palmSurface.rings - 1);
+    palmCurve.getPoint(t, ringCenter);
+    palmCurve.getTangent(t, tangent);
+    const crown = Math.sin(Math.PI * t);
+    const width = .028 + .012 * crown - .004 * Math.max(0, t - .82) / .18;
+    const depth = .012 + .003 * crown;
+    setRing(palmSurface, j, ringCenter, tangent, width, depth, new THREE.Vector3(0, 1, 0));
+  }
+  invalidate(palmSurface);
+  palmSurface.geometry.computeVertexNormals();
+
+  // A smaller leather reinforcement and four separate knuckle shells follow
+  // the glove's back instead of one flat slab.
+  const palmLeather = new THREE.Mesh(new RoundedBoxGeometry(.007, .050, .058, 3, .003), leather);
+  palmLeather.position.set(.048, -.002, .008);
+  skin.add(palmLeather);
+  for (let i = 0; i < 4; i++) {
+    const guard = new THREE.Mesh(new RoundedBoxGeometry(.010, .024, .017, 3, .003), armor);
+    guard.position.set(.049, .001, .041 - i * .023);
+    guard.rotation.z = -.08;
+    skin.add(guard);
+  }
+  for (let i = 0; i < 7; i++) {
+    const stitch = new THREE.Mesh(new THREE.OctahedronGeometry(1), thread);
+    stitch.scale.set(.0007, .0014, .0007);
+    stitch.position.set(.0525, .026, .029 - i * .009);
+    skin.add(stitch);
+  }
+
+  // The wrist sits down and to the right of the handle, so the forearm enters
+  // from the edge of frame instead of pointing a cuff cap at the camera.
+  const bridgeStart = new THREE.Vector3(.050, -.024, .040);
+  const bridgeAxis = wrist.clone().sub(bridgeStart);
+  const bridgeRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), bridgeAxis.clone().normalize());
+  const bridge = add(new THREE.CylinderGeometry(.0215, .026, bridgeAxis.length() + .010, 24), textile, 0, 0, 0);
+  bridge.position.lerpVectors(bridgeStart, wrist, .5);
+  bridge.quaternion.copy(bridgeRotation);
+
+  const cuffStart = new THREE.Vector3(.066, -.048, .026);
+  const cuffAxis = wrist.clone().sub(cuffStart).normalize();
+  const cuffRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), cuffAxis);
+  for (const [t, r, length, material] of [
+    [.48, .0255, wrist.distanceTo(cuffStart) + .014, leather],
+    [.62, .0265, .014, armor],
+    [.54, .0265, .0022, thread],
+    [.80, .0265, .0024, armor],
+  ]) {
+    const cuff = add(new THREE.CylinderGeometry(r, r * .95, length, 32), material, 0, 0, 0);
+    cuff.position.lerpVectors(cuffStart, wrist, t);
+    cuff.quaternion.copy(cuffRotation);
+  }
+  const strap = add(new RoundedBoxGeometry(.028, .013, .009, 3, .003), armor, 0, 0, 0);
+  strap.position.lerpVectors(cuffStart, wrist, .66);
+  strap.position.x += .014;
+  strap.quaternion.copy(cuffRotation);
+
+  const fingerPlane = new THREE.Vector3(0, 0, 1);
+  const fingerRows = [
+    {z: -.038, radius: .0094, plate: .012},
+    {z: -.012, radius: .0098, plate: .010},
+    {z: .014, radius: .0093, plate: .008},
+    {z: .040, radius: .0083, plate: .006},
+  ];
+  const fingers = fingerRows.map(({z, radius, plate}) => {
+    const points = [
+      [.022, .004, z],
+      [.027, -.012, z - .001],
+      [.019, -.027, z - .002],
+      [.003, -.031, z - .002],
+      [-.014, -.025, z - .001],
+      [-.022, -.010, z],
+    ].map(([x, y, dz]) => new THREE.Vector3(x, y, dz));
+    const curve = new THREE.CatmullRomCurve3(points);
+    const surface = createSurface(skin, 25, 16, () => 1, textile);
+    for (let j = 0; j < surface.rings; j++) {
+      const t = j / (surface.rings - 1);
+      curve.getPoint(t, ringCenter);
+      curve.getTangent(t, tangent);
+      // Same knuckle definition as the firearm glove, so both hands read as one pair.
+      const knuckles = 1 + .05 * Math.exp(-Math.pow((t - .32) * 7.5, 2)) + .04 * Math.exp(-Math.pow((t - .66) * 7.5, 2));
+      const width = radius * (1 - .10 * t) * knuckles;
+      setRing(surface, j, ringCenter, tangent, width, width * .91, fingerPlane);
+    }
+    invalidate(surface);
+    surface.geometry.computeVertexNormals();
+    return {curve, radius, plate, surface};
+  });
+
+  const thumbPoints = [
+    new THREE.Vector3(.028, .026, -.006),
+    new THREE.Vector3(.018, .033, -.026),
+    new THREE.Vector3(.004, .031, -.048),
+    new THREE.Vector3(-.008, .023, -.068),
+  ];
+  const thumbCurve = new THREE.CatmullRomCurve3(thumbPoints);
+  const thumb = createSurface(skin, 22, 16, () => 1, textile);
+  for (let j = 0; j < thumb.rings; j++) {
+    const t = j / (thumb.rings - 1);
+    thumbCurve.getPoint(t, ringCenter);
+    thumbCurve.getTangent(t, tangent);
+    setRing(thumb, j, ringCenter, tangent, .0095 * (1 - .1 * t), .0090 * (1 - .1 * t), fingerPlane);
+  }
+  invalidate(thumb);
+  thumb.geometry.computeVertexNormals();
+
+  const outward = new THREE.Vector3(), lateral = new THREE.Vector3(), basis = new THREE.Matrix4();
+  for (const {curve, radius, plate} of fingers) {
+    curve.getPoint(.16, ringCenter);
+    curve.getTangent(.16, tangent);
+    outward.set(ringCenter.x, 0, 0).normalize();
+    lateral.crossVectors(tangent, outward).normalize();
+    outward.crossVectors(lateral, tangent).normalize();
+    const mesh = new THREE.Mesh(new RoundedBoxGeometry(.011, plate, .0055, 3, .002), armor);
+    mesh.position.copy(ringCenter).addScaledVector(outward, radius * .86);
+    mesh.quaternion.setFromRotationMatrix(basis.makeBasis(lateral, tangent, outward));
+    skin.add(mesh);
+  }
+  thumbCurve.getPoint(.18, ringCenter);
+  thumbCurve.getTangent(.18, tangent);
+  outward.set(ringCenter.x, ringCenter.y, 0).normalize();
+  lateral.crossVectors(tangent, outward).normalize();
+  outward.crossVectors(lateral, tangent).normalize();
+  const thumbGuard = new THREE.Mesh(new RoundedBoxGeometry(.013, .018, .006, 3, .002), armor);
+  thumbGuard.position.copy(ringCenter).addScaledVector(outward, .009);
+  thumbGuard.quaternion.setFromRotationMatrix(basis.makeBasis(lateral, tangent, outward));
+  skin.add(thumbGuard);
+  // A stitched thumb pad presses down on the spine just ahead of the guard.
+  thumbCurve.getPoint(.78, ringCenter);
+  thumbCurve.getTangent(.78, tangent);
+  outward.set(0, 1, 0).addScaledVector(tangent, -tangent.y).normalize();
+  lateral.crossVectors(tangent, outward).normalize();
+  outward.crossVectors(lateral, tangent).normalize();
+  const thumbPad = new THREE.Mesh(new RoundedBoxGeometry(.017, .026, .006, 3, .0025), leather);
+  thumbPad.position.copy(ringCenter).addScaledVector(outward, .008);
+  thumbPad.quaternion.setFromRotationMatrix(basis.makeBasis(lateral, tangent, outward));
+  skin.add(thumbPad);
+
+  // A stitched leather wedge closes the gap between the index finger and thumb.
+  const web = new THREE.Mesh(new RoundedBoxGeometry(.020, .030, .028, 3, .007), leather);
+  web.position.set(.029, .018, -.042);
+  web.rotation.z = -.22;
+  skin.add(web);
+
+  skin.rotation.z = roll;
+  const wristOut = wrist.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), roll);
+  return {root, wrist: wristOut, gripPoint: new THREE.Vector3(0, 0, 0)};
 }

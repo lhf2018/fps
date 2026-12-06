@@ -1,7 +1,7 @@
 import {firstPersonFall} from './character-motion.js';
 import {createFrameProfiler} from './performance-profiler.js';
 import {world, firstPerson} from './world-scale.js';
-import {boltProgress, shotSound} from './weapons.js';
+import {boltProgress, pumpProgress, shotSound, meleeWeapons} from './weapons.js';
 import { shotMotion } from './frontline-motion.js';
 import {createKillerView} from './battle-killcam.js';
 import {battleTeamSize, describeRule, resolveBattle} from './battle-rules.js';
@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { RangeAudio, decodeGunshots } from './synth-audio.js';
 import { createDockReflection, directViewLayer, isPuddle } from './dock-reflection.js';
 import { createViewmodel } from './viewmodel.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { createDock, dockBounds } from './dock-scene.js';
 import { createTargetFragments } from './target-fragments.js';
 import { createTrainingTarget } from './training-target.js';
@@ -77,6 +78,7 @@ function showMenu(heading, button, detail = '') {
 export async function startGame(settings, progress) {
   const primary = settings.get('primary');
   const pistolModel = settings.get('pistol');
+  const selectedMelee = meleeWeapons.includes(settings.get('melee')) ? settings.get('melee') : 'knife';
   const selectedMode = settings.get('mode');
   const teamSize = battleTeamSize(settings.get('battleSize'));
   const selectedDifficulty = settings.get('difficulty');
@@ -85,8 +87,10 @@ export async function startGame(settings, progress) {
   const missionTitle = selectedMode === 'battle' ? (battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
   await progress(12, '正在初始化 3D 渲染');
   const renderer = new THREE.WebGLRenderer({ antialias: false });
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // ACES keeps the filmic shoulder; the vivid look switches to the Neutral curve, which
+  // keeps far more saturation in the highlights. ?tm=aces / ?tm=neutral force either one.
   const quality = selectQuality(renderer, settings);
+  renderer.toneMapping = quality.tonemap === 'neutral' ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = quality.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.info.autoReset = false;
@@ -123,7 +127,7 @@ export async function startGame(settings, progress) {
     preloadedReports,
   ]);
   const { ground, obstacles, targetMaterial, rainTime, updateHarbor, disposeEnvironment } = dock;
-  const { model: blaster, setVariant, setPistolVariant, setWeapon, poseReload, setRigDebug, rig, sightCenter, dot, flash } = viewmodel;
+  const { model: blaster, setVariant, setPistolVariant, setWeapon, poseReload, meleeStrike, setRigDebug, rig, sightCenter, dot, flash } = viewmodel;
   await progress(76, '正在组装任务和界面');
 
   const target = createTrainingTarget(targetMaterial);
@@ -147,6 +151,46 @@ export async function startGame(settings, progress) {
   viewmodelLight.layers.set(1);
   camera.layers.enable(1);
   camera.add(viewmodelLight);
+  // A dedicated three-point rig for the first-person weapon and hands. These
+  // lights live on layer 1 only, so the dock, soldiers and reflections keep
+  // their own daylight and do not receive a studio key from the player's face.
+  const weaponKey = new THREE.PointLight(0xfff2dd, quality.lighting ? .68 : 0, 1.20, 2);
+  weaponKey.position.set(-.27, .17, -.22);
+  weaponKey.layers.set(1);
+  camera.add(weaponKey);
+  const weaponFill = new THREE.PointLight(0xb9d6ee, quality.lighting ? .32 : 0, 1.30, 2);
+  weaponFill.position.set(.29, .015, -.34);
+  weaponFill.layers.set(1);
+  camera.add(weaponFill);
+  const weaponRim = new THREE.PointLight(0xffd3a2, quality.lighting ? .38 : 0, 1.05, 2);
+  weaponRim.position.set(.02, .17, -.62);
+  weaponRim.layers.set(1);
+  camera.add(weaponRim);
+  // A soft area source gives black oxide and polymer the broad, photographic
+  // highlight that point lights cannot: this is the specular shape the eye reads
+  // as a light source reflected on the steel.
+  // A soft front fill reads the flats of the receiver without bleaching the
+  // blued steel to chrome.
+  const weaponFace = new THREE.PointLight(0xffe7cc, quality.lighting ? .19 : 0, 1.55, 2);
+  weaponFace.position.set(.055, .020, -.235);
+  weaponFace.layers.set(1);
+  camera.add(weaponFace);
+  RectAreaLightUniformsLib.init();
+  const weaponSoftbox = new THREE.RectAreaLight(0xfff1dc, 4.6, .55, .30);
+  weaponSoftbox.position.set(-.28, .30, -.28);
+  weaponSoftbox.lookAt(0, 0, -.52);
+  weaponSoftbox.layers.set(1);
+  camera.add(weaponSoftbox);
+  const weaponSoftboxCool = new THREE.RectAreaLight(0xc9e0ff, 1.8, .30, .20);
+  weaponSoftboxCool.position.set(.44, .10, -.30);
+  weaponSoftboxCool.lookAt(0, 0, -.52);
+  weaponSoftboxCool.layers.set(1);
+  camera.add(weaponSoftboxCool);
+  // Night keeps the rig, but at a level that still belongs under the dock lamps.
+  const weaponLightScale = daylightMode === 'day' ? 1 : .62;
+  for (const light of [viewmodelLight, weaponKey, weaponFill, weaponRim, weaponFace, weaponSoftbox, weaponSoftboxCool]) {
+    light.intensity *= weaponLightScale;
+  }
   camera.layers.enable(directViewLayer);
   const reflection = createDockReflection(renderer, scene, ground, quality);
   const pipeline = createPipeline(renderer, scene, camera, quality);
@@ -176,7 +220,13 @@ export async function startGame(settings, progress) {
       catch(error) { console.error(error); battleHud.close(); pipeline.render(); }
       needsRender=true;
     } else pipeline.render();
-    if (frameMs > 0) frameSamples.push(frameMs);
+    // The fall, the killcam and a hidden tab all produce frames far slower than gameplay.
+    // Feeding them to the resolution controller made it ratchet the render scale down and
+    // then take a dozen fast samples to climb back, which is what read as "sometimes the
+    // resolution looks low".
+    const unstable = !!deathTransition || !!battleHud?.watchingKillcam || document.hidden;
+    if (unstable) frameSamples.length = 0;
+    else if (frameMs > 0) frameSamples.push(frameMs);
     if (now - sampledAt < 1000 || frameSamples.length < 2) return;
     const samples = frameSamples.splice(0).sort((a, b) => a - b);
     const { calls, triangles } = renderer.info.render;
@@ -192,9 +242,10 @@ export async function startGame(settings, progress) {
       calls + ' calls', triangles + ' tris', stats.shaders + ' shaders',
       'mirror ' + stats.reflection, 'scale ' + stats.scale.toFixed(2),
       'wrist/elbow ' + (rig.wristError * 100).toFixed(1) + '/' + (rig.elbowError * 100).toFixed(1) + ' cm',
+      'audio ' + (sound?.diagnostics().version ?? 'off'),
     ].join('  |  ');
     sampledAt = now;
-    if (state === 'playing') adjustResolution(p50, p95);
+    if (state === 'playing' && !unstable) adjustResolution(p50, p95);
   }
 
   const positions = [[0, 2, -8], [-3.7, 2.5, -11], [4.3, 1.4, -10],
@@ -258,6 +309,9 @@ export async function startGame(settings, progress) {
     range.classList.add('player-falling');
     battleHud.showDeath();
     needsRender = true;
+    // 0.87 s of fall is plenty of time to build and link the replay rigs off the hot path.
+    const clipForWarmup = clip;
+    requestAnimationFrame(() => renderKillerView?.warm?.(clipForWarmup));
   }
 
   function updateDeath(now) {
@@ -266,9 +320,12 @@ export async function startGame(settings, progress) {
     const age = (now - death.started) / 1000;
     if (age >= firstPersonFall.duration + .09) {
       deathTransition = null;
+      // Close the death overlay first: removing .player-falling re-applies its styles, and
+      // the killcam's first frame should not share a task with the layout flip either.
+      battleHud.hideDeath();
       range.classList.remove('player-falling');
       if (death.outcome) finish(death.outcome);
-      else battleHud.startKillcam(death.clip);
+      else requestAnimationFrame(() => { battleHud.startKillcam(death.clip); needsRender = true; });
       if (!battleHud.watchingKillcam) needsRender = true;
       return;
     }
@@ -442,7 +499,7 @@ export async function startGame(settings, progress) {
   let worstWristError = 0;
   let score = 0;
   let best = null;
-  let slots = [primary, 'pistol', 'knife'];
+  let slots = [primary, 'pistol', selectedMelee];
   let slotIndex = 0;
   let weaponId = primary;
   let weapon = weapons[primary];
@@ -457,7 +514,10 @@ export async function startGame(settings, progress) {
   let recoilPitch = 0;
   let refilledAt = 0;
   let nextShot = 0;
+  let meleeLockedUntil = 0;
   let boltStarted = -Infinity;
+  let pumpStarted = -Infinity;
+  let pumpSoundStage = 0;
   let fireHeld = false;
   let firePressed = false;
   let aimHeld = false;
@@ -483,6 +543,7 @@ export async function startGame(settings, progress) {
   let sound;
   let footstepDistance = 0;
   let reloadSoundsPlayed = 0;
+let shellsInserted = 0;
   const battleFoley = new Set(['reload-out', 'reload-in', 'reload-bolt', 'shotgun-in', 'shotgun-pump', 'weapon-ready', 'weapon-stow', 'step-concrete', 'step-metal', 'step-water', 'jump', 'land', 'hurt', 'battle-death', 'ui-tab', 'aim-in']);
   function playSound(name, gain, pan, pitch, local) {
     if ((activeMode === 'battle' || battleHud?.watchingKillcam) && battleFoley.has(name)) name = 'foley-' + name;
@@ -559,8 +620,8 @@ export async function startGame(settings, progress) {
   }
 
   function slotForWeapon(id) {
+    if (weapons[id]?.melee) return 2;
     if (id === 'pistol') return 1;
-    if (id === 'knife') return 2;
     return 0;
   }
   function switchToSlot(index) {
@@ -573,6 +634,13 @@ export async function startGame(settings, progress) {
   }
   function dropCurrentWeapon() {
     if (activeMode !== 'battle' || !weaponId || !battle || elapsed < switchStarted + switchDuration) return;
+    if (weapon.melee) {
+      // The fighting knife is part of the operator's kit, not a disposable
+      // pickup. G still picks up a nearby gun, but it can never shed the blade.
+      meleeLockedUntil = elapsed + 1100;
+      playerFoley('ui-tab', .45);
+      return;
+    }
     if (weaponId) magazines[weaponId] = ammo;
     battle.dropWeapon(weaponId, player.x, player.z, false);
     slots[slotIndex] = '';
@@ -581,7 +649,7 @@ export async function startGame(settings, progress) {
     switchToSlot(next >= 0 ? next : slotIndex);
   }
   function takePickup(pickup) {
-    if (!pickup) return false;
+    if (!pickup || weapons[pickup.weapon]?.melee) return false;
     const target = slotForWeapon(pickup.weapon);
     const old = slots[target];
     if (old && old !== pickup.weapon) {
@@ -640,12 +708,15 @@ export async function startGame(settings, progress) {
     let point = null, killed = false;
     if (activeMode === 'battle' && battle.player.alive) {
       battle.player.weapon = weaponId;
-      const result = battle.meleeHit(ray.ray, reach);
+      meleeStrike(time / 1000);
+      const result = battle.meleeHit(ray.ray, reach, weapon);
       if (result) { point = result.point; killed = result.killed; }
     } else if (mission.active) {
+      meleeStrike(time / 1000);
       const result = mission.shoot(ray.ray, reach, weapon);
       if (result) { point = result.point; killed = result.killed; }
     } else {
+      meleeStrike(time / 1000);
       const contact = ray.ray.intersectSphere(targetSphere, targetHitPoint);
       if (contact && ray.ray.origin.distanceTo(contact) < reach) {
         point = targetHitPoint;
@@ -752,7 +823,7 @@ export async function startGame(settings, progress) {
     target.visible = mode === 'training';
     confirmedHits = 0;
     nextMissionHud = -1;
-    slots = [startingWeapon, 'pistol', 'knife'];
+    slots = [startingWeapon, 'pistol', selectedMelee];
     slotIndex = 0;
     weaponId = startingWeapon;
     weapon = weapons[weaponId] ?? UNARMED;
@@ -788,6 +859,7 @@ export async function startGame(settings, progress) {
     lowHealth = false;
     shakeTrauma = 0;
     nextHeartbeat = 0;
+    meleeLockedUntil = 0;
     updateAmmo();
     updateTarget(0);
     nextRound.textContent = '开始下一局';
@@ -871,6 +943,7 @@ export async function startGame(settings, progress) {
     refilledAt = time + weapon.reload;
     updateAmmo();
     reloadSoundsPlayed = 0;
+    shellsInserted = 0;
   }
 
   function fire(time) {
@@ -884,6 +957,7 @@ export async function startGame(settings, progress) {
     }
     ammo--;
     if (weapon.boltCycle) boltStarted = time;
+    if (weapon.pumpCycle) pumpStarted = time;
     shots++;
     updateAmmo();
     nextShot = (nextShot > 0 && time-nextShot < fixedStep*1000 ? nextShot : time) + weapon.interval;
@@ -910,7 +984,8 @@ export async function startGame(settings, progress) {
     const targetHit = targetDistance < (wall?.distance ?? 40);
     const impact = targetHit ? targetContact : wall;
     if (targetHit) targetContact.normal.subVectors(targetHitPoint, target.position).normalize();
-    impacts.launch(blaster, flash.muzzle, ray.ray, targetHit ? targetDistance : wall?.distance ?? 25, !weapon.boltCycle);
+    impacts.launch(blaster, flash.muzzle, ray.ray, targetHit ? targetDistance : wall?.distance ?? 25,
+      !weapon.boltCycle && !weapon.pumpCycle);
     if (impact) impacts.emit(impact, targetHit, ray.ray.direction);
     if (targetHit) {
       impactFeedback(impact.point, time);
@@ -1139,6 +1214,7 @@ export async function startGame(settings, progress) {
         if (audio.state === 'suspended') void audio.resume().catch(() => {});
         if (!sound) {
           sound = new RangeAudio(audio);
+          console.info('[Range 60] audio', sound.version);
           void sound.warmup(activeMode === 'battle', preloadedReports).catch(() => {});
         }
         sound.startRain(.046);
@@ -1252,12 +1328,14 @@ export async function startGame(settings, progress) {
   let slowSamples = 0;
   let fastSamples = 0;
   function adjustResolution(p50, p95) {
-    slowSamples = p50 > 19 && p95 > 24 ? slowSamples + 1 : 0;
-    fastSamples = p95 < 18 ? fastSamples + 1 : 0;
-    if (slowSamples >= 3 && scale > .54) {
-      scale = Math.max(.54, scale - .08);
-    } else if (fastSamples >= 12 && scale < quality.scale) {
-      scale = Math.min(quality.scale, scale + .04);
+    // Drop only when a whole sample window is genuinely slow (30 fps used to be enough to
+    // trigger it), and climb back as soon as four windows are comfortably inside budget.
+    slowSamples = p50 > 24 && p95 > 30 ? slowSamples + 1 : 0;
+    fastSamples = p95 < 20 ? fastSamples + 1 : 0;
+    if (slowSamples >= 4 && scale > .62) {
+      scale = Math.max(.62, scale - .08);
+    } else if (fastSamples >= 4 && scale < quality.scale) {
+      scale = Math.min(quality.scale, scale + .07);
     } else return;
     slowSamples = fastSamples = 0;
     resize();
@@ -1318,6 +1396,15 @@ export async function startGame(settings, progress) {
         impacts.eject(blaster);
         playerFoley('reload-bolt');
       }
+      // The empty hull leaves the port as the slide comes back, and the action
+      // closes with the second half of the stroke.
+      if (weapon.pumpCycle) {
+        const cycle = pumpProgress(weapon, time - pumpStarted);
+        if (cycle > 0) {
+          if (pumpSoundStage === 0 && cycle >= .30) { pumpSoundStage = 1; impacts.ejectHull(blaster); playerFoley('shotgun-pump', .95); }
+          if (pumpSoundStage === 1 && cycle >= .78) { pumpSoundStage = 2; playerFoley('shotgun-in', .75); }
+        } else pumpSoundStage = 0;
+      }
       if (nextJump && grounded && !wantsToCrouch()) {
         if (activeMode === 'battle') playerFoley('jump', .55);
         verticalSpeed = jumpSpeed;
@@ -1333,17 +1420,37 @@ export async function startGame(settings, progress) {
       }
       if (refilledAt) {
         const progress = 1 - (refilledAt - time) / weapon.reload;
-        if (reloadSoundsPlayed === 0 && progress >= .22) {
-          reloadSoundsPlayed = 1;
-          playerFoley('reload-out');
-        }
-        if (reloadSoundsPlayed === 1 && progress >= .77) {
-          reloadSoundsPlayed = 2;
-          playerFoley(activeMode === 'battle' && weaponId === 'shotgun' ? 'shotgun-in' : 'reload-in');
-        }
-        if (reloadSoundsPlayed === 2 && progress >= .87) {
-          reloadSoundsPlayed = 3;
-          playerFoley(activeMode === 'battle' && weaponId === 'shotgun' ? 'shotgun-pump' : 'reload-bolt');
+        if (weapon.reloadPerShell) {
+          // One foley hit per shell thumbed through the loading port, then the
+          // action is worked once to chamber the first round.
+          const inserted = Math.min(weapon.reloadPerShell,
+            Math.floor(THREE.MathUtils.clamp((progress - .10) / .72, 0, 1) * weapon.reloadPerShell + .35));
+          if (inserted > shellsInserted) {
+            shellsInserted = inserted;
+            playerFoley('shotgun-in', .82);
+          }
+          if (reloadSoundsPlayed < 3 && progress >= .915) {
+            reloadSoundsPlayed = 3;
+            playerFoley('shotgun-pump', .95);
+            impacts.ejectHull(blaster);
+          }
+          if (reloadSoundsPlayed < 4 && progress >= .975) {
+            reloadSoundsPlayed = 4;
+            playerFoley('shotgun-in', .7);
+          }
+        } else {
+          if (reloadSoundsPlayed === 0 && progress >= .22) {
+            reloadSoundsPlayed = 1;
+            playerFoley('reload-out');
+          }
+          if (reloadSoundsPlayed === 1 && progress >= .77) {
+            reloadSoundsPlayed = 2;
+            playerFoley('reload-in');
+          }
+          if (reloadSoundsPlayed === 2 && progress >= .87) {
+            reloadSoundsPlayed = 3;
+            playerFoley('reload-bolt');
+          }
         }
       }
       if (!grounded) {
@@ -1487,7 +1594,7 @@ export async function startGame(settings, progress) {
       shakeTrauma = Math.min(1, shakeTrauma + .11 + weapon.recoil * .04);
     }
     updatePitch();
-    if (fired) {
+    if (fired && !weapon.melee) {
       flashStarted = time;
       flash.ignite(aim);
     }
@@ -1497,6 +1604,7 @@ export async function startGame(settings, progress) {
     fragments.update(dt);
   }
 
+  let adsReliefValue = .235;
   function pose(renderReload = reloadProgress, time = elapsed) {
     // Keep the reference's 78-degree weapon projection as the world zooms in.
     const projectionScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(world.fov/2));
@@ -1504,7 +1612,7 @@ export async function startGame(settings, progress) {
     const switchAge = time - switchStarted;
     const lowered = THREE.MathUtils.smoothstep(switchAge, 0, stowDuration)
       - THREE.MathUtils.smoothstep(switchAge, stowDuration + 16, switchDuration);
-    const cycle = boltProgress(weapon,time-boltStarted);
+    const cycle = boltProgress(weapon,time-boltStarted) || pumpProgress(weapon,time-pumpStarted);
     const boltTilt = THREE.MathUtils.smoothstep(cycle,.06,.28) * (1-THREE.MathUtils.smoothstep(cycle,.73,1));
     const sightWeight = Math.min(1, aim / .8);
     const tilt = THREE.MathUtils.smoothstep(renderReload, 0, 0.22)
@@ -1520,9 +1628,31 @@ export async function startGame(settings, progress) {
     const hipWeight = 1 - sightWeight;
     blaster.rotation.set(blaster.rotation.x * hipWeight + aim * kick * 0.036,
       blaster.rotation.y * hipWeight, blaster.rotation.z * hipWeight);
+    // The shotgun is a metre of steel and walnut: at the hip it sits further
+    // out from the eye, and its bead sight needs more eye relief than the
+    // carbine's optic so the comb does not swallow the sight picture.
+    const shotgunFraming = weaponId === 'shotgun';
+    const smgFraming = weaponId === 'smg';
+    const hipBias = 1 - sightWeight;
+    if (shotgunFraming) {
+      blaster.position.x += .046 * hipBias;
+      blaster.position.y -= .020 * hipBias;
+      blaster.position.z -= .104 * hipBias;
+      blaster.rotation.x -= .038 * hipBias;
+      blaster.rotation.y += .052 * hipBias;
+      blaster.rotation.z += .022 * hipBias;
+    } else if (smgFraming) {
+      // The VX-9C is a compact 9 mm: hold it further from the eye than the
+      // AX carbine so its optic and stock do not crowd the camera.
+      blaster.position.x -= .004 * hipBias;
+      blaster.position.y -= .004 * hipBias;
+      blaster.position.z -= .112 * hipBias;
+      blaster.rotation.y += .012 * hipBias;
+    }
     // Rotate around the optic center so the dot stays on the camera's hit ray.
     aimedPosition.copy(sightCenter).applyQuaternion(blaster.quaternion).negate();
-    aimedPosition.z -= .235 - kick * 0.058;
+    const eyeRelief = smgFraming ? .300 : .235;
+    aimedPosition.z -= (shotgunFraming ? adsReliefValue : eyeRelief) - kick * 0.058;
     blaster.position.lerp(aimedPosition, sightWeight);
     if (boltTilt) {
       blaster.position.x -= .025 * boltTilt;
@@ -1571,7 +1701,7 @@ export async function startGame(settings, progress) {
     }
     if(activeMode === 'battle' && state === 'playing') battleHud.update(battle);
     const canReload = !weapon.melee && (activeMode === 'training' || reserves[weaponId] > 0);
-    const ammoPrompt = refilledAt ? '正在换弹' : boltProgress(weapon,elapsed-boltStarted) ? '拉栓上膛' : state !== 'playing' || !weaponId || weapon.melee || ammo > Math.ceil(weapon.capacity * .2) ? ''
+    const ammoPrompt = elapsed < meleeLockedUntil ? '匕首已锁定 · 无法丢弃' : refilledAt ? '正在换弹' : boltProgress(weapon,elapsed-boltStarted) ? '拉栓上膛' : state !== 'playing' || !weaponId || weapon.melee || ammo > Math.ceil(weapon.capacity * .2) ? ''
       : canReload ? 'R  换弹' : '备弹耗尽';
     writeText(reloadHint, ammoPrompt);
     const hideReloadHint = !ammoPrompt;
@@ -1708,7 +1838,7 @@ export async function startGame(settings, progress) {
       const focal = range.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
       crosshair.style.setProperty('--spread', Math.min(60, 3 + currentSpread() * focal).toFixed(1) + 'px');
     }
-    dot.visible = aimed && !deathTransition;
+    dot.visible = aimed && !deathTransition && !viewmodel.suppressSightDot;
     if (crosshair.hidden !== reticleHidden) crosshair.hidden = reticleHidden;
     needsRender = false;
     rainTime.value = now / 1000;
@@ -1784,9 +1914,17 @@ export async function startGame(settings, progress) {
           light: daylightMode, reflection: reflection.status, antialias: quality.antialias,
           soldiers: mission.active ? mission.soldierCount : 0, hostileShots: mission.hostileShots, soldierBursts: impacts.soldierBursts, explosions: explosions.ages(), waterImpacts: impacts.waterEffects(), mission: mission.active ? mission.snapshot(player) : null };
       },
+      debugViewmodel() { return { model: blaster, scene, camera, renderer, sight: sightCenter, THREE }; },
+      setAdsRelief(v) { adsReliefValue = v; },
       move(code, pressed) { if (pressed) keys.add(code); else keys.delete(code); },
       ads(held) { aimHeld = held; },
       switchWeapon(id) { nextWeapon = id; },
+      setMelee(id) {
+        if (!simulatedInput || activeMode === 'training' || !meleeWeapons.includes(id)) return false;
+        slots[2] = id;
+        switchToSlot(2);
+        return true;
+      },
       interact() { nextInteract = true; },
       enemies() { return mission.enemies(); },
       damage(amount,id=0,by,zone='body') {

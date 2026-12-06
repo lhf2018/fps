@@ -11,22 +11,16 @@ const recordings = {
 export async function decodeGunshots(context) {
   const samples = new Map();
   const failures = [];
+  let ir = null;
+  const irPromise = fetch(new URL('./audio/ir-dock.mp3', document.baseURI))
+    .then(response => response.ok ? response.arrayBuffer() : Promise.reject(new Error('IR unavailable')))
+    .then(data => context.decodeAudioData(data))
+    .catch(() => null);
   await Promise.all(Object.entries(recordings).map(async ([id, files]) => {
     const decoded = await Promise.allSettled(files.map(async file => {
       const response = await fetch(new URL('./audio/' + file, document.baseURI));
       if (!response.ok) throw new Error('Unable to load gunshot: ' + file);
-      const buffer = await context.decodeAudioData(await response.arrayBuffer());
-      if (id === 'shot-ax') {
-        // Keep the recorded attack intact, and bring up its outdoor decay.
-        for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-          const data = buffer.getChannelData(channel);
-          for (let i = 0; i < data.length; i++) {
-            const tail = Math.min(1, Math.max(0, (i / buffer.sampleRate - .025) / .055));
-            data[i] *= 1 + tail;
-          }
-        }
-      }
-      return buffer;
+      return await context.decodeAudioData(await response.arrayBuffer());
     }));
     const buffers = [];
     decoded.forEach((result, i) => {
@@ -35,17 +29,20 @@ export async function decodeGunshots(context) {
     });
     if (buffers.length) samples.set(id, buffers);
   }));
-  return {samples, failures};
+  ir = await irPromise;
+  return {samples, failures, ir};
 }
 
 export class RangeAudio {
   constructor(context, destination = context.destination) {
     this.context = context;
+    this.version = 'v3-drive-ir';
     this.output = context.createGain();
     this.output.gain.value = 1.12;
     this.noise = this.makeNoise(2);
-    this.ir = this.makeImpulse(2.15);
+    this.ir = this.makeImpulse(1.4);
     this.delay = context.createDelay(1);
+    this.delay.delayTime.value = .12;
     this.feedback = context.createGain();
     this.delayFilter = context.createBiquadFilter();
     this.delayFilter.type = 'lowpass';
@@ -65,16 +62,52 @@ export class RangeAudio {
     this.convolver = context.createConvolver();
     this.convolver.buffer = this.ir;
     this.wet = context.createGain();
-    this.wet.gain.value = .20;
+    this.wet.gain.value = .6;
     this.convolver.connect(this.wet);
     this.wet.connect(this.compressor);
     this.master = context.createGain();
     this.master.gain.value = .96;
     this.compressor.connect(this.master);
     this.master.connect(destination);
+    // Player reports are close-mic and 20 dB quieter than a finished mix.
+    // Drive them into a soft clipper, lift the low shelf and make up the level
+    // instead of playing the dry take at unity.
     this.playerReports = context.createGain();
-    this.playerReports.gain.value = .91;
-    this.playerReports.connect(destination);
+    this.playerReports.gain.value = 3;
+    this.playerShelf = context.createBiquadFilter();
+    this.playerShelf.type = 'lowshelf';
+    this.playerShelf.frequency.value = 150;
+    this.playerShelf.gain.value = 2.5;
+    this.playerDrive = context.createWaveShaper();
+    const curve = new Float32Array(2048);
+    for (let i = 0; i < curve.length; i++) {
+      const x = i / (curve.length - 1) * 2 - 1;
+      curve[i] = Math.tanh(x * 1.4);
+    }
+    this.playerDrive.curve = curve;
+    this.playerDrive.oversample = '2x';
+    this.playerOut = context.createGain();
+    this.playerOut.gain.value = .9;
+    this.playerClip = context.createWaveShaper();
+    const clipCurve = new Float32Array(1024);
+    for (let i = 0; i < clipCurve.length; i++) {
+      const x = i / (clipCurve.length - 1) * 2 - 1;
+      clipCurve[i] = Math.max(-.95, Math.min(.95, x));
+    }
+    this.playerClip.curve = clipCurve;
+    this.playerReports.connect(this.playerShelf).connect(this.playerDrive).connect(this.playerOut).connect(this.playerClip);
+    this.playerClip.connect(destination);
+    // Tap the space after the drive, like a finished weapon bus: the dry
+    // recording is far too quiet for a pre-drive reverb send to be audible.
+    this.playerSend = context.createGain();
+    this.playerSend.gain.value = 1.1;
+    this.playerClip.connect(this.playerSend).connect(this.convolver);
+    this.playerEcho = context.createGain();
+    this.playerEcho.gain.value = .12;
+    this.playerClip.connect(this.playerEcho).connect(this.delay);
+    this.echoSend = context.createGain();
+    this.echoSend.gain.value = .12;
+    this.echoSend.connect(this.delay);
     this.ambience = context.createGain();
     this.ambience.connect(this.output);
     this.lowMusic = null;
@@ -91,6 +124,8 @@ export class RangeAudio {
     this.decodeError = null;
     this.lastRecording = null;
     this.lastShot = null;
+    this.duckUntil = 0;
+    this.lastPlayerVoice = null;
   }
 
   makeNoise(seconds) {
@@ -106,12 +141,41 @@ export class RangeAudio {
   }
 
   makeImpulse(seconds) {
-    const buffer = this.context.createBuffer(2, Math.ceil(this.context.sampleRate * seconds), this.context.sampleRate);
+    const rate = this.context.sampleRate;
+    const length = Math.ceil(rate * seconds);
+    const buffer = this.context.createBuffer(2, length, rate);
+    // Open-air range response: a handful of early slap-backs, then a dark
+    // diffuse tail. White-noise reverb reads as a hiss stuck behind the shot.
+    const taps = [[.0045,.34],[.0079,.27],[.0136,.23],[.0215,.19],[.033,.145],[.051,.11],[.076,.085],[.112,.06],[.16,.042]];
+    let energy = 0;
     for (let channel = 0; channel < 2; channel++) {
       const data = buffer.getChannelData(channel);
-      for (let i = 0; i < data.length; i++) {
-        const t = i / data.length;
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.8) * (.77 + .23 * Math.sin(t * 83 + channel));
+      let lowpassed = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const white = Math.random() * 2 - 1;
+        // The tail gets darker as it decays, like distance and air absorption.
+        lowpassed += (white - lowpassed) * (.46 - .3 * t);
+        data[i] = lowpassed * Math.pow(1 - t, 3.4) * .5;
+      }
+      for (const [delay, level] of taps) {
+        const start = Math.round(delay * rate) + channel * Math.round(rate * .0007);
+        if (start >= length) continue;
+        data[start] += level * (channel ? .82 : 1);
+        if (start + 1 < length) data[start + 1] += level * .4;
+      }
+      const fade = Math.min(length, Math.round(rate * .06));
+      for (let i = 0; i < fade; i++) data[length - 1 - i] *= i / fade;
+      for (let i = 0; i < length; i++) energy += data[i] * data[i];
+    }
+    // Normalize by energy, not by peak: a peak-normalized impulse puts the
+    // whole tail 25 dB below the dry report, so the space in front of the
+    // shot disappears and every gun sounds like a click.
+    if (energy > 0) {
+      const scale = Math.sqrt(1 / energy);
+      for (let channel = 0; channel < 2; channel++) {
+        const data = buffer.getChannelData(channel);
+        for (let i = 0; i < length; i++) data[i] *= scale;
       }
     }
     return buffer;
@@ -121,6 +185,29 @@ export class RangeAudio {
     node.gain.setValueAtTime(.0001, time);
     node.gain.exponentialRampToValueAtTime(Math.max(.0002, peak), time + attack);
     node.gain.exponentialRampToValueAtTime(.0001, time + attack + release);
+  }
+
+  shotBodyLite(id, when, pan, destination, gain = 1) {
+    const shotgun = id.includes('shotgun');
+    const sniper = id === 'shot-sniper';
+    const heavy = shotgun || sniper;
+    // Fill the 20-120 ms gap the close mic leaves without turning the shot
+    // into a synthetic cannon. Runs before the player drive.
+    this.filteredNoise(shotgun ? .2 : sniper ? .24 : .15, (heavy ? .24 : .18) * gain,
+      280, 80, when + .001, pan * .5, .72, destination);
+    this.oscillator(shotgun ? 92 : sniper ? 78 : 108, 38, shotgun ? .22 : .17,
+      (heavy ? .16 : .12) * gain, 'sine', when, pan * .6, destination);
+  }
+
+  duckAmbience(now) {
+    // Retriggering a hard gain step on every automatic round pumps rain and
+    // music at the cyclic rate. Hold the dip and let it breathe back slowly.
+    if (now < this.duckUntil) return;
+    this.duckUntil = now + .14;
+    const gain = this.ambience.gain;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(.72, now, .018);
+    gain.setTargetAtTime(1, now + .12, .28);
   }
 
   oscillator(frequency, endFrequency, duration, volume, type = 'sine', when = (this.renderAt ?? this.context.currentTime), pan = 0, destination = this.output) {
@@ -388,8 +475,17 @@ export class RangeAudio {
   }
 
   async loadGunshots(preloaded) {
-    const {samples,failures} = await (preloaded ?? decodeGunshots(this.context));
+    const {samples,failures,ir} = await (preloaded ?? decodeGunshots(this.context));
     for (const [id, buffers] of samples) this.samples.set(id,buffers);
+    if (ir && ir.sampleRate === this.context.sampleRate) this.convolver.buffer = ir;
+    else if (ir) {
+      // A convolver IR is not reliably resampled across contexts; decode the
+      // dock response again at the live rate.
+      try {
+        const response = await fetch(new URL('./audio/ir-dock.mp3', document.baseURI));
+        if (response.ok) this.convolver.buffer = await this.context.decodeAudioData(await response.arrayBuffer());
+      } catch { /* fall back to the generated room response */ }
+    }
     if (failures.length) throw new Error('Gunshot recordings unavailable: ' + failures.join(', '));
   }
 
@@ -473,20 +569,15 @@ export class RangeAudio {
   }
 
   diagnostics() {
-    return {samples:[...this.samples.keys()],activeVoices:this.voices.filter(s=>s.source).length,
+    return {version:this.version,samples:[...this.samples.keys()],activeVoices:this.voices.filter(s=>s.source).length,
       capacity:this.voiceLimit, gain:this.master.gain.value, error:this.decodeError,lastRecording:this.lastRecording,lastShot:this.lastShot};
   }
 
-  play(id, gain = 1, pan = 0, pitch = 1, local = false) {
+  play(id, gain = 1, pan = 0, pitch = 1, local = false, when = this.context.currentTime) {
     const report = Object.hasOwn(recordings,id);
     if (local && report) this.lastShot = {requested:id, recording:null, route:'fallback'};
     const dry = local && report && this.samples.has(id);
-    if (dry) {
-      const now = this.context.currentTime;
-      this.ambience.gain.cancelScheduledValues(now);
-      this.ambience.gain.setValueAtTime(.32,now);
-      this.ambience.gain.setTargetAtTime(1,now+.105,.14);
-    }
+    if (dry) this.duckAmbience(when);
     if (id.startsWith('foley-') && !this.samples.has(id)) {
       id = id.slice(6);
       if (['jump','land','hurt','ui-tab','aim-in'].includes(id)) return;
@@ -521,14 +612,16 @@ export class RangeAudio {
       const gunshot = Object.hasOwn(recordings,id) || /^(near-|foley-far-)/.test(id);
       slot.pan.disconnect();
       slot.pan.connect(dry ? this.playerReports : this.output);
-      if (!dry && gunshot) {
+      if (gunshot && !dry) {
         if (!slot.send) {
           slot.send = this.context.createGain();
-          slot.send.gain.value = .16;
+          slot.send.gain.value = .7;
           slot.send.connect(this.convolver);
         }
         slot.pan.connect(slot.send);
+        slot.pan.connect(this.echoSend);
       }
+      slot.volume.gain.cancelScheduledValues(this.context.currentTime);
       slot.volume.gain.value = gain;
       voice.buffer = pick(sample);
       voice.playbackRate.value = pitch * (1 + jitter(dry ? .014 : .035));
@@ -537,7 +630,19 @@ export class RangeAudio {
         voice.disconnect();
         if (slot.source === voice) slot.source = null;
       };
-      voice.start();
+      voice.start(when);
+      if (gunshot && (dry || /^near-/.test(id))) this.shotBodyLite(id, when, pan, dry ? this.playerReports : this.output, gain);
+      if (dry) {
+        // At the carbine's cyclic rate ten full reports would overlap. Fade the
+        // previous one once the new attack is in, like a real automatic burst.
+        const previous = this.lastPlayerVoice;
+        if (previous && previous.slot !== slot && previous.voice !== voice) {
+          const fadeAt = when + .055;
+          previous.slot.volume.gain.setTargetAtTime(.0001, fadeAt, .035);
+          try { previous.voice.stop(fadeAt + .16); } catch { /* already ended */ }
+        }
+        this.lastPlayerVoice = {voice, slot};
+      }
       if (gunshot) {
         this.lastRecording = id;
         if (dry) this.lastShot = {requested:id, recording:id, route:'player-direct'};

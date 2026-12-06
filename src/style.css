@@ -269,8 +269,7 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
   position:absolute;inset:0;z-index:9;display:grid;place-content:center;pointer-events:none;
   color:#efe6dc;font:650 clamp(28px,4.8vw,65px)/1.2 system-ui,sans-serif;letter-spacing:.22em;
   text-shadow:0 2px 18px #110505;
-  background:radial-gradient(ellipse at center,#170d1026 12%,#431419ad 69%,#23090ded 99%);
-  backdrop-filter:saturate(.12) contrast(1.12);
+  background:radial-gradient(ellipse at center,#170d1033 12%,#4a141cb8 69%,#1d070be8 99%);
   animation:battle-death-fade 850ms both;
 }
 @keyframes battle-death-fade {
@@ -402,7 +401,7 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 #settlement:has(.respawn-loadout:not([hidden])) .panel {max-height:95dvh;overflow:auto}
 
 .player-falling #overlay,.player-falling #settlement,.player-falling #battle-hud,.player-falling .hud {visibility:hidden}
-.player-falling .battle-death-fx {backdrop-filter:none;background:radial-gradient(ellipse at center,transparent 40%,#2b0b0bc9);animation-duration:760ms}
+.player-falling .battle-death-fx {background:radial-gradient(ellipse at center,transparent 40%,#2b0b0bc9);animation-duration:760ms}
 .battle-objective {--signal:#e8c377;position:absolute;top:78px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:11px;padding:7px 12px;background:linear-gradient(115deg,#142228f2,#142228ce);border:1px solid #8c9d9f66;color:#edf1ee;min-width:174px;box-shadow:0 3px 14px #080d1238}
 .battle-objective[hidden]{display:none}
 .battle-objective[data-control=blue]{--signal:#84cfea}
@@ -490,6 +489,12 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 #launcher .weapon-grid .card img { aspect-ratio: 4 / 1; }
 .weapon-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .weapon-grid.secondary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#launcher .melee-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+#launcher .melee-grid label { padding: 5px; }
+#launcher .melee-grid .card { gap: 3px; }
+#launcher .melee-grid .card img { aspect-ratio: 12 / 5; }
+#launcher .melee-grid .card .name { font-size: 12px; }
+#launcher .melee-grid .card small { font-size: 10px; }
 .module-note { display: block; margin-top: 6px; font-size: 11px; color: var(--muted); }
 .loadout-settings { margin-top: 0; }
 .weapon-grid label {

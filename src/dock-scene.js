@@ -72,8 +72,11 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   panorama.wrapS = THREE.RepeatWrapping;
   await onMaterials();
   const daylight = { value: Number(isDay) };
+  // The vivid look pulls the sky out of the desaturating top of the tone curve: a touch
+  // darker and biased blue, so ACES/Neutral still have chroma to work with up there.
+  const vivid = quality.look === 'vivid' ? 1 : 0;
   const sky=new THREE.Mesh(new THREE.SphereGeometry(70,40,24), new THREE.ShaderMaterial({
-    uniforms: { panorama: { value: panorama }, daylight },
+    uniforms: { panorama: { value: panorama }, daylight, vivid: { value: vivid } },
     side:THREE.BackSide,
     depthWrite:false,
     vertexShader:`
@@ -88,6 +91,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       varying vec3 direction;
       uniform sampler2D panorama;
       uniform float daylight;
+      uniform float vivid;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){
         vec2 i=floor(p),f=fract(p);
@@ -108,7 +112,9 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
         color+=texture2D(panorama,skyUV).rgb*vec3(.14,.20,.28);
         vec3 day = texture2D(panorama, vec2(fract(skyUV.x + .11), .5 + max(0.0, asin(d.y)) * .31831)).rgb;
         day = mix(vec3(.49,.61,.73), day * .72, smoothstep(0.0,.14,d.y));
-        gl_FragColor=vec4(mix(color, day, daylight),1.0);
+        vec3 lookTint=mix(vec3(1.0),vec3(0.88,0.96,1.14),vivid);
+        float lookGain=mix(1.0,0.90,vivid);
+        gl_FragColor=vec4(mix(color, day, daylight)*lookTint*lookGain,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -432,11 +438,17 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     block(pole);
     box(scene, galvanized, x, height - 0.1, z + 0.52, 0.12, 0.12, 1.24);
     box(scene, steel, x, height - 0.14, z + 1.14, 0.51, 0.19, 0.79);
-    const emitter = new THREE.MeshStandardMaterial({color:0xffdb9b, emissive:0xffa35c, emissiveIntensity:3.7});
+    // Vivid pushes the practicals hotter and more orange: the warm/cool split against the
+    // blue night is what reads as "modern warfare" rather than "grey dock".
+    const emitter = new THREE.MeshStandardMaterial({
+      color: vivid ? 0xffd7a3 : 0xffdb9b,
+      emissive: vivid ? 0xff8f38 : 0xffa35c,
+      emissiveIntensity: vivid ? 5.2 : 3.7,
+    });
     emitter.userData.bloom = true;
     const lens = box(scene, emitter, x, height - 0.245, z + 1.14, 0.39, 0.022, 0.66);
     lens.castShadow = false;
-    const light = new THREE.SpotLight(0xffb45d, quality.lighting ? power : 0, 21, 0.83, 0.72);
+    const light = new THREE.SpotLight(vivid ? 0xff9a45 : 0xffb45d, quality.lighting ? power : 0, 21, 0.83, 0.72);
     light.position.set(x, height - 0.30, z + 1.14);
     light.target.position.set(reachX, 0, reachZ);
     light.castShadow = quality.lighting && castsShadow && quality.name !== 'PERFORMANCE';

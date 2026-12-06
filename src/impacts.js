@@ -71,6 +71,16 @@ export function createImpacts(scene, advanceDebris) {
   const streakShape = new THREE.CylinderGeometry(.004,.002,1,5);
   const streakMaterial = new THREE.MeshBasicMaterial({color:new THREE.Color(1.15,.56,.18)});
   const up = new THREE.Vector3(0,1,0);
+  // A fired 12 gauge hull is much wider and softer than a rifle case: fluted
+  // plastic body, crimped mouth and a brass head.
+  const hullShape = new THREE.LatheGeometry([
+    [0,-.029],[.0104,-.029],[.0108,-.0265],[.0108,.015],[.0104,.022],
+    [.0096,.0285],[.0088,.0285],[.0088,.026],[.0098,.019],[.0102,.012],
+    [.0102,-.023],[.0103,-.0275],
+  ].map(([r,y]) => new THREE.Vector2(r,y)),18);
+  const hullMaterial = new THREE.MeshPhysicalMaterial({
+    color:0x8e1a12, metalness:.08, roughness:.52, clearcoat:.55, clearcoatRoughness:.34,
+  });
   const paths = Array.from({length:14},()=>{
     const shell=new THREE.Mesh(shellShape,brass), streak=new THREE.Mesh(streakShape,streakMaterial);
     shell.visible=streak.visible=false;
@@ -86,6 +96,8 @@ export function createImpacts(scene, advanceDebris) {
     return path;
   }
   function launchShell(path, model, x, y, z) {
+    path.shell.geometry = shellShape;
+    path.shell.material = brass;
     path.shell.rotation.set(0,0,Math.PI/2);
     model.localToWorld(path.shell.position.set(x,y,z));
     path.velocity.set(1.5,1.2,-.2).transformDirection(model.matrixWorld).multiplyScalar(2.1);
@@ -93,6 +105,16 @@ export function createImpacts(scene, advanceDebris) {
   }
   function eject(model) {
     launchShell(startPath(),model,.060,.064,-.133);
+  }
+  // Pump guns throw a fat plastic hull out of the port on the rearward stroke.
+  function ejectHull(model) {
+    const path = startPath();
+    path.shell.geometry = hullShape;
+    path.shell.material = hullMaterial;
+    path.shell.rotation.set(0,0,Math.PI/2);
+    model.localToWorld(path.shell.position.set(.048,.028,-.052));
+    path.velocity.set(1.9,1.5,-.35).transformDirection(model.matrixWorld).multiplyScalar(2.3);
+    path.shell.visible = true;
   }
   function launch(model, muzzle, ray, distance, ejectNow = true) {
     const p = startPath();
@@ -211,6 +233,6 @@ export function createImpacts(scene, advanceDebris) {
   function waterEffects() {
     return slots.filter(slot => slot.group.visible && slot.wet).map(slot => slot.age);
   }
-  return { emit, update, clear, launch, eject, waterEffects,
+  return { emit, update, clear, launch, eject, ejectHull, waterEffects,
     get soldierBursts() { return slots.filter(slot => slot.group.visible && slot.soldierDown).length; } };
 }

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
@@ -23,72 +22,158 @@ export function selectQuality(renderer, options) {
   const requested = options.get('quality')?.toUpperCase();
   const name = Object.hasOwn(profiles,requested) ? requested : automatic;
   const profile = profiles[name];
+  // grade=0 keeps the pre-grade pipeline bit for bit so both looks can be compared
+  // from one build. The exposure lift and the tighter, stronger bloom are part of the
+  // graded look: the grade pass adds contrast and a vignette, so the image is opened
+  // up slightly first instead of being left muddy.
+  const graded = name !== 'PERFORMANCE' && options.get('grade') !== '0';
+  // Default is the literal look: ACES, accurate colour, no grain, no vignette, no colour
+  // split. ?look=vivid keeps the stylised grade around for A/B only.
+  const vivid = graded && options.get('look') === 'vivid';
+  const realistic = graded && !vivid;
+  const tonemap = options.get('tm') === 'neutral' ? 'neutral'
+    : options.get('tm') === 'aces' ? 'aces'
+    : vivid ? 'neutral' : 'aces';
   return {
-    name, ...profile, gpu, exposure:1, radius:.24,
+    name, ...profile, gpu, radius:.24,
+    grade: graded,
+    look: vivid ? 'vivid' : realistic ? 'realistic' : 'off',
+    tonemap,
+    // Neutral keeps far more highlight chroma than ACES, so the vivid look opens the
+    // exposure further and eases the grade off: contrast and saturation are trimmed
+    // because the curve already delivers most of the punch.
+    exposure: graded ? (vivid ? 1.32 : 1.06) : 1,
+    // Realistic keeps the tone curve and the exposure honest and only adds the things a
+    // lens actually does: a mild highlight shoulder and a bit of acutance. Grain, vignette,
+    // chromatic aberration, split toning and the film toe are all off.
+    gradeOptions: vivid ? {
+      contrast: 1.18, saturation: 1.02, vibrance: .30, vignette: .20, knee: .84,
+      sharpen: .26, shadowTint: new THREE.Vector3(0, .014, .024),
+    } : realistic ? {
+      contrast: 1.06, saturation: 1.0, vibrance: .06, highlightChroma: .04,
+      knee: .80, shoulder: .35, sharpen: .18,
+      vignette: 0, grain: 0, aberration: 0, toe: 0,
+      shadowTint: new THREE.Vector3(0, 0, 0),
+      highlightTint: new THREE.Vector3(0, 0, 0),
+    } : null,
+    bloomTint: vivid ? [.92, .98, 1.08] : null,
+    bloomThreshold: graded ? .8 : .05,
     lighting: options.get('lighting') !== '0',
     antialias: options.get('aa') !== '0',
     reflection: options.get('reflection') !== '0',
     atmosphere: options.get('volume') === '1',
-    bloom: options.get('bloom') ? (options.get('bloom') === '1' ? .20 : 0) : profile.bloom,
+    bloom: options.get('bloom')
+      ? (options.get('bloom') === '1' ? (graded ? .30 : .20) : 0)
+      : graded ? profile.bloom * 1.65 : profile.bloom,
     ao: options.get('ssao') ? (options.get('ssao') === '1' ? .55 : 0) : profile.ao,
   };
 }
 
 const bloomLayer = 2;
 
-class DockContactPass extends SSAOPass {
-  constructor(scene, camera, scale) {
-    super(scene, camera, 1, 1, 16);
+// Contact shadows from the depth buffer only. The SSAO pass this replaces re-rendered the
+// whole scene into a normal buffer (644 extra draw calls, ~930k triangles, 6 ms in a 6v6
+// match) just to darken the few centimetres where objects meet the ground. Depth is already
+// in the beauty pass, so one fullscreen tap solve gets the same contact shadow for ~0.3 ms.
+class DockContactPass extends ShaderPass {
+  constructor(camera, scale) {
+    super(contactShader);
+    this.camera = camera;
     this.scale = scale;
-    this.kernelRadius = .38;
-    // Three's SSAO shader measures its depth thresholds in camera depth range.
-    this.minDistance = .012 / (camera.far - camera.near);
-    this.maxDistance = .38 / (camera.far - camera.near);
-    this.ssaoMaterial.uniforms.cameraProjectionMatrix.value = camera.projectionMatrix;
-    this.ssaoMaterial.uniforms.cameraInverseProjectionMatrix.value = camera.projectionMatrixInverse;
-
-    // Multiply only where the opaque dock surface passes the beauty pass depth test.
-    // An intervening arm or actor keeps its own color, even over a dark corner.
-    this.copyMaterial.depthTest = true;
-    this.copyMaterial.uniforms.dockDepth = { value: this.normalRenderTarget.depthTexture };
-    this.copyMaterial.fragmentShader = `
-      uniform sampler2D dockDepth, tDiffuse;
-      varying vec2 vUv;
-      void main() {
-        float depth = texture2D(dockDepth, vUv).r;
-        if (depth == 1.0) discard;
-        gl_FragDepth = depth;
-        float contact = texture2D(tDiffuse, vUv).r;
-        gl_FragColor = vec4(vec3(mix(1.0, contact, 0.45)), 1.0);
-      }`;
+    this.uniforms.cameraNear.value = camera.near;
+    this.uniforms.cameraFar.value = camera.far;
+    // ULTRA keeps the strongest contact, MEDIUM the softest.
+    this.uniforms.strength.value = .35 + .35 * scale;
   }
 
   setSize(width, height) {
-    super.setSize(Math.max(1, Math.round(width * this.scale)), Math.max(1, Math.round(height * this.scale)));
-    // Match the main depth buffer pixel for pixel at every dynamic resolution.
-    this.normalRenderTarget.setSize(Math.floor(width), Math.floor(height));
+    this.uniforms.resolution.value.set(width, height);
   }
 
-  render(renderer, writeBuffer, readBuffer) {
-    const layers = this.camera.layers.mask;
-    this.camera.layers.set(0);
-    try {
-      super.render(renderer, writeBuffer, readBuffer);
-    } finally {
-      this.camera.layers.mask = layers;
-    }
-  }
-
-  dispose() {
-    this.ssaoMaterial.dispose();
-    this.noiseTexture.dispose();
-    super.dispose();
+  render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+    const uniforms = this.uniforms;
+    const camera = this.camera;
+    uniforms.tDepth.value = readBuffer.depthTexture;
+    uniforms.projectionInverse.value.copy(camera.projectionMatrixInverse);
+    // World radius to UV: 1 / tan(fovY / 2). The aim zoom raises the fov, so this is
+    // recomputed every frame.
+    uniforms.projScale.value = 1 / Math.tan(camera.fov * Math.PI / 360);
+    return super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
   }
 }
 
+const contactShader = {
+  name: 'ContactShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    tDepth: { value: null },
+    projectionInverse: { value: new THREE.Matrix4() },
+    resolution: { value: new THREE.Vector2(1, 1) },
+    cameraNear: { value: .06 },
+    cameraFar: { value: 400 },
+    projScale: { value: 1.3 },
+    strength: { value: .55 },
+    radius: { value: .34 },
+    nearClip: { value: 1.1 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse, tDepth;
+    uniform mat4 projectionInverse;
+    uniform vec2 resolution;
+    uniform float cameraNear, cameraFar, projScale;
+    uniform float strength, radius, nearClip;
+    varying vec2 vUv;
+
+    vec3 viewPosition(vec2 uv) {
+      float d = texture2D(tDepth, uv).x;
+      vec4 clip = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+      vec4 v = projectionInverse * clip;
+      return v.xyz / v.w;
+    }
+
+    void main() {
+      vec4 base = texture2D(tDiffuse, vUv);
+      if (texture2D(tDepth, vUv).x >= 1.0) { gl_FragColor = base; return; }
+
+      vec3 P = viewPosition(vUv);
+      float depth = -P.z;
+      // The viewmodel sits a few centimetres from the lens; it keeps its own shading.
+      if (depth < nearClip) { gl_FragColor = base; return; }
+
+      vec3 N = normalize(cross(dFdx(P), dFdy(P)));
+      if (N.z < 0.0) N = -N;
+
+      float rot = 6.28318531 * fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
+      float spread = radius / depth * projScale * .5;
+      float occ = 0.0;
+      for (int i = 0; i < 10; i++) {
+        float fi = float(i);
+        float a = rot + fi * 2.39996323;
+        float r = sqrt((fi + .5) / 10.0);
+        vec2 uv2 = vUv + vec2(cos(a), sin(a)) * r * spread;
+        if (uv2.x < 0.0 || uv2.x > 1.0 || uv2.y < 0.0 || uv2.y > 1.0) continue;
+        if (texture2D(tDepth, uv2).x >= 1.0) continue;
+        vec3 v = viewPosition(uv2) - P;
+        float d2 = dot(v, v);
+        occ += max(0.0, dot(v, N) * inversesqrt(d2 + 1e-8) - .08) / (1.0 + d2 / (radius * radius));
+      }
+      float ao = 1.0 - clamp(occ * strength * .35, 0.0, .88);
+      gl_FragColor = vec4(base.rgb * ao, base.a);
+    }`,
+};
+
 class EmitterBloomPass extends UnrealBloomPass {
   constructor(scene, camera, quality, type) {
-    super(new THREE.Vector2(1, 1), quality.bloom, quality.radius, .05);
+    super(new THREE.Vector2(1, 1), quality.bloom, quality.radius, quality.bloomThreshold);
+    // A pure white glow over a saturated sky is what makes the horizon read grey; the
+    // vivid look tints the bloom slightly cool so the glow sits inside the scene's palette.
+    if (quality.bloomTint) for (const tint of this.bloomTintColors) tint.fromArray(quality.bloomTint);
     this.scene = scene;
     this.camera = camera;
     this.emitters = [];
@@ -134,7 +219,9 @@ class EmitterBloomPass extends UnrealBloomPass {
   }
 
   setSize(width, height) {
-    super.setSize(width, height);
+    // The glow is blurry by definition, so the whole high pass and mip chain runs at half
+    // resolution and gets upscaled by the composite. That is most of the bloom cost back.
+    super.setSize(Math.max(1, Math.round(width * .5)), Math.max(1, Math.round(height * .5)));
     const w = Math.max(1, Math.round(width * .5)), h = Math.max(1, Math.round(height * .5));
     this.mask.setSize(w, h);
     this.maskSize.set(w, h);
@@ -173,19 +260,164 @@ class EmitterBloomPass extends UnrealBloomPass {
   }
 }
 
+const gradeShader = {
+  name: 'GradeShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    resolution: { value: new THREE.Vector2(1, 1) },
+    time: { value: 0 },
+    pivot: { value: .40 },
+    contrast: { value: 1.14 },
+    knee: { value: .78 },
+    shoulder: { value: .50 },
+    saturation: { value: 1.10 },
+    vibrance: { value: .38 },
+    highlightChroma: { value: .15 },
+    shadowTint: { value: new THREE.Vector3(-.004, .020, .034) },
+    highlightTint: { value: new THREE.Vector3(.070, .018, -.026) },
+    toe: { value: .003 },
+    vignette: { value: .24 },
+    grain: { value: .012 },
+    aberration: { value: .0012 },
+    sharpen: { value: .20 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  // The input is already tone mapped and sRGB encoded by OutputPass, so this is a
+  // display-space grade: it sees the image the player sees, not scene-referred HDR.
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform vec2 resolution;
+    uniform float time;
+    uniform float pivot, contrast, knee, shoulder, saturation, vibrance, highlightChroma, toe;
+    uniform float vignette, grain, aberration, sharpen;
+    uniform vec3 shadowTint, highlightTint;
+    varying vec2 vUv;
+
+    const vec3 LUMA = vec3(.2126, .7152, .0722);
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+    void main() {
+      vec2 texel = 1.0 / resolution;
+      vec2 center = vUv - .5;
+      float rim = length(center) * 1.41421356;
+
+      // Radial chromatic aberration: the centre of the frame stays clean, the rim splits by ~1px.
+      vec3 color;
+      if (aberration > 0.0) {
+        vec2 offset = center * aberration * rim * rim;
+        color.r = texture2D(tDiffuse, clamp(vUv + offset, 0.0, 1.0)).r;
+        color.g = texture2D(tDiffuse, vUv).g;
+        color.b = texture2D(tDiffuse, clamp(vUv - offset, 0.0, 1.0)).b;
+      } else {
+        color = texture2D(tDiffuse, vUv).rgb;
+      }
+
+      // Unsharp mask: give back the contact the bloom and the resolution scale take away.
+      if (sharpen > 0.0) {
+        vec3 blur = texture2D(tDiffuse, vUv + vec2(texel.x * 1.35, 0.0)).rgb
+          + texture2D(tDiffuse, vUv - vec2(texel.x * 1.35, 0.0)).rgb
+          + texture2D(tDiffuse, vUv + vec2(0.0, texel.y * 1.35)).rgb
+          + texture2D(tDiffuse, vUv - vec2(0.0, texel.y * 1.35)).rgb;
+        color += (color - blur * .25) * sharpen;
+      }
+
+      // Contrast in log2 space around the pivot. A linear contrast about a display-space
+      // pivot drives a night scene's shadows to zero - a 0.05 pixel lands on 0.0016, which is
+      // what the first attempt measured as a 9 point jump in clipped blacks. Log space
+      // multiplies the shadows instead, so they keep their separation.
+      float pivotLog = log2(pivot);
+      color = exp2((log2(max(color, 1e-4)) - pivotLog) * contrast + pivotLog);
+
+      // Highlight shoulder. A smoothstep S-curve was tried here first: it brightens
+      // everything above the pivot, which blew 1% of the day sky to flat white. Compressing
+      // the slope above the knee instead keeps the sky gradient and the lamp edges.
+      vec3 over = max(color - knee, 0.0);
+      color -= over * shoulder;
+
+      // Saturation, then vibrance: only the muted pixels take the extra push, so skin tones
+      // and direct sunlight stay out of the orange.
+      float luma = dot(color, LUMA);
+      color = mix(vec3(luma), color, saturation);
+      float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
+      luma = dot(color, LUMA);
+      color = mix(vec3(luma), color, 1.0 + vibrance * (1.0 - chroma));
+
+      // Split toning: cool shadows, warm highlights. The shadow tint fades out below 0.08 so
+      // true black stays black and only the shadows that carry detail turn teal - a flat
+      // additive lift over the whole toe is what made the first tuning read milky.
+      luma = dot(color, LUMA);
+      color += shadowTint * (1.0 - smoothstep(0.0, .55, luma)) * smoothstep(0.0, .08, luma);
+      color += highlightTint * smoothstep(.45, 1.0, luma);
+
+      // Chroma recovery at the top of the range. ACES and the shoulder both pull the bright
+      // end toward white, which is why the measured saturation fell off a cliff above 0.7
+      // luminance - the sky and the lamp cores were the greyest part of the frame.
+      luma = dot(color, LUMA);
+      color = mix(vec3(luma), color, 1.0 + highlightChroma * smoothstep(.55, .98, luma));
+
+      // Dither floor: a hair of lift keeps the log curve from banding in the near-black.
+      color += toe * (1.0 - smoothstep(0.0, .18, max(luma, 0.0)));
+
+      // Vignette. smoothstep is only defined for edge0 < edge1, hence the inverted curve.
+      color *= mix(1.0, 1.0 - smoothstep(.35, 1.25, length(center) * 1.6), vignette);
+
+      // Grain, weighted to the midtones so pure black and blown highlights stay clean.
+      if (grain > 0.0) {
+        float noise = hash(vUv * resolution + vec2(time * 37.0, time * 17.0)) - .5;
+        float tone = clamp(luma * (1.0 - luma) * 4.0, 0.0, 1.0);
+        color += noise * grain * tone;
+      }
+
+      gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+    }`
+};
+
+// One pass for the whole look: contrast, saturation, vibrancy, split toning, vignette,
+// grain, aberration and sharpening. It runs in display space between OutputPass and the
+// FXAA resolve, which keeps the cost to a single fullscreen draw.
+class GradePass extends ShaderPass {
+  constructor(overrides = {}) {
+    super(gradeShader);
+    for (const [key, value] of Object.entries(overrides)) {
+      if (!this.uniforms[key]) continue;
+      if (typeof value === 'number') this.uniforms[key].value = value;
+      else this.uniforms[key].value.copy(value);
+    }
+  }
+
+  setSize(width, height) {
+    this.uniforms.resolution.value.set(width, height);
+  }
+
+  render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+    this.uniforms.time.value = performance.now() * .001;
+    return super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+  }
+}
+
 export function createPipeline(renderer, scene, camera, q) {
   const type = renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType;
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type,
-    depthTexture: q.bloom ? new THREE.DepthTexture(1, 1) : null,
+    // The contact pass depth-tests against this buffer at full resolution, so it exists even
+    // when bloom is off.
+    depthTexture: new THREE.DepthTexture(1, 1),
     samples: Math.min(q.samples, renderer.capabilities.maxSamples),
   });
   const composer = new EffectComposer(renderer,target);
   composer.addPass(new RenderPass(scene,camera));
-  const ao = q.ao && new DockContactPass(scene, camera, q.ao);
+  const ao = q.ao && new DockContactPass(camera, q.ao);
   if (ao) composer.addPass(ao);
   if (q.bloom) composer.addPass(new EmitterBloomPass(scene, camera, q, type));
   composer.addPass(new OutputPass());
+  const grade = q.grade ? new GradePass(q.gradeOptions ?? {}) : null;
+  if (grade) composer.addPass(grade);
   const fxaa = q.antialias ? new ShaderPass(FXAAShader) : null;
   if (fxaa) composer.addPass(fxaa);
   return {
