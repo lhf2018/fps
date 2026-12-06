@@ -7,7 +7,7 @@ try{
  const p=await b.newPage({viewport:{width:1280,height:720}});
  p.on('pageerror',e=>errors.push(e.message));
  p.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
- await p.goto('http://127.0.0.1:5173/play.html?mode=battle&battleType=tdm&primary=carbine&melee=bowie&quality=performance&debug=1&fullscreen=0');
+ await p.goto((process.env.RANGE_URL || 'http://127.0.0.1:5173/') + 'play.html?mode=battle&battleType=tdm&primary=carbine&melee=bowie&quality=performance&debug=1&fullscreen=0');
  await p.locator('#action:enabled').waitFor({timeout:180000});
  await p.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:180000});
  await p.evaluate(()=>{rangeDebug.startBattle('normal',7);rangeDebug.step(1);});
@@ -28,7 +28,7 @@ try{
  assert.equal(await p.evaluate(()=>rangeDebug.stats().weapon),'carbine');
  const mission=await b.newPage({viewport:{width:1280,height:720}});
  mission.on('pageerror',e=>errors.push(e.message));
- await mission.goto('http://127.0.0.1:5173/play.html?mode=mission&primary=carbine&melee=stiletto&quality=performance&debug=1&fullscreen=0');
+ await mission.goto((process.env.RANGE_URL || 'http://127.0.0.1:5173/') + 'play.html?mode=mission&primary=carbine&melee=stiletto&quality=performance&debug=1&fullscreen=0');
  await mission.locator('#action:enabled').waitFor({timeout:180000});
  await mission.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:180000});
  const result=await mission.evaluate(()=>{

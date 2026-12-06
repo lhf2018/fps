@@ -660,7 +660,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   };
   for (const id of meleeWeapons) {
     const weapon = createMeleeWeapon(id);
-    const hand = createMeleeHand(.30);
+    const hand = createMeleeHand(1.25);
     const rigGroup = new THREE.Group();
     rigGroup.name = 'melee-rig-' + id;
     rigGroup.add(weapon, hand.root);

@@ -1,5 +1,16 @@
 # Range 60 升级验证
 
+## 霰弹枪近距离重平衡与持刀手部重建（2026-12-06）
+
+- 旧参数是 8 丸 × 24 伤害、散布 0.066、5→22 m 线性衰减、最低保留 40%。10 m 处即使全中也只有 158 理论伤害，20 m 降到 90；腰射弹着圆半径在 10 m 已达 0.66 m，实战里常常只有两三丸擦到目标。近距离既不够“霰弹”，有效距离也短。
+- `src/weapons.js` 改为 10 丸 × 30 伤害、散布 0.050、8→26 m 衰减、最低系数 0.26，总有效距离到 34 m。`src/battle-combat.js` 的 `battleDamage()` 新增每把武器可覆盖的 `falloffFloor`；步枪等武器继续沿用原来的 0.40，不受影响。0–8 m 保持 300 理论伤害，10 m 为 283，20 m 仍有 198，34 m 后降到 78；4 m 弹着圆半径约 0.20 m，10 m 约 0.50 m，近距离更接近真实鹿弹的整团命中。[改前/改后威力曲线](docs/shotgun-falloff.png)
+- 新增 `scripts/shotgun-check.mjs` 浏览器实弹回归：4 m 满血满甲士兵一枪倒地，10 m 仍一枪倒地，32 m 不再一枪倒地；每发只消耗一发弹壳，泵动循环不受影响。Node 单测新增 `buckshot keeps full power through close range...`，锁定 10 丸、30 伤害、≤0.052 散布、8 m 满伤和 40 m ≤30% 五条边界。
+- 原来的握刀手是一段开口的 C 形指链：手指从掌心先向外鼓再绕到远侧就结束，指尖是未封口的管口，近看会露出黑洞；拇指从枪托一侧横跨整只手，像第五根手指；掌背和指节甲片也偏大。结果是刀柄像被一团“连指手套”包住，和握枪手不是同一双手。
+- `src/hand-rig.js` 的 `createMeleeHand()` 已重写握持逻辑：四指离开掌心后直接压向刀柄，从上方绕过远侧再回到掌下，指链中心半径取“刀柄半径 + 手套手指半径”（约 25–28 mm），四指间距收紧到 22.5 mm，指尖用球面封口；近节、远节指关节各加一道低矮的织物褶皱并合批。拇指改从食指侧的虎口出发，缩短后压在护手后方的刀柄上，指腹垫片朝向刀柄而非朝上；掌背、指节甲片和腕桥同步收窄。三把短刀继续共用同一套握持框，挥砍、突刺、劈砍动画不变。
+- 正手握持按 CS 1.6 再调一轮：持刀手整体绕刀柄轴滚转约 72°（`createMeleeHand(1.25)`），手背和指节朝向镜头，食指贴近护手，拇指从虎口压住刀柄；刃口朝前上方，视觉上不再像反手/冰锥握法。`viewmodel.js` 只改这一处滚转，刀的位置、挥砍/突刺动画和命中判定都不变，三把短刀同步生效。
+- `weapon-viewer.html` 现在也列出战术匕首、穿刺匕首和猎刀，并增加 STRIKE 滑杆，可在侧视/握把/顶部/正面视角下逐帧检查握刀和命中姿态；新增 `scripts/melee-inspect.mjs` 批量输出检查图。[改前/改后对比](docs/melee-grip-comparison.jpg) · [正手特写](docs/melee-grip-forward.png)
+- 验证：`node --test scripts/battle.test.mjs scripts/weapon-route.test.mjs scripts/debris-physics.test.mjs scripts/character-calibration.test.mjs` 23/23 通过；`node node_modules/vite/bin/vite.js build` 通过；`node scripts/shotgun-check.mjs`、`node scripts/melee-check.mjs`、`node scripts/melee-screens.mjs` 在 Chromium 中完成且无 pageerror/console error。握刀手只在持刀时可见，新增几何对持枪帧没有绘制开销。
+
 ## 冲锋枪 VX-9C：PBR 枪模、机构动画与武器灯光（2026-12-06）
 
 - 旧冲锋枪是 7 个圆角盒子的占位模型：没有真实枪管、抛壳窗、准星、瞄具、扳机护圈和可动件，弹匣与机匣之间也没有弹匣井。

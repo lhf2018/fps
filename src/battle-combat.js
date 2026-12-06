@@ -9,7 +9,10 @@ export function battleDamage(weapon, distance, zone = 'body') {
   const defaults = weapon.pellets > 1 ? weapons.shotgun : weapons.carbine;
   const start = weapon.falloffStart ?? defaults.falloffStart;
   const drop = Math.min(1, Math.max(0, (distance - start) / (weapon.falloffLength ?? defaults.falloffLength)));
-  return weapon.damage * (1 - drop * 0.6) * ({ head: 1.5, body: 1, shoulder: .95, arm: .75, leg: .75, limbs: 0.75 }[zone] ?? 1);
+  // Buckshot keeps its punch up close and then loses it faster than a rifle
+  // round; falloffFloor lets a weapon define where that curve bottoms out.
+  const floor = weapon.falloffFloor ?? 0.4;
+  return weapon.damage * (1 - drop * (1 - floor)) * ({ head: 1.5, body: 1, shoulder: .95, arm: .75, leg: .75, limbs: 0.75 }[zone] ?? 1);
 }
 
 export function createStats() {

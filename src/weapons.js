@@ -27,17 +27,22 @@ export const weapons = {
   },
   shotgun: {
     ...rifleHandling,
-    label: '霰弹枪', falloffStart:5, falloffLength:17,
-    damage: 24,
+    label: '霰弹枪',
+    // 12 gauge buckshot: full power inside the pattern's point-blank window,
+    // then a steep drop past 30 m instead of the old gentle rifle-style ramp.
+    falloffStart: 8, falloffLength: 26, falloffFloor: .26,
+    damage: 30,
     interval: 700,
-    spread: 0.066,
+    // Ten pellets in a tighter cone. At 10 m the pattern is still about a
+    // torso wide, while 8 m is close enough for every pellet to connect.
+    spread: 0.050,
     recoil: 2.5,
     capacity: 6,
     reserve: 42,
     // Six shells, loaded one at a time, then one stroke of the action.
     reload: 3300,
     reloadPerShell: 6,
-    pellets: 8,
+    pellets: 10,
     automatic: false,
     // Each shot is followed by working the slide.
     pumpCycle: 620,

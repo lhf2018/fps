@@ -35,6 +35,8 @@ label{display:block;color:#8496a0;font:10px ui-monospace,monospace;letter-spacin
   <input id="cycle" type="range" min="0" max="1" step="0.01" value="0">
   <label>RECOIL <span id="kickLabel">0</span></label>
   <input id="kick" type="range" min="0" max="1" step="0.01" value="0">
+  <label>STRIKE <span id="strikeLabel">0%</span></label>
+  <input id="strike" type="range" min="0" max="1" step="0.01" value="0">
   <div class="row" style="margin-top:12px"><button id="hands" aria-pressed="true">显示手</button><button id="spin">自动旋转</button></div>
   <div class="row"><button id="gizmos" aria-pressed="true">接触点</button></div>
 </aside>
@@ -78,8 +80,10 @@ pivot.add(vm.model);
 vm.model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
 let current = 'carbine';
-const state = { reload:0, cycle:0, kick:0, time:0, hands:true };
-const labels = { carbine:'AX', m4a1:'M4A1', l96:'AWM', shotgun:'霰弹枪', smg:'冲锋枪', pistol:'手枪' };
+const state = { reload:0, cycle:0, kick:0, strike:0, time:0, hands:true };
+const labels = { carbine:'AX', m4a1:'M4A1', l96:'AWM', shotgun:'霰弹枪', smg:'冲锋枪', pistol:'手枪',
+  knife:'战术匕首', stiletto:'穿刺匕首', bowie:'猎刀' };
+const melee = new Set(['knife','stiletto','bowie']);
 const holder = document.querySelector('#weapons');
 for (const id of Object.keys(labels)) {
   const b = document.createElement('button');
@@ -88,6 +92,7 @@ for (const id of Object.keys(labels)) {
   holder.append(b);
 }
 function updateGizmos() {
+  if (melee.has(current)) { gizmo.visible = false; return; }
   const grips = vm.gripDebug?.();
   if (!grips) { gizmo.visible = false; return; }
   for (const [g, frame] of [[triggerGizmo, grips.trigger], [supportGizmo, grips.support]]) {
@@ -104,6 +109,11 @@ function selectWeapon(id) {
     const g = vm.model.getObjectByName(n);
     if (g) g.visible = state.hands;
   }
+  if (melee.has(id)) {
+    const hand = vm.model.getObjectByName('melee-hand');
+    if (hand) hand.visible = state.hands;
+  }
+  if (Number.isNaN(state.strike)) state.strike = 0;
   document.querySelectorAll('[data-weapon]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.weapon===id)));
   frameView();
 }
@@ -156,10 +166,22 @@ const views = {
 let viewName = 'side';
 const spherical = new THREE.Spherical(L, 1.4, 1.3);
 const target = new THREE.Vector3();
+const meleeViews = {
+  side:[.42,1.38,1.35], left:[.42,1.38,-1.35], top:[.36,.35,.8], front:[.4,1.5,3.05],
+  gripR:[.23,.66,1.10], gripL:[.23,.66,.72], underR:[.23,2.24,1.10], underL:[.23,2.24,.72],
+};
 function frameView(){
-  const v = views[viewName]();
-  spherical.set(v.r, v.phi, v.theta);
-  target.set(...v.t);
+  if (melee.has(current)) {
+    const rig = vm.model.getObjectByName('melee-rig-' + current);
+    const center = rig ? new THREE.Box3().setFromObject(rig).getCenter(new THREE.Vector3()) : new THREE.Vector3(0,-.05,-.15);
+    const [r,phi,theta] = meleeViews[viewName] ?? meleeViews.side;
+    spherical.set(r, phi, theta);
+    target.copy(center);
+  } else {
+    const v = views[viewName]();
+    spherical.set(v.r, v.phi, v.theta);
+    target.set(...v.t);
+  }
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.view===viewName)));
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{ viewName=b.dataset.view; frameView(); });
@@ -185,11 +207,14 @@ document.querySelector('#gizmos').onclick=e=>{
 document.querySelector('#hands').onclick=e=>{
   state.hands=!state.hands; e.currentTarget.setAttribute('aria-pressed',String(state.hands));
   for (const n of ['left','right']) { const g = vm.model.getObjectByName(n); if (g) g.visible = state.hands; }
+  const meleeHand = vm.model.getObjectByName('melee-hand');
+  if (meleeHand) meleeHand.visible = state.hands;
 };
-const reloadEl=document.querySelector('#reload'), cycleEl=document.querySelector('#cycle'), kickEl=document.querySelector('#kick');
+const reloadEl=document.querySelector('#reload'), cycleEl=document.querySelector('#cycle'), kickEl=document.querySelector('#kick'), strikeEl=document.querySelector('#strike');
 reloadEl.oninput=()=>{ state.reload=+reloadEl.value; document.querySelector('#reloadLabel').textContent=Math.round(state.reload*100)+'%'; };
 cycleEl.oninput=()=>{ state.cycle=+cycleEl.value; document.querySelector('#cycleLabel').textContent=Math.round(state.cycle*100)+'%'; };
 kickEl.oninput=()=>{ state.kick=+kickEl.value; document.querySelector('#kickLabel').textContent=state.kick.toFixed(2); };
+strikeEl.oninput=()=>{ state.strike=+strikeEl.value; document.querySelector('#strikeLabel').textContent=Math.round(state.strike*100)+'%'; };
 
 const clock = new THREE.Clock();
 let frames=0, fpsTime=0, fps=0;
@@ -197,6 +222,7 @@ renderer.setAnimationLoop(()=>{
   const dt = Math.min(clock.getDelta(), .05);
   state.time += dt;
   if (spin && !dragging) spherical.theta += dt*.35;
+  if (melee.has(current)) vm.meleeStrike(state.time - state.strike * .34);
   vm.poseReload(state.reload, 0, state.kick, state.time, state.cycle);
   camera.position.setFromSpherical(spherical).add(target);
   camera.lookAt(target);

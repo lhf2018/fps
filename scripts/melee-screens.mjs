@@ -6,7 +6,7 @@ const b=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader'
 const p=await b.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
 p.on('pageerror',e=>console.log('PAGEERROR',e.message));
 p.on('console',m=>{if(m.type()==='error')console.log('CONSOLE',m.text());});
-await p.goto('http://127.0.0.1:5173/play.html?mode=mission&primary=carbine&melee=knife&quality=performance&debug=1&fullscreen=0');
+await p.goto((process.env.RANGE_URL || 'http://127.0.0.1:5173/') + 'play.html?mode=mission&primary=carbine&melee=knife&quality=performance&debug=1&fullscreen=0');
 await p.locator('#action:enabled').waitFor({timeout:180000});
 await p.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:180000});
 for(const id of ['knife','stiletto','bowie']){

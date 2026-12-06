@@ -25,6 +25,20 @@ test('range falloff and hit zones apply per pellet', () => {
   }
 });
 
+test('buckshot keeps full power through close range and then loses it faster than a rifle', () => {
+  const w = weapons.shotgun;
+  assert.ok(w.pellets >= 10, 'ten-pellet pattern');
+  assert.ok(w.damage >= 30, 'close-range pellet power');
+  assert.ok(w.spread <= .052, 'tighter cone than the old 0.066');
+  assert.equal(battleDamage(w, 4, 'body'), w.damage);
+  assert.equal(battleDamage(w, w.falloffStart, 'body'), w.damage);
+  assert.ok(battleDamage(w, 14, 'body') > w.damage * .78, 'still lethal pattern inside 15 m');
+  assert.ok(battleDamage(w, 40, 'body') <= w.damage * .3, 'steep long-range drop');
+  const close = battleDamage(w, 8, 'body') * w.pellets;
+  const far = battleDamage(w, 40, 'body') * w.pellets;
+  assert.ok(close >= 300 && far < close * .3);
+});
+
 test('AWM cycles the bolt between five magazine rounds and a direct hit defeats full health and armor', () => {
   assert.equal(weapons.l96.capacity, 5);
   assert.ok(weapons.l96.boltCycle > 0 && weapons.l96.boltCycle <= weapons.l96.interval);
