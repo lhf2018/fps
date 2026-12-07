@@ -1,5 +1,22 @@
 # Range 60 升级验证
 
+## 投掷动作、每命补给与爆炸（2026-12-07）
+
+- **选择与补给**：`cycleThrowable` 默认键改为 **4**（`Digit4` 在输入层始终生效，旧存档的 X 仍兼容），HUD 显示 `Q 投掷 / 4 切换`。三种投掷物每命各 1 枚；`resetThrowables()` 在出生、重生和阵亡时把数量重置为 `{frag:1, smoke:1, flash:1}` 并回到破片手雷，切枪会取消正在进行的投掷。
+- **投掷动作**：`viewmodel.js` 新增 0.62 s 的投掷姿态：左手离开护木、提弹到肩侧、向前甩出再回位；左手持三种独立的弹体模型，仅在释放前可见。释放时刻 `THROW_RELEASE = 0.45 × 0.62 ≈ 0.28 s`，投掷物由 `throwOrigin()` 从手掌世界坐标生成，而不是从准星；投掷期间禁止开火、开镜，武器向右下让位。
+- **弹道**：手雷不再碰墙即炸。撞到货柜会在最近的面反弹（速度 ×0.46），落地反弹并触发碰撞声，引信到点才引爆；烟雾弹与闪光弹同样保留引信。
+- **爆炸**：`throwables.js` 的 `fragBlast()` 由白色炽核、8 片火球、14 团上升烟、10 团地面扬尘、16 颗火花、扩散冲击波、0.5 s 点光和 20 s 焦痕贴花组成；`grenade-blast` 是独立缓存的近场爆响（裂纹 + 低频冲击 + 长尾），并沿遮挡/距离链路衰减；镜头震动按距离从 0.95 衰减到 0。烟雾弹使用 `smoke-hiss`，烟墙持续约 12 s。
+- **验证**：`node node_modules/vite/bin/vite.js build` 通过；`npm run check:throwables` 通过：4 键循环为 `smoke → flash → frag`，引信前 `projectiles=0`、释放后为 1、2.3 s 后归零，烟雾弹生成烟墙，阵亡重生后三种数量恢复为 1 且选中破片手雷；无浏览器错误。截图：[投掷动作](docs/throw-pose.jpg)、[破片爆炸](docs/grenade-blast.jpg)、[烟雾弹](docs/grenade-smoke.jpg)。
+
+## 声音遮挡、MSAA、倒地与阵亡卡顿（2026-12-07）
+
+- **阵亡卡顿的根因**：`createKillerView` 里以 `return function render(...)` 直接返回了渲染函数，后面挂载 `render.warm` 的整段预热代码从未执行。第一次击杀回放因此在同一帧里创建整套回放士兵模型并链接材质程序，这几百毫秒的峰值就是偶发卡顿。现在改为 `const render`，预热真正生效：按每帧 2 个模型分批建，重复阵亡复用已有模型（`ghost()` 先去 `ghosts` 查表），`compileAsync` 只编译回放组而不是整张地图。比赛倒计时期间先分批预建 12 套回放模型和 12 具尸体模型；实测预热完成后 `killcamRigs` 为 12，连续阵亡不再增长。载入阶段原先一次性创建 17 套回放模型，现在改为按需，缩短了加载时的材质克隆量。
+- **声音遮挡与距离低通**：新增 [acoustics.js](src/acoustics.js)，对监听者→声源的线段与 `obstacles` 做 AABB 求交；枪声、脚步、手雷、无人机爆炸都带声源坐标。每层实体把截止频率乘 0.38、音量乘 0.76、混响送出乘 0.62，距离再做一档空气吸收；输出到 [synth-audio.js](src/synth-audio.js) 每个复用的 voice 上的独立 `BiquadFilter`，玩家自己的枪声保持干声。`getAudioState().lastSpatial` 可直接看到最近一次遮挡的墙数、截止频率与增益。
+- **抗锯齿**：`render-quality.js` 的画质档改为 ULTRA/HIGH 4×、MEDIUM 2×、PERFORMANCE 0；启用 MSAA 时跳过 FXAA，避免二次模糊。`?msaa=0|2|4` 可覆盖，`?aa=0` 仍然全部关闭。实机检查：HIGH `msaa:4`、PERFORMANCE `msaa:0`，两档均无页面或控制台错误。
+- **脚步贴地**：`footstepSurface(x,z,feet)` 查询玩家所站碰撞盒的 `surface`（wood/metal/concrete），再与水洼、降雨组合出 5 种脚步；`synth-audio` 新增 `step-wood` 与 `step-concrete-wet` 合成与缓存。调试接口 `rangeDebug.surfaceAt(x,z,feet)` 可查询。实机断言：木托盘返回 `wood`，水洼返回 `water`。
+- **倒地**：`soldierFall` 之外增加落地阻尼回弹、沿倒向的位移、四肢滞后与头部世界坐标防穿地；不同 `variant` 的滑动距离不同。战局与击杀回放共用同一函数，表现一致。
+- **验证**：`node node_modules/vite/bin/vite.js build` 通过；`node --test` 26/26 通过（新增声音遮挡单测）；`npm run check:realism` 通过：MSAA 2/4、脚步材质、遮挡频谱（一层货柜后高频能量约为无遮挡的 1%）、预热后 `killcamRigs=12` 且两次阵亡不再整批增长，全程无浏览器错误。截图：[4× MSAA](docs/aa-msaa.jpg)、[阵亡回放](docs/killcam-fall.jpg)。
+
 ## 真实感、内容与 UI 全量升级（2026-12-06）
 
 按 [IMPROVEMENTS.md](IMPROVEMENTS.md) 的清单逐项完成，默认保留原有竞技数值；硬核规则、暴雨、准星解锁和键位均为可选。

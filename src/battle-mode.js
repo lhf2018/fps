@@ -47,6 +47,10 @@ export function createBattleMode({
   let updateBeacons;
   const bodies = new THREE.Group();
   const fallen = new Map();
+  // Corpse rigs are heavy (each one clones the soldier's materials). Build them a
+  // couple at a time during the countdown so the first death of every actor does not
+  // pay for a model clone in the middle of a firefight.
+  let bodyWarm = 0;
   root.add(bodies);
   const dust = createFallDust(bodies);
   const pickups = [];
@@ -84,6 +88,20 @@ export function createBattleMode({
     actor.model.root.visible=actor.model.beam.visible=false;
   }
 
+  function prewarmBodies(limit = 1) {
+    if (!match) return 0;
+    let built = 0;
+    while (bodyWarm < match.actors.length && built < limit) {
+      const actor = match.actors[bodyWarm++];
+      if (!actor || fallen.has(actor.id)) continue;
+      const model = makeSoldier(actor.weapon, actor.team);
+      model.root.visible = false;
+      bodies.add(model.root);
+      fallen.set(actor.id, { model });
+      built++;
+    }
+    return Math.max(0, match.actors.length - bodyWarm);
+  }
   function updateBodies() {
     for(const body of fallen.values()){
       const {model,started,side,heading,turn}=body;
@@ -262,6 +280,7 @@ export function createBattleMode({
     clearPickups();
     for(const {model} of fallen.values()) model.root.visible=false;
     for (const m of models) if (m) m.root.visible = m.beam.visible = false;
+    bodyWarm = 0;
     if (!active) return;
     match = createMatch(difficulty,rule);
     sectorsRoot.visible = !!match.hardpoint;
@@ -459,6 +478,7 @@ export function createBattleMode({
     },
     get finalClip() { return finalClip; },
     resetBattle,
+    prewarmBodies,
     tickBattle,
     spawnBot,
     shootPellet,

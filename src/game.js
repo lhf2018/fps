@@ -13,6 +13,7 @@ import { createDockReflection, directViewLayer, isPuddle } from './dock-reflecti
 import { createViewmodel } from './viewmodel.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { createDock, dockBounds } from './dock-scene.js';
+import { createAcoustics } from './acoustics.js';
 import { createTargetFragments } from './target-fragments.js';
 import { createTrainingTarget } from './training-target.js';
 import { createDroneExplosions } from './drone-explosions.js';
@@ -73,6 +74,7 @@ const throwablesPanel = document.querySelector('#throwables');
 const throwableKey = document.querySelector('#throwable-key');
 const throwableName = document.querySelector('#throwable-name');
 const throwableCount = document.querySelector('#throwable-count');
+const throwableCycle = document.querySelector('#throwable-cycle');
 const tutorialEl = document.querySelector('#tutorial');
 const tutorialText = document.querySelector('#tutorial-text');
 const tutorialProgress = document.querySelector('#tutorial-progress');
@@ -153,7 +155,10 @@ export async function startGame(settings, progress) {
     preloadedReports,
   ]);
   const { ground, obstacles, lamps, targetMaterial, rainTime, updateHarbor, disposeEnvironment } = dock;
-  const { model: blaster, setVariant, setPistolVariant, setWeapon, poseReload, meleeStrike, setRigDebug, rig, sightCenter, dot, flash } = viewmodel;
+  // One segment test per positional sound; boxes are shared with collision and shooting.
+  const acoustics = createAcoustics(obstacles);
+  const { model: blaster, setVariant, setPistolVariant, setWeapon, poseReload, meleeStrike,
+    startThrow, cancelThrow, throwReleaseTime, throwOrigin, setRigDebug, rig, sightCenter, dot, flash } = viewmodel;
   await progress(76, '正在组装任务和界面');
 
   const target = createTrainingTarget(targetMaterial);
@@ -165,6 +170,14 @@ export async function startGame(settings, progress) {
   const throwables = createThrowables(scene, obstacles, {
     onExplode(kind, x, y, z, owner) { throwableExploded(kind, x, y, z, owner); },
     onFlash(x, y, z) { flashbangBurst(x, y, z); },
+    onBounce(x, y, z, kind) {
+      const dx = x - player.x, dz = z - player.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > 26) return;
+      const pan = THREE.MathUtils.clamp(
+        (dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / Math.max(1, distance), -1, 1);
+      playSound('grenade-bounce', .55 / (1 + distance * .13), pan, kind === 'smoke' ? .9 : 1, false, { x, y, z });
+    },
   });
   const fragments = createTargetFragments(transient, target, advanceDebris);
   transient.add(target, flash.light, ...flash.smoke);
@@ -300,7 +313,7 @@ export async function startGame(settings, progress) {
     shakeTrauma = Math.min(1, shakeTrauma + .5);
   }, (point, size) => {
     explosions.burst(point, size);
-    if (point.distanceToSquared(player) < 38 ** 2) playSound('drone-break');
+    if (point.distanceToSquared(player) < 38 ** 2) playSound('drone-break', 1, 0, 1, false, point);
   }, point => {
     const dx = point.x-player.x, dz = point.z-player.z;
     const distance = Math.hypot(dx,dz);
@@ -322,10 +335,15 @@ export async function startGame(settings, progress) {
   let renderKillerView;
   let nextMissionWeapon = '';
   let deathTransition = null;
+  let killcamWarmTimer = 0;
+  let killcamWarmed = false;
   const sampleFall = firstPersonFall.sampler();
   const fallFrame = [];
   function beginDeath(clip, side) {
     clearControls();
+    throwAction = null;
+    cancelThrow();
+    resetThrowables();
     deathTransition = {
       started: performance.now(),
       eye: camera.position.y,
@@ -383,9 +401,8 @@ export async function startGame(settings, progress) {
         const d = Math.hypot(dx, dz);
         if (d > 22) return;
         const pan = THREE.MathUtils.clamp((dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / Math.max(1, d), -1, 1);
-        const nearRail = Math.hypot(bot.x - 4.85, bot.z + 4.5) < 1.85;
-        const surface = isPuddle(bot.x, bot.z) ? 'step-water' : nearRail ? 'step-metal' : 'step-concrete';
-        playSound(surface, .42 / (1 + d * .14), pan);
+        const surface = 'step-' + footstepSurface(bot.x, bot.z, bot.groundY ?? 0);
+        playSound(surface, .42 / (1 + d * .14), pan, 1, false, { x: bot.x, y: (bot.groundY ?? 0) + 1.0, z: bot.z });
       },
       onBotGrenade(bot, x, z) {
         const origin = new THREE.Vector3(bot.x, 1.3, bot.z);
@@ -432,6 +449,7 @@ export async function startGame(settings, progress) {
         }
         ammo = weaponId ? magazines[weaponId] : 0;
         updateAmmo();
+        resetThrowables();
       },
       onEvent(e,clip) {
         if(e.type === 'death' && e.actor === 0){
@@ -477,7 +495,8 @@ export async function startGame(settings, progress) {
           const distance = Math.hypot(dx, dz);
           if (distance < 40) {
             const pan = (dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / Math.max(1, distance);
-            playSound(shotSound(e.weapon,distance < 18 ? 'near' : 'far'), .48 * (1 - distance / 40), pan * .88);
+            playSound(shotSound(e.weapon,distance < 18 ? 'near' : 'far'), .48 * (1 - distance / 40), pan * .88, 1, false,
+              { x: source.x, y: 1.35, z: source.z });
           }
         }
       }});
@@ -592,8 +611,10 @@ export async function startGame(settings, progress) {
   let kickVelocity = 0;
   let burstHeat = 0, burstShots = 0, bufferedTriggerUntil = 0;
   const throwableOrder = ['frag', 'smoke', 'flash'];
-  const throwableCounts = { frag: 2, smoke: 2, flash: 1 };
+  // One of each per life. Respawn refills all three (see onSpawn and beginDeath).
+  const throwableCounts = { frag: 1, smoke: 1, flash: 1 };
   let throwableIndex = 0;
+  let throwAction = null;
   let nextThrowable = false, nextCycleThrowable = false;
   let nextLightning = 7000 + Math.random() * 12000;
   let nextSpaceCheck = 0;
@@ -613,10 +634,34 @@ export async function startGame(settings, progress) {
   let footstepDistance = 0;
   let reloadSoundsPlayed = 0;
 let shellsInserted = 0;
-  const battleFoley = new Set(['reload-out', 'reload-in', 'reload-bolt', 'shotgun-in', 'shotgun-pump', 'weapon-ready', 'weapon-stow', 'step-concrete', 'step-metal', 'step-water', 'jump', 'land', 'hurt', 'battle-death', 'ui-tab', 'aim-in']);
-  function playSound(name, gain, pan, pitch, local) {
+  const battleFoley = new Set(['reload-out', 'reload-in', 'reload-bolt', 'shotgun-in', 'shotgun-pump', 'weapon-ready', 'weapon-stow', 'step-concrete', 'step-concrete-wet', 'step-metal', 'step-wood', 'step-water', 'jump', 'land', 'hurt', 'battle-death', 'ui-tab', 'aim-in']);
+
+  // The material under the feet is read from the same solid boxes the player stands on:
+  // wooden pallets report wood, the rail and the east platform report metal, and the
+  // rest is concrete, or wet concrete while the level is raining.
+  function footstepSurface(x, z, feet) {
+    let surface = null, top = -Infinity;
+    for (const box of obstacles) {
+      if (!box?.min || !box.surface) continue;
+      if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) continue;
+      const y = box.max.y;
+      if (y > feet + .09 || y < feet - .45 || y <= top) continue;
+      top = y;
+      surface = box.surface;
+    }
+    if (surface === 'metal') return 'metal';
+    if (surface === 'wood') return 'wood';
+    if (surface === 'concrete') return quality.storm ? 'concrete-wet' : 'concrete';
+    if (isPuddle(x, z)) return 'water';
+    return quality.storm ? 'concrete-wet' : 'concrete';
+  }
+
+  function playSound(name, gain, pan, pitch, local, source) {
     if ((activeMode === 'battle' || battleHud?.watchingKillcam) && battleFoley.has(name)) name = 'foley-' + name;
-    if (audio?.state === 'running') sound?.play(name, gain, pan, pitch, local);
+    if (audio?.state !== 'running') return;
+    // Cost is one box sweep per event, never per frame. Player-held sounds stay dry.
+    const spatial = source && !local ? acoustics(player, source) : null;
+    sound?.play(name, gain, pan, pitch, local, undefined, spatial);
   }
 
   function playerFoley(name, gain = 1) {
@@ -831,8 +876,16 @@ let shellsInserted = 0;
     throwableName.textContent = throwables.labels[kind];
     throwableCount.textContent = '×' + count;
     throwableKey.textContent = keyLabel(binds.throwable) || '—';
+    if (throwableCycle) throwableCycle.textContent = (keyLabel(binds.cycleThrowable) || '4') + ' 切换';
     throwablesPanel.hidden = activeMode !== 'battle' || !weaponId;
     throwablesPanel.classList.toggle('empty', count <= 0);
+  }
+  function resetThrowables() {
+    throwableCounts.frag = throwableCounts.smoke = throwableCounts.flash = 1;
+    throwableIndex = 0;
+    throwAction = null;
+    cancelThrow();
+    updateThrowables();
   }
   function cycleThrowable() {
     for (let i = 1; i <= throwableOrder.length; i++) {
@@ -845,30 +898,51 @@ let shellsInserted = 0;
     }
   }
   function throwGrenade() {
-    if (state !== 'playing' || deathTransition || activeMode !== 'battle' || !weaponId) return false;
-    if (refilledAt || sprint > .55 || !battle?.player.alive) return false;
+    if (state !== 'playing' || deathTransition || activeMode !== 'battle' || !weaponId || weapon.melee) return false;
+    if (refilledAt || sprint > .55 || !battle?.player.alive || throwAction) return false;
     const kind = throwableOrder[throwableIndex];
     if (!throwableCounts[kind]) return false;
-    const direction = new THREE.Vector3();
-    camera.getWorldDirection(direction);
-    const origin = camera.position.clone().addScaledVector(direction, .35);
-    origin.y -= .04;
-    if (!throwables.throwable(kind, origin, direction, 0)) return false;
-    throwableCounts[kind]--;
-    playerFoley('weapon-stow', .45);
-    updateThrowables();
-    if (!throwableCounts[kind]) cycleThrowable();
+    throwAction = { kind, start: elapsed, released: false };
+    aim = 0;
+    startThrow(kind, elapsed / 1000);
+    playerFoley('weapon-stow', .25);
     return true;
   }
+  function releaseThrow() {
+    const action = throwAction;
+    if (!action || action.released) return;
+    action.released = true;
+    if (!throwableCounts[action.kind]) return;
+    const direction = new THREE.Vector3();
+    camera.getWorldDirection(direction);
+    // Released from the extended hand. The viewmodel palm is in camera space, so its
+    // world position already includes the current camera transform.
+    const origin = new THREE.Vector3();
+    throwOrigin(origin);
+    if (!Number.isFinite(origin.x) || origin.lengthSq() < .01 || origin.distanceToSquared(camera.position) > 4) {
+      origin.copy(camera.position).addScaledVector(direction, .5);
+      origin.y -= .03;
+    }
+    origin.addScaledVector(direction, .08);
+    playerFoley('melee-swing', .3);
+    if (!throwables.throwable(action.kind, origin, direction, 0)) return;
+    throwableCounts[action.kind]--;
+    updateThrowables();
+    if (!throwableCounts[action.kind]) cycleThrowable();
+  }
   function throwableExploded(kind, x, y, z, owner = 0) {
+    const dx = x - player.x, dz = z - player.z;
+    const distance = Math.hypot(dx, dz);
+    const pan = THREE.MathUtils.clamp(
+      (dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / Math.max(1, distance), -1, 1);
     if (kind === 'frag') {
-      explosions.burst(new THREE.Vector3(x, y, z), .85);
-      const distance = camera.position.distanceTo(new THREE.Vector3(x, y, z));
-      shakeTrauma = Math.min(1, shakeTrauma + Math.max(0, .55 - distance * .025));
-      playSound('drone-break', .9 / (1 + distance * .12));
+      // Debris chunks on top of the layered blast in throwables.js.
+      explosions.burst(new THREE.Vector3(x, y, z), .5);
+      shakeTrauma = Math.min(1, shakeTrauma + .95 * Math.max(0, 1 - distance / 34));
+      playSound('grenade-blast', 1.15 / (1 + distance * .08), pan, 1, false, { x, y, z });
       if (activeMode === 'battle') battle?.explode(x, y, z, 6.4, 135, owner);
     } else if (kind === 'smoke') {
-      playSound('weapon-stow', .8 / (1 + camera.position.distanceTo(new THREE.Vector3(x, y, z)) * .1));
+      playSound('smoke-hiss', .75 / (1 + distance * .1), pan, 1, false, { x, y, z });
     }
   }
   function flashbangBurst(x, y, z) {
@@ -905,6 +979,7 @@ let shellsInserted = 0;
 
   function requestWeapon(id, time) {
     if (activeMode === 'training' || !slots.includes(id)) return;
+    if (throwAction) { throwAction = null; cancelThrow(); }
     if (time < switchStarted + switchDuration || time < boltStarted + (weapon.boltCycle ?? 0)) {
       queuedWeapon = id;
       return;
@@ -1111,10 +1186,7 @@ let shellsInserted = 0;
     impacts.clear();
     explosions.clear();
     throwables.clear();
-    throwableCounts.frag = 2;
-    throwableCounts.smoke = 2;
-    throwableCounts.flash = 1;
-    throwableIndex = 0;
+    resetThrowables();
     nextThrowable = nextCycleThrowable = false;
     reflection.invalidate();
     boltStarted = -Infinity;
@@ -1186,6 +1258,23 @@ let shellsInserted = 0;
     }
     battleSpec.countdown = simulatedInput ? 0 : 3.0;
     battle?.resetBattle(mode === 'battle',difficulty,battleSpec,teamSize);
+    if (mode === 'battle' && renderKillerView) {
+      // Build the replay rigs as soon as the match produces replay frames, not when the
+      // first player dies. warm() is chunked and idempotent, so this costs a couple of
+      // model builds per frame while the player is still looking at 3-2-1. The tick
+      // clock does not capture replay frames during the countdown, hence the retry.
+      clearTimeout(killcamWarmTimer);
+      killcamWarmed = false;
+      killcamWarmTimer = setTimeout(function prewarmKillcam() {
+        if (state !== 'playing') return;
+        const corpsesLeft = battle?.prewarmBodies?.(2) ?? 0;
+        if (!killcamWarmed && battle?.replay.length) {
+          killcamWarmed = true;
+          renderKillerView.warm(battle.replay.clip(2));
+        }
+        if (!killcamWarmed || corpsesLeft > 0) killcamWarmTimer = setTimeout(prewarmKillcam, 220);
+      }, 600);
+    }
     if (battle?.match) battle.match.smokes = throwables.smokes;
     updateThrowables();
     document.querySelector('#mission-replay').hidden=true;
@@ -1290,6 +1379,7 @@ let shellsInserted = 0;
   }
 
   function fire(time) {
+    if (throwAction) return false;
     if ((activeMode === 'training' && time >= roundLength) || time + .01 < nextShot || time + .01 < switchStarted + switchDuration || refilledAt || sprint > .52) return false;
     if(activeMode === 'battle' && (!battle.player.alive || battle.match.result || battle.match.countdown > 0)) return false;
     if (!weaponId) return false;
@@ -1658,7 +1748,8 @@ let shellsInserted = 0;
     if (event.code === binds.melee) nextWeapon = slots[2];
     if (event.code === binds.drop) nextWeaponAction = true;
     if (event.code === binds.throwable) nextThrowable = true;
-    if (event.code === binds.cycleThrowable) nextCycleThrowable = true;
+    // 4 is always the throwable selector, even for players carrying the old X binding.
+    if (event.code === binds.cycleThrowable || event.code === 'Digit4' || event.code === 'KeyX') nextCycleThrowable = true;
     if (activeMode !== 'battle') return;
     if (event.code === 'KeyH') battleHud.toggleHelp();
     if (event.code === 'Tab') {
@@ -1783,6 +1874,11 @@ let shellsInserted = 0;
       if (nextWeaponAction) { weaponAction(); nextWeaponAction = false; }
       if (nextCycleThrowable) { cycleThrowable(); nextCycleThrowable = false; }
       if (nextThrowable) { throwGrenade(); nextThrowable = false; }
+      if (throwAction) {
+        const age = time - throwAction.start;
+        if (!throwAction.released && age >= throwReleaseTime * 1000) releaseThrow();
+        if (age >= 620) throwAction = null;
+      }
       if (nextDrop) { dropCurrentWeapon(); nextDrop = false; }
       if (nextPickup) { pickUpWeapon(); nextPickup = false; }
       if (nextReload) reload(time);
@@ -1904,9 +2000,7 @@ let shellsInserted = 0;
         const stepLength = crouching ? .94 : .68;
         if (footstepDistance >= stepLength) {
           footstepDistance %= stepLength;
-          const nearRail = Math.hypot(camera.position.x - 4.85, camera.position.z + 4.5) < 1.85;
-          playerFoley(isPuddle(camera.position.x, camera.position.z) ? 'step-water'
-            : nearRail ? 'step-metal' : 'step-concrete');
+          playerFoley('step-' + footstepSurface(camera.position.x, camera.position.z, jumpHeight));
         }
       } else {
         footstepDistance = 0;
@@ -1951,7 +2045,7 @@ let shellsInserted = 0;
     }
     const clearanceGoal = 1 - THREE.MathUtils.smoothstep(nearestSurface, .30, 1.24);
     weaponClearance = THREE.MathUtils.damp(weaponClearance, clearanceGoal, 22, dt);
-    const aimGoal = Number(aimHeld && active && !refilledAt && !weapon.melee && time >= boltStarted + (weapon.boltCycle ?? 0) && weaponClearance < .24 && time >= switchStarted + switchDuration);
+    const aimGoal = Number(aimHeld && active && !refilledAt && !weapon.melee && !throwAction && time >= boltStarted + (weapon.boltCycle ?? 0) && weaponClearance < .24 && time >= switchStarted + switchDuration);
     if (activeMode === 'battle' && aimGoal && aim === 0) playerFoley('aim-in', .4);
     aim = THREE.MathUtils.damp(aim, aimGoal, weapon.adsRate, dt);
     if (Math.abs(aim - aimGoal) < 0.001) aim = aimGoal;
@@ -2076,6 +2170,14 @@ let shellsInserted = 0;
     blaster.rotation.x -= weaponClearance * .44;
     blaster.rotation.x -= lowered * .45;
     blaster.rotation.z -= lowered * .29;
+    if (throwAction) {
+      // Roll the weapon out of the throwing arm's path and let it settle back.
+      const w = Math.sin(Math.PI * THREE.MathUtils.clamp((time - throwAction.start) / 620, 0, 1));
+      blaster.position.x += .050 * w;
+      blaster.position.y -= .045 * w;
+      blaster.rotation.y += .30 * w;
+      blaster.rotation.z -= .12 * w;
+    }
     if (activeMode === 'battle' && battle && time >= flashStarted && time - flashStarted < 450) {
       shotMotion(muzzleMotion, weaponId, (time - flashStarted) / 1000, aim, battle.player.lastShot);
       blaster.position.y += muzzleMotion.y;
@@ -2297,6 +2399,9 @@ let shellsInserted = 0;
       getAudioState(){return {context:audio?.state ?? 'inactive',...sound?.diagnostics()};},
       getPerformanceStats(){return {...stats,quality:quality.name,scale:renderer.getPixelRatio(),reflection:reflection.status};},
       getReplayState(){return {version:1,hz:30,frames:mission.active ? mission.history.replay.length : battle?.replay.length??0,falling:!!deathTransition,fallEye:deathTransition ? camera.position.y : null,playing:battleHud?.playing??false};},
+      surfaceAt(x,z,feet=0){return footstepSurface(x,z,feet);},
+      getThrowables(){return {kind:throwableOrder[throwableIndex],index:throwableIndex,counts:{...throwableCounts},throwing:!!throwAction,projectiles:throwables.count,smokes:throwables.smokes.length};},
+      killcamRigs(){return renderKillerView?.rigs ?? -1;},
       playKillcam(){if(mission.active && mission.history.clip) battleHud.startKillcam(mission.history.clip); else if(activeMode==='battle' && battle)battleHud.startKillcam(battle.clip??battle.replay.clip(4.5));},
       reset(selected = selectedMode, difficulty = 'normal', seed = 42) {
         simulatedInput = true;
@@ -2333,7 +2438,8 @@ let shellsInserted = 0;
           clearance: weaponClearance, weaponVisible: blaster.visible, target: target.position.toArray(), recoil: kick,
           contact:{palmGap:rig.palmGap,penetration:rig.penetration,wristAngleJump:rig.wristAngleJump,shoulderCompensation:rig.shoulderCompensation,elbowDirection:rig.elbowDirection},
           wrist: rig.wristError, elbow: rig.elbowError, worstWristError, phase: rig.phase, oldMagazine: rig.oldMagazine, spareMagazine: rig.spareMagazine,
-          light: daylightMode, reflection: reflection.status, antialias: quality.antialias,
+          light: daylightMode, reflection: reflection.status, antialias: quality.antialias, msaa: quality.msaa,
+          killcamRigs: renderKillerView?.rigs ?? 0,
           soldiers: mission.active ? mission.soldierCount : 0, hostileShots: mission.hostileShots, soldierBursts: impacts.soldierBursts, explosions: explosions.ages(), waterImpacts: impacts.waterEffects(), mission: mission.active ? mission.snapshot(player) : null };
       },
       debugViewmodel() { return { model: blaster, scene, camera, renderer, sight: sightCenter, THREE }; },

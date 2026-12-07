@@ -27,6 +27,11 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
   tracers.frustumCulled=false;
   replayScene.add(tracers);
   function ghost(key, id, kind) {
+    // One rig per (actor, weapon) for the whole session. Rebuilding them per death
+    // leaked a full soldier worth of cloned materials and shader programs each time,
+    // which is what made the second and third death of a match hitch.
+    const known = ghosts.get(key);
+    if (known) return known;
     const drone = kind && kind !== 'soldier';
     const model = drone ? {root:makeDrone(kind).model} : makeSoldier(replayWeapons[id] ?? 'carbine');
     model.root.visible = false;
@@ -34,15 +39,13 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
     replayScene.add(model.root);
     return model;
   }
-  const weaponCount = replayWeapons.length;
-  for (let id=0; id<rosterSize; id++) {
-    const gun = id > 0 && id % 4 === 0 ? 1 : 0;
-    ghost(id*weaponCount+gun,gun);
-  }
-  for (let gun=1; gun<weaponCount; gun++) ghost(gun,gun);
+  // Replay rigs are built lazily from the first real replay frames (see warm below)
+  // instead of a dozen at load. Each rig clones every soldier material, so the old
+  // eager loop spent a large part of the loading bar on actors this match may never
+  // show in a killcam.
   const hidden = [];
   let equipped = '';
-  return function render(battle, {events,eventIndex,frame, next, blend, killer, victim, stride, aftermath}, rect) {
+  const render = function render(battle, {events,eventIndex,frame, next, blend, killer, victim, stride, aftermath}, rect) {
     const data = frame.actors, later = next.actors, eye = killer * stride;
     if (eye + stride > data.length) return false;
     function value(i, offset) {
@@ -151,22 +154,45 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
   // Build the replay actor rigs and let the driver link their programs while the fall is
   // still playing. The killcam's first real frame used to pay for all of it at the moment
   // the body hit the ground, which is exactly when a hitch is most visible.
+  //
+  // Two things matter for frame pacing here:
+  //  - rigs are built one or two per frame instead of a dozen in a single task, and
+  //  - a rig that already exists is reused, so the second death of a match does no work.
+  // Only newly created rigs need their programs linked, and only the replay group is
+  // passed to the compiler; recompiling the whole dock scene on every death was wasted.
+  let warmToken = 0;
   render.warm = function warm(clip) {
     const frames = clip?.frames;
     const frame = frames?.[frames.length - 1];
     if (!frame?.actors?.length) return null;
     const stride = clip.stride || 10;
+    const queue = [];
     for (let i = 0; i < frame.actors.length; i += stride) {
       const id = i / stride;
       const gun = frame.actors[i + 6] ?? 0;
       const kind = frame.kinds?.[id];
-      try {
-        if (kind && kind !== 'soldier') ghost(id + '-' + kind, gun, kind);
-        else ghost(id * replayWeapons.length + gun, gun);
-      } catch (error) { console.warn('killcam warm-up skipped an actor', error); }
+      const key = kind && kind !== 'soldier' ? id + '-' + kind : id * replayWeapons.length + gun;
+      if (!ghosts.has(key)) queue.push({ key, gun, kind });
     }
-    return renderer.compileAsync(scene, camera).catch(() => {});
+    if (!queue.length) return null;
+    const token = ++warmToken;
+    let cursor = 0;
+    const step = () => {
+      if (token !== warmToken) return;
+      let built = 0;
+      while (cursor < queue.length && built < 2) {
+        const item = queue[cursor++];
+        try { ghost(item.key, item.gun, item.kind); }
+        catch (error) { console.warn('killcam warm-up skipped an actor', error); }
+        built++;
+      }
+      if (cursor < queue.length) { requestAnimationFrame(step); return; }
+      renderer.compileAsync(replayScene, camera, scene).catch(() => {});
+    };
+    requestAnimationFrame(step);
+    return null;
   };
 
+  Object.defineProperty(render, 'rigs', { get: () => ghosts.size });
   return render;
 }

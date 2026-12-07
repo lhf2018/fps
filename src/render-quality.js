@@ -7,9 +7,11 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 const profiles = {
-  ULTRA: {scale:1.5, samples:0, ao:1, shadow:2048, mirror:960, mirrorHz:30, bloom:.20},
-  MEDIUM: {scale:.85, samples:0, ao:.5, shadow:1024, mirror:448, mirrorHz:12, bloom:.11},
-  HIGH: {scale:1, samples:0, ao:.72, shadow:2048, mirror:640, mirrorHz:20, bloom:.17},
+  // samples drives real MSAA on the composer's HDR target. It replaces the FXAA
+  // resolve on every tier that can afford it; PERFORMANCE keeps FXAA only.
+  ULTRA: {scale:1.5, samples:4, ao:1, shadow:2048, mirror:960, mirrorHz:30, bloom:.20},
+  MEDIUM: {scale:.85, samples:2, ao:.5, shadow:1024, mirror:448, mirrorHz:12, bloom:.11},
+  HIGH: {scale:1, samples:4, ao:.72, shadow:2048, mirror:640, mirrorHz:20, bloom:.17},
   PERFORMANCE: {scale:.68, samples:0, ao:0, shadow:512, mirror:320, mirrorHz:15, bloom:0}
 };
 export function selectQuality(renderer, options) {
@@ -22,6 +24,11 @@ export function selectQuality(renderer, options) {
   const requested = options.get('quality')?.toUpperCase();
   const name = Object.hasOwn(profiles,requested) ? requested : automatic;
   const profile = profiles[name];
+  // ?msaa=0|2|4 overrides the tier (and aa=0 still means "no anti-aliasing at all").
+  const msaaRequest = options.get('msaa');
+  const msaa = options.get('aa') === '0' ? 0
+    : msaaRequest === null || msaaRequest === undefined ? profile.samples
+    : Math.min(4, Math.max(0, Number.parseInt(msaaRequest, 10) || 0));
   // grade=0 keeps the pre-grade pipeline bit for bit so both looks can be compared
   // from one build. The exposure lift and the tighter, stronger bloom are part of the
   // graded look: the grade pass adds contrast and a vignette, so the image is opened
@@ -35,7 +42,7 @@ export function selectQuality(renderer, options) {
     : options.get('tm') === 'aces' ? 'aces'
     : vivid ? 'neutral' : 'aces';
   return {
-    name, ...profile, gpu, radius:.24,
+    name, ...profile, samples: msaa, msaa, gpu, radius:.24,
     grade: graded,
     look: vivid ? 'vivid' : realistic ? 'realistic' : 'off',
     tonemap,
@@ -404,14 +411,18 @@ class GradePass extends ShaderPass {
 
 export function createPipeline(renderer, scene, camera, q) {
   const type = renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType;
+  const samples = Math.min(q.msaa ?? q.samples ?? 0, renderer.capabilities.maxSamples);
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type,
     // The contact pass depth-tests against this buffer at full resolution, so it exists even
     // when bloom is off.
     depthTexture: new THREE.DepthTexture(1, 1),
-    samples: Math.min(q.samples, renderer.capabilities.maxSamples),
+    samples,
   });
   const composer = new EffectComposer(renderer,target);
+  // One resolve, no second fullscreen blur: with MSAA enabled FXAA would soften the
+  // image the multisample resolve already cleaned up.
+  const fxaa = q.antialias && samples === 0 ? new ShaderPass(FXAAShader) : null;
   composer.addPass(new RenderPass(scene,camera));
   const ao = q.ao && new DockContactPass(camera, q.ao);
   if (ao) composer.addPass(ao);
@@ -419,7 +430,6 @@ export function createPipeline(renderer, scene, camera, q) {
   composer.addPass(new OutputPass());
   const grade = q.grade ? new GradePass(q.gradeOptions ?? {}) : null;
   if (grade) composer.addPass(grade);
-  const fxaa = q.antialias ? new ShaderPass(FXAAShader) : null;
   if (fxaa) composer.addPass(fxaa);
   return {
     resize(w, h, dpr) {

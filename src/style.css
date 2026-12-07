@@ -845,6 +845,7 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 }
 .throwables b { font-size: 12px; }
 .throwables small { margin-left: auto; color: #b8c9c8; font-variant-numeric: tabular-nums; }
+.throwables i { margin-left: 6px; font-style: normal; font-size: 10px; letter-spacing: .02em; color: #93a8a4; }
 #flashbang {
   position: absolute; inset: 0; z-index: 6; pointer-events: none;
   background: #fff; opacity: 0;

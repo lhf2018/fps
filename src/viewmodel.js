@@ -712,6 +712,56 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     shoulder: new THREE.Vector3(-.28, -.56, .16),
     chargingHandle: new THREE.Vector3(-.078, .099, -.162).multiply(housing.scale).add(housing.position),
   };
+  // A grenade carried in the support hand. The three bodies share the throw animation;
+  // only the active one is shown, and it disappears exactly when the projectile spawns.
+  const throwMeshes = {};
+  {
+    const bodyMats = {
+      frag: new THREE.MeshStandardMaterial({ color: 0x3d4a34, roughness: .62, metalness: .42 }),
+      smoke: new THREE.MeshStandardMaterial({ color: 0x75827f, roughness: .72, metalness: .18 }),
+      flash: new THREE.MeshStandardMaterial({ color: 0xb7b9b0, roughness: .55, metalness: .28 }),
+    };
+    const metal = new THREE.MeshStandardMaterial({ color: 0x8d918a, roughness: .38, metalness: .72 });
+    const bodyGeometry = new THREE.SphereGeometry(.033, 14, 10);
+    const neckGeometry = new THREE.CylinderGeometry(.011, .013, .028, 10);
+    const leverGeometry = new THREE.BoxGeometry(.011, .006, .058);
+    for (const [kind, material] of Object.entries(bodyMats)) {
+      const group = new THREE.Group();
+      const body = new THREE.Mesh(bodyGeometry, material);
+      body.scale.set(1, 1.22, 1);
+      const neck = new THREE.Mesh(neckGeometry, metal);
+      neck.position.y = .042;
+      const lever = new THREE.Mesh(leverGeometry, metal);
+      lever.position.set(.012, .035, -.012);
+      lever.rotation.x = .18;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.016, .0026, 5, 14), metal);
+      ring.position.set(-.016, .036, .01);
+      ring.rotation.y = Math.PI / 2;
+      group.add(body, neck, lever, ring);
+      group.position.set(.028, .062, -.082);
+      group.rotation.set(.4, 0, .25);
+      group.visible = false;
+      left.root.add(group);
+      throwMeshes[kind] = group;
+    }
+  }
+  let throwKind = '';
+  let throwStarted = -Infinity;
+  const THROW_DURATION = .62;
+  const THROW_RELEASE = .45;
+  const throwWind = new THREE.Vector3(-.12, -.18, -.06);
+  const throwRelease = new THREE.Vector3(-.04, -.34, -.68);
+  const throwHandRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.05, .20, .30));
+  function startThrow(kind, time) {
+    throwKind = throwMeshes[kind] ? kind : '';
+    throwStarted = time;
+  }
+  function cancelThrow() {
+    throwStarted = -Infinity;
+    throwKind = '';
+    for (const mesh of Object.values(throwMeshes)) mesh.visible = false;
+  }
+
   const desiredWrist = new THREE.Vector3();
   const magWrist = new THREE.Vector3();
   const boltWrist = new THREE.Vector3();
@@ -785,6 +835,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   const defaultTrigger=anchors.triggerGrip.clone(), defaultTriggerRotation=triggerRotation.clone();
   const previousWrist=new THREE.Quaternion(), previousRightWrist=new THREE.Quaternion(), palmProbe=new THREE.Vector3();
   function setWeapon(id) {
+    cancelThrow();
     currentWeapon=id;rig.contactWeapon=null;
     anchors.triggerGrip.copy(defaultTrigger);
     triggerRotation.copy(defaultTriggerRotation);
@@ -1060,6 +1111,17 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       }
       if (progress >= .780) desiredWrist.lerp(anchors.supportGrip, ramp(.800, .960));
     }
+    // Throw override: the support hand leaves the weapon, cocks back beside the head
+    // and drives forward. The projectile is spawned by the game at THROW_RELEASE, so
+    // the grenade leaves the hand exactly when the arm is extended.
+    const throwU = (time - throwStarted) / THROW_DURATION;
+    const throwing = throwU >= 0 && throwU < 1;
+    if (throwing) {
+      const u = THREE.MathUtils.clamp(throwU, 0, 1);
+      if (u < .30) desiredWrist.lerpVectors(anchors.supportGrip, throwWind, THREE.MathUtils.smoothstep(u, 0, .30));
+      else if (u < .55) desiredWrist.lerpVectors(throwWind, throwRelease, THREE.MathUtils.smoothstep(u, .30, THROW_RELEASE));
+      else desiredWrist.lerpVectors(throwRelease, anchors.supportGrip, THREE.MathUtils.smoothstep(u, .55, 1));
+    }
     const onMag = (reachMag * (1 - seekPouch) + ramp(.51, .54) * (1 - reachBolt)) * (1 - returnHand);
     const onBolt = reachBolt * (1 - returnHand);
     right.root.position.copy(anchors.triggerGrip);
@@ -1100,6 +1162,10 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     handRotation.copy(supportRotation).slerp(magazineRotation, Math.min(1, onMag));
     handRotation.slerp(handleRotation, onBolt);
     if (shotgunActive) handRotation.slerp(portRotation, portBlend);
+    if (throwing) {
+      handRotation.copy(supportRotation)
+        .slerp(throwHandRotation, THREE.MathUtils.smoothstep(throwU, .02, .18));
+    }
     // During the hidden replacement window, turn into the new grip over several
     // simulation ticks. The new hand is settled before the weapon rises again.
     if(release>.001 && currentWeapon==='pistol'){
@@ -1122,7 +1188,9 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     const contactActive=release<.01 && progress===0 && currentWeapon==='pistol' && rig.contactWeapon!==currentWeapon;
     if(contactActive)rig.contactWeapon=currentWeapon;
     if(progress>0)rig.contactWeapon=null;
-    left.pose(Math.min(.88, moving * .72 + release*.75),0,contactActive?contactFor(left):null);
+    const throwCurl = throwing ? (throwU < THROW_RELEASE ? .58 : .16) : null;
+    left.pose(throwCurl ?? Math.min(.88, moving * .72 + release*.75), 0,
+      contactActive && !throwing ? contactFor(left) : null);
     right.pose(0, THREE.MathUtils.clamp(kick * 2.1, 0, 1),contactActive?contactFor(right):null);
     if (spareMag.visible) {
       spareMag.quaternion.copy(spareRotation);
@@ -1147,10 +1215,13 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     rig.wristError = left.root.position.distanceTo(desiredWrist);
     rig.elbowError = Math.max(Math.abs(upper - elbow.distanceTo(shoulder)),
       Math.abs(forearm - elbow.distanceTo(left.root.position)));
-    rig.phase = cycle > 0 ? 'bolt' : progress === 0 ? 'support' : progress < .11 ? 'release'
+    rig.phase = throwing ? (throwU < THROW_RELEASE ? 'throw-windup' : 'throw-release')
+      : cycle > 0 ? 'bolt' : progress === 0 ? 'support' : progress < .11 ? 'release'
       : progress < .22 ? 'grab' : progress < .41 ? 'extract'
       : progress < .52 ? 'pouch' : progress < .69 ? 'fetch' : progress < .77 ? 'insert'
       : progress < .93 ? 'rack' : 'return';
+    const showGrenade = throwing && throwU < THROW_RELEASE;
+    for (const [kind, mesh] of Object.entries(throwMeshes)) mesh.visible = showGrenade && kind === throwKind;
     if (armLines.visible) {
       [shoulder, elbow, elbow, left.root.position, left.root.position, desiredWrist]
         .forEach((point, i) => point.toArray(helperPositions, i * 3));
@@ -1301,7 +1372,10 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   }
   setWeapon(primary);
   setPistolVariant('standard');
-  return { model, worldWeapon, weaponData, setVariant, setPistolVariant, setWeapon, poseReload, meleeStrike, setRigDebug, rig, sightCenter, dot,
+  return { model, worldWeapon, weaponData, setVariant, setPistolVariant, setWeapon, poseReload, meleeStrike,
+    startThrow, cancelThrow, throwReleaseTime: THROW_RELEASE * THROW_DURATION,
+    throwOrigin: target => target.set(.028, .062, -.082).applyMatrix4(left.root.matrixWorld),
+    setRigDebug, rig, sightCenter, dot,
     get suppressSightDot() { return suppressSightDot; },
     shotgun: shotgunRig, poseShotgun: state => shotgunRig.pose(state), gripDebug: () => gripDebug,
     flash: { muzzle, light, smoke: puffs.map(item => item.puff), ignite, setStrength, updateSmoke, clearSmoke } };

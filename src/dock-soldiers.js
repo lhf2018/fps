@@ -325,7 +325,11 @@ export async function loadDockSoldiers() {
     const pose = createRig(model, root);
     const fold = model.getObjectsByProperty('isBone',true)
       .filter(b=>/Spine1_|Head_|(?:Right|Left)(?:Leg_|ForeArm_)/.test(b.name))
-      .map(b=>({bone:b,start:b.quaternion.clone(),bend:b.name.includes('Leg_') ? .46 : b.name.includes('ForeArm_') ? -.30 : .20}));
+      .map(b=>({bone:b,start:b.quaternion.clone(),
+        bend:b.name.includes('Leg_') ? .46 : b.name.includes('ForeArm_') ? -.30 : .20,
+        kind:b.name.includes('Leg_') ? 'leg' : b.name.includes('ForeArm_') ? 'arm' : b.name.includes('Head_') ? 'head' : 'spine'}));
+    const headBone = fold.find(joint=>joint.kind === 'head')?.bone;
+    const fallPoint = new THREE.Vector3();
     let falling=false;
     const fallClip = soldierFall.sampler(), fallFrame = [];
     return {
@@ -345,20 +349,43 @@ export async function loadDockSoldiers() {
       fall(amount, sign, variant = 0) {
         if(!falling) for(const joint of fold) joint.start.copy(joint.bone.quaternion);
         falling=true;
-        const [pitch,roll,twist,foldWeight,height] = fallClip(amount, fallFrame);
-        for(const {bone,start,bend} of fold) {
+        const t = THREE.MathUtils.clamp(amount, 0, 1);
+        const [pitch,roll,twist,foldWeight,height] = fallClip(t, fallFrame);
+        // Shoulder contact runs a short damped bounce; the body then settles. The old
+        // pose reached the ground and froze, which read as an animation rather than a
+        // body running out of momentum.
+        const impact = THREE.MathUtils.smoothstep(t, .58, .74);
+        const settle = Math.exp(-Math.max(0, t - .60) * 7.5);
+        const bounce = Math.sin(Math.max(0, t - .60) * 25) * settle * .065;
+        // A shoulder-first hit slides less than the heavier forward slump.
+        const slide = THREE.MathUtils.smoothstep(t, .58, .96) * (.14 + (variant === 2 ? .10 : 0));
+        for (let i = 0; i < fold.length; i++) {
+          const {bone,start,bend,kind} = fold[i];
           bone.quaternion.copy(start);
-          bone.rotateX(bend*foldWeight);
+          // Limbs lag the torso and keep a little swing after it stops.
+          const lag = Math.sin(Math.min(1, t * 2.2) * Math.PI) * (1 - t * .5);
+          const flail = Math.sin(t * 9 + i * 1.7) * .07 * (1 - impact);
+          bone.rotateX(bend * foldWeight + flail + lag * (kind === 'leg' ? .12 : .05));
+          if (kind === 'arm') bone.rotateY(sign * t * .22 * (1 - impact * .5));
+          if (kind === 'head') bone.rotateZ(-sign * t * .06);
         }
         // Three crumple profiles keep repeated deaths from looking cloned:
         // straight back, a shoulder-first twist, and a heavier forward slump.
         const pitchScale = variant === 1 ? .82 : variant === 2 ? 1.12 : 1;
         const twistScale = variant === 1 ? 1.35 : variant === 2 ? .78 : 1;
         const rollScale = variant === 1 ? 1.18 : variant === 2 ? .9 : 1;
-        body.rotation.set(pitch * pitchScale, sign * twist * twistScale, sign * roll * rollScale);
-        body.position.y = height * (variant === 1 ? .94 : 1);
+        body.rotation.set(pitch * pitchScale + bounce, sign * twist * twistScale, sign * roll * rollScale);
+        body.position.set(-sign * slide * .16, height * (variant === 1 ? .94 : 1), -slide);
         model.position.y = baseHeight;
         weapon.flash.visible = false;
+        // Ground contact: the helmet must not sink through the deck when the bounce
+        // lands the body flat. Only a few actors are falling at once, so this is cheap.
+        if (headBone) {
+          root.updateMatrixWorld(true);
+          headBone.getWorldPosition(fallPoint);
+          const lift = .12 - fallPoint.y;
+          if (lift > 0) body.position.y += lift;
+        }
       },
       pose(gait, moving, crouch, pitch, recoil, flinch = 0, side = 1, travelX=0, travelZ=1, cycleLength=1.28, ready=1, reload=0, zone='body', time=0) {
         const breath=Math.sin(time*2.15 + gait*.13);

@@ -4,6 +4,7 @@ import { battleDamage, createMatch } from '../src/battle-combat.js';
 import { assignKeybind, keybindDefaults } from '../src/keybinds.js';
 import { levelFromXp, levelProgress } from '../src/progression.js';
 import { weapons } from '../src/weapons.js';
+import { createAcoustics } from '../src/acoustics.js';
 
 test('hardcore raises body damage and makes headshots lethal', () => {
   const arcade = battleDamage(weapons.carbine, 8, 'body', false);
@@ -25,6 +26,24 @@ test('key bindings are unique and reserved keys are rejected', () => {
   assert.equal(assignKeybind(binds, 'interact', 'KeyT'), true);
   assert.equal(binds.reload, '');
   assert.equal(assignKeybind(binds, 'reload', 'Escape'), false);
+});
+
+test('sound is low-passed by walls and by distance, and low props do not block', () => {
+  const wall = { min: { x: -.12, y: 0, z: -4 }, max: { x: .12, y: 3, z: 4 } };
+  const from = { x: -5, y: 1.5, z: 0 }, to = { x: 5, y: 1.5, z: 0 };
+  const clear = createAcoustics([])(from, to);
+  const blocked = createAcoustics([wall])(from, to);
+  assert.equal(clear.walls, 0);
+  assert.equal(blocked.walls, 1);
+  assert.ok(blocked.cutoff < clear.cutoff * .6);
+  assert.ok(blocked.gain < clear.gain);
+  assert.ok(blocked.send < clear.send);
+  const near = createAcoustics([])({ x: 0, y: 1.5, z: 0 }, { x: 4, y: 1.5, z: 0 });
+  const far = createAcoustics([])({ x: 0, y: 1.5, z: 0 }, { x: 42, y: 1.5, z: 0 });
+  assert.ok(far.cutoff < near.cutoff);
+  assert.equal(clear.gain, 1);
+  const pallet = { min: { x: -1, y: 0, z: -.1 }, max: { x: 1, y: .22, z: .1 } };
+  assert.equal(createAcoustics([pallet])(from, to).walls, 0);
 });
 
 test('profile levels advance smoothly and normalize progress', () => {

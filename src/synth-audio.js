@@ -342,6 +342,16 @@ export class RangeAudio {
       this.oscillator(475 + Math.random() * 150, 260 + Math.random() * 100, .28, .23, 'triangle', now + .008, side);
       this.oscillator(1160 + Math.random() * 420, 440, .19, .105, 'sine', now + .014, side);
       this.filteredNoise(.072, .18, 2300, 310, now, side, .54);
+    } else if (surface === 'wood') {
+      // Hollow slats: a shorter, duller thump with a little board resonance.
+      this.oscillator(96 + Math.random() * 18, 62, .11, .30 * strength, 'sine', now, side);
+      this.oscillator(232 + Math.random() * 40, 168, .10, .10, 'triangle', now + .004, side);
+      this.filteredNoise(.07, .16, 1400 + Math.random() * 300, 260, now, side, .72);
+    } else if (surface === 'concrete-wet') {
+      // Wet concrete keeps the body of the step but trades the hard click for a hiss.
+      this.filteredNoise(.11, .26 * strength, 1700 + Math.random() * 500, 210 + Math.random() * 60, now, side, .58);
+      this.oscillator(104 + Math.random() * 22, 48, .13, .30 * strength, 'sine', now, side);
+      this.filteredNoise(.10, .10, 3600, 1500, now + .028, side, .48);
     } else {
       this.filteredNoise(.095, .28 * strength, 2100 + Math.random() * 700, 190 + Math.random() * 75, now, side, .6);
       this.oscillator(112 + Math.random() * 25, 48, .13, .34 * strength, 'sine', now, side);
@@ -549,8 +559,8 @@ export class RangeAudio {
     const bank = [
       ['impact-wood',.23], ['impact-concrete',.25], ['shot-mechanism',.10], ['shot-thump',.14],
       ['reload-out', .4], ['reload-in', .4],
-      ['reload-bolt', .5], ['weapon-stow', .25], ['weapon-ready', .3], ['drone-break', .65], ['enemy-rifle', .45], ['casing', .45], ['step-concrete', .35], ['step-metal', .35],
-      ['step-water', .35], ['whiz', .45], ['ricochet', .5], ['hit-confirm', .14], ['kill-confirm', .30], ['battle-hit', .16], ['battle-kill', .30],
+      ['reload-bolt', .5], ['weapon-stow', .25], ['weapon-ready', .3], ['drone-break', .65], ['enemy-rifle', .45], ['casing', .45], ['step-concrete', .35], ['step-metal', .35], ['step-wood', .35], ['step-concrete-wet', .35],
+      ['step-water', .35], ['whiz', .45], ['ricochet', .5], ['grenade-blast', .9], ['smoke-hiss', .7], ['grenade-bounce', .25], ['hit-confirm', .14], ['kill-confirm', .30], ['battle-hit', .16], ['battle-kill', .30],
     ];
     const offsets = [];
     let duration = 0;
@@ -585,10 +595,10 @@ export class RangeAudio {
 
   diagnostics() {
     return {version:this.version,samples:[...this.samples.keys()],activeVoices:this.voices.filter(s=>s.source).length,
-      capacity:this.voiceLimit, gain:this.master.gain.value, error:this.decodeError,lastRecording:this.lastRecording,lastShot:this.lastShot};
+      capacity:this.voiceLimit, gain:this.master.gain.value, error:this.decodeError,lastRecording:this.lastRecording,lastShot:this.lastShot,lastSpatial:this.lastSpatial ?? null};
   }
 
-  play(id, gain = 1, pan = 0, pitch = 1, local = false, when = this.context.currentTime) {
+  play(id, gain = 1, pan = 0, pitch = 1, local = false, when = this.context.currentTime, spatial = null) {
     const report = Object.hasOwn(recordings,id);
     if (local && report) this.lastShot = {requested:id, recording:null, route:'fallback'};
     const dry = local && report && this.samples.has(id);
@@ -608,8 +618,15 @@ export class RangeAudio {
         : /near-|far-|hurt/.test(id) ? 2 : 1;
       let slot = this.voices.find(item => !item.source);
       if (!slot && this.voices.length < this.voiceLimit) {
-        slot = {volume:this.context.createGain(), pan:this.context.createStereoPanner()};
+        // Every recorded voice gets its own low-pass so occlusion can darken one
+        // gunshot without touching the rest of the mix.
+        slot = {volume:this.context.createGain(), pan:this.context.createStereoPanner(),
+          filter:this.context.createBiquadFilter()};
+        slot.filter.type = 'lowpass';
+        slot.filter.frequency.value = 19000;
+        slot.filter.Q.value = .55;
         slot.volume.connect(slot.pan);
+        slot.pan.connect(slot.filter);
         this.voices.push(slot);
       }
       if (!slot) {
@@ -625,19 +642,25 @@ export class RangeAudio {
       slot.start = this.context.currentTime;
       slot.pan.pan.value = Math.max(-1,Math.min(1,pan));
       const gunshot = Object.hasOwn(recordings,id) || /^(near-|foley-far-)/.test(id);
-      slot.pan.disconnect();
-      slot.pan.connect(dry ? this.playerReports : this.output);
+      // A player-held weapon is never occluded: the muffling of your own gunshot is
+      // not what sells space, the return from the containers around you is.
+      const walls = dry ? null : spatial;
+      slot.filter.disconnect();
+      slot.filter.frequency.setValueAtTime(walls?.cutoff ?? 19000, when);
+      slot.filter.Q.value = .55;
+      slot.filter.connect(dry ? this.playerReports : this.output);
       if (gunshot && !dry) {
         if (!slot.send) {
           slot.send = this.context.createGain();
-          slot.send.gain.value = .7;
           slot.send.connect(this.convolver);
         }
-        slot.pan.connect(slot.send);
-        slot.pan.connect(this.echoSend);
+        slot.send.gain.value = .7 * (walls?.send ?? 1);
+        slot.filter.connect(slot.send);
+        slot.filter.connect(this.echoSend);
       }
       slot.volume.gain.cancelScheduledValues(this.context.currentTime);
-      slot.volume.gain.value = gain;
+      slot.volume.gain.value = gain * (walls?.gain ?? 1);
+      if (walls) this.lastSpatial = { walls: walls.walls, cutoff: Math.round(walls.cutoff), gain: +walls.gain.toFixed(2) };
       voice.buffer = pick(sample);
       voice.playbackRate.value = pitch * (1 + jitter(dry ? .014 : .035));
       voice.connect(slot.volume);
@@ -705,6 +728,24 @@ export class RangeAudio {
         this.filteredNoise(.065, .39, 1850, 440, now, 0, .68);
         this.filteredNoise(.20, .10, 760, 185, now + .028, 0, .48);
         break;
+      case 'grenade-bounce':
+        this.oscillator(430 + Math.random() * 90, 210, .085, .20, 'triangle', now, 0);
+        this.oscillator(190 + Math.random() * 40, 85, .12, .14, 'sine', now, 0);
+        this.filteredNoise(.07, .16, 3300, 900, now, 0, .5);
+        break;
+      case 'smoke-hiss':
+        this.filteredNoise(.55, .30, 5200, 900, now, 0, .38);
+        this.filteredNoise(.42, .16, 2600, 500, now + .12, 0, .5);
+        break;
+      case 'grenade-blast':
+        // Sharp crack, a short body thump and a long low tail: the three layers a
+        // close grenade has, without the drone-debris top end.
+        this.filteredNoise(.16, .95, 7200, 430, now, 0, .45);
+        this.oscillator(138, 36, .52, .92, 'sine', now);
+        this.oscillator(66, 25, .92, .68, 'triangle', now + .022);
+        this.filteredNoise(.58, .34, 1500, 90, now + .045, 0, .7);
+        this.filteredNoise(.23, .22, 3200, 520, now + .02, 0, .5);
+        break;
       case 'drone-break':
         this.filteredNoise(.31, .53, 970, 113, now, 0, .6);
         this.filteredNoise(.09, .31, 5200, 930, now, 0, .42);
@@ -715,7 +756,9 @@ export class RangeAudio {
       case 'reload-bolt': this.reloadStep(2); break;
       case 'casing': this.casing(); break;
       case 'step-concrete': this.footstep('concrete'); break;
+      case 'step-concrete-wet': this.footstep('concrete-wet'); break;
       case 'step-metal': this.footstep('metal'); break;
+      case 'step-wood': this.footstep('wood'); break;
       case 'step-water': this.footstep('water'); break;
       case 'whiz': this.bulletPass(); break;
       case 'ricochet': this.ricochet(); break;

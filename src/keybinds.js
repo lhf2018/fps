@@ -11,7 +11,7 @@ export const keybindActions = [
   { key: 'interact', label: '互动', code: 'KeyE' },
   { key: 'drop', label: '捡枪 / 扔枪', code: 'KeyG' },
   { key: 'throwable', label: '投掷物', code: 'KeyQ' },
-  { key: 'cycleThrowable', label: '切换投掷物', code: 'KeyX' },
+  { key: 'cycleThrowable', label: '切换投掷物', code: 'Digit4' },
   { key: 'primary', label: '主武器', code: 'Digit1' },
   { key: 'secondary', label: '副武器', code: 'Digit2' },
   { key: 'melee', label: '近战', code: 'Digit3' },
