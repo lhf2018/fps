@@ -447,6 +447,13 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     debugDamage(amount,serial){
       damage(amount,[...hostiles.units,...drones].find(u=>u.phase !== 'dead' && u.serial===serial));
     },
+    // Deterministic player death for the browser perf probe.
+    debugDeath(amount = 999){
+      if (status !== 'playing') return false;
+      const source = hostiles.units.find(u=>u.phase !== 'dead') ?? drones.find(d=>d.phase !== 'dead');
+      damage(amount, source);
+      return true;
+    },
     sampleReplay(player,pose){history.sample(time,player,health,pose);},
     walkingRoute: hostiles.walkingRoute,
     soldierCount: soldiers.length, get hostileShots() { return hostiles.shotCount; },

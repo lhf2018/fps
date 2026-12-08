@@ -1,13 +1,16 @@
 import {reactionZones} from './battle-replay.js';
-import {world, firstPerson} from './world-scale.js';
+import {world, firstPerson, weaponLightLayer} from './world-scale.js';
 import {boltProgress, replayWeapons, weapons} from './weapons.js';
 import * as THREE from 'three';
 import { shotMotion } from './frontline-motion.js';
 
 // Replay actors have their own rigs. The simulation can respawn and move the live actors independently.
-export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDrone, rosterSize) {
+export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDrone, rosterSize, lightRig = null) {
   const camera = new THREE.PerspectiveCamera(world.fov,1,world.near,world.far);
   camera.rotation.order = 'YXZ';
+  // Same light layer as the player camera: the replay then links the exact programs the
+  // main scene already compiled instead of a second, low-light set for every material.
+  camera.layers.enable(weaponLightLayer);
   const replayScene = new THREE.Group();
   const ghosts = new Map();
   const size = new THREE.Vector2(), motion = {};
@@ -128,6 +131,11 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
     }
     hidden.length = 0;
     const shadow = renderer.shadowMap.needsUpdate;
+    // Borrow the first-person light rig for the replay camera. Moving (not cloning) keeps
+    // the scene's light count identical, so no new programs are linked, and the replay
+    // weapon is lit like the player's.
+    const lightHost = lightRig?.[0]?.parent ?? null;
+    if (lightRig) for (const light of lightRig) camera.add(light);
     try {
       for (const a of battle?.match.actors ?? []) {
         if (!a.model) continue;
@@ -146,52 +154,76 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
       renderer.setViewport(0,0,size.x,size.y);
       replayScene.visible = false;
       for (const mesh of hidden) mesh.visible = true;
+      if (lightRig && lightHost) for (const light of lightRig) lightHost.add(light);
       renderer.shadowMap.needsUpdate = shadow;
     }
     return true;
   };
 
-  // Build the replay actor rigs and let the driver link their programs while the fall is
-  // still playing. The killcam's first real frame used to pay for all of it at the moment
-  // the body hit the ground, which is exactly when a hitch is most visible.
+  // Replay rigs are built once, up front, while the loading bar is still on screen.
   //
-  // Two things matter for frame pacing here:
-  //  - rigs are built one or two per frame instead of a dozen in a single task, and
-  //  - a rig that already exists is reused, so the second death of a match does no work.
-  // Only newly created rigs need their programs linked, and only the replay group is
-  // passed to the compiler; recompiling the whole dock scene on every death was wasted.
-  let warmToken = 0;
+  // Why this cannot be lazy: the first render of a rig links roughly ten PBR shader
+  // programs, and on a real GPU driver a single first-use link can block the main thread
+  // for 50-300 ms. Building two rigs during the fall (the old schedule) still left the
+  // killcam's first frame paying for a dozen programs at exactly the moment the player
+  // notices a freeze. Building every roster rig during loading and compiling it with the
+  // *replay* camera removes that stall from gameplay entirely.
+  function keyFor(id, gun, kind) {
+    return kind && kind !== 'soldier' ? id + '-' + kind : id * replayWeapons.length + gun;
+  }
+  render.prewarm = function prewarm(actors) {
+    if (!actors) return 0;
+    let built = 0;
+    for (const actor of actors) {
+      if (!actor || !actor.weapon) continue;
+      const gun = Math.max(0, replayWeapons.indexOf(actor.weapon));
+      const key = keyFor(actor.id, gun, actor.kind);
+      if (ghosts.has(key)) continue;
+      try { ghost(key, gun, actor.kind); built++; }
+      catch (error) { console.warn('killcam warm-up skipped an actor', error); }
+    }
+    return built;
+  };
+  // Fallback for a rig that appears later (a respawn weapon the roster prewarm missed).
+  // It runs synchronously because it should happen during loading, never mid-fight.
   render.warm = function warm(clip) {
     const frames = clip?.frames;
     const frame = frames?.[frames.length - 1];
     if (!frame?.actors?.length) return null;
     const stride = clip.stride || 10;
-    const queue = [];
     for (let i = 0; i < frame.actors.length; i += stride) {
       const id = i / stride;
       const gun = frame.actors[i + 6] ?? 0;
-      const kind = frame.kinds?.[id];
-      const key = kind && kind !== 'soldier' ? id + '-' + kind : id * replayWeapons.length + gun;
-      if (!ghosts.has(key)) queue.push({ key, gun, kind });
+      const key = keyFor(id, gun, frame.kinds?.[id]);
+      if (ghosts.has(key)) continue;
+      try { ghost(key, gun, frame.kinds?.[id]); }
+      catch (error) { console.warn('killcam warm-up skipped an actor', error); }
     }
-    if (!queue.length) return null;
-    const token = ++warmToken;
-    let cursor = 0;
-    const step = () => {
-      if (token !== warmToken) return;
-      let built = 0;
-      while (cursor < queue.length && built < 2) {
-        const item = queue[cursor++];
-        try { ghost(item.key, item.gun, item.kind); }
-        catch (error) { console.warn('killcam warm-up skipped an actor', error); }
-        built++;
-      }
-      if (cursor < queue.length) { requestAnimationFrame(step); return; }
-      renderer.compileAsync(replayScene, camera, scene).catch(() => {});
-    };
-    requestAnimationFrame(step);
     return null;
   };
+  // One rig per weapon (and one per drone kind) is enough to link every program the
+  // replay camera can ask for: shader programs are cached per material variant, not per
+  // actor, so later rigs reuse them and only pay for the model clone. Mission mode uses
+  // this instead of the full battle roster.
+  render.prewarmSamples = function prewarmSamples() {
+    for (let gun = 0; gun < replayWeapons.length; gun++) {
+      const key = 'sample-' + replayWeapons[gun];
+      if (ghosts.has(key)) continue;
+      try { ghost(key, gun); } catch (error) { console.warn('killcam sample rig failed', error); }
+    }
+    for (const kind of ['drone', 'scout', 'armor']) {
+      const key = 'sample-' + kind;
+      if (ghosts.has(key)) continue;
+      try { ghost(key, 0, kind); } catch (error) { console.warn('killcam sample drone failed', error); }
+    }
+    return ghosts.size;
+  };
+  // Create the replay group's programs. game.js binds every program once after this so
+  // the driver's first-use link cost is paid during loading, not on the first killcam frame.
+  render.compile = () => renderer.compileAsync(replayScene, camera, scene);
+  // The killcam draws the whole dock from the killer's eye, so every scene material also
+  // needs the programs for *this* camera's configuration, not just the player camera's.
+  render.compileScene = () => renderer.compileAsync(scene, camera);
 
   Object.defineProperty(render, 'rigs', { get: () => ghosts.size });
   return render;

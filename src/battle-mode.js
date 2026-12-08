@@ -222,9 +222,17 @@ export function createBattleMode({
       const decisive = match.goal !== null && match.scores[b.team] >= match.goal;
       if (a.id === 0 || decisive) {
         replay.capture(match);
-        const clip = replay.clip(5.2);
-        if (a.id === 0) lastClip = clip;
-        if (decisive) finalClip = clip;
+        if (decisive) finalClip = replay.clip(5.2);
+        else {
+          // 5.2 s of replay is ~300 frame objects and a few hundred thousand numbers.
+          // Building it inside the death tick made the killing frame longer than the
+          // death pause itself, so hand the caller a lazy getter and build it on the
+          // next task, while the fall animation is already running.
+          let built = null;
+          const build = () => { built ??= replay.clip(5.2); return built; };
+          lastClip = build;
+          setTimeout(build, 0);
+        }
       }
     }
     onEvent(e, lastClip);
@@ -493,7 +501,7 @@ export function createBattleMode({
       return match;
     },
     get clip() {
-      return lastClip;
+      return typeof lastClip === 'function' ? lastClip() : lastClip;
     },
     getScoreboard: () => getScoreboard(match),
     navigationDebug:()=>match.actors.filter(a=>a.id && a.alive).map(a=>({id:a.id,goal:a.goal,reason:a.routeReason,path:a.path,rawPath:a.rawPath,trajectory:a.trajectory,observations:a.observations,personallyVisible:a.personallyVisible,replans:a.replans,blockedFor:a.blockedFor})),

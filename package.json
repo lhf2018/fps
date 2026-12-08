@@ -5,14 +5,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test scripts/battle.test.mjs scripts/debris-physics.test.mjs scripts/weapon-route.test.mjs scripts/upgrade.test.mjs",
+    "test": "node --test scripts/battle.test.mjs scripts/debris-physics.test.mjs scripts/weapon-route.test.mjs scripts/upgrade.test.mjs scripts/quality.test.mjs",
     "test:battle": "node --test scripts/battle.test.mjs",
     "audit:shots": "node scripts/audit-shots.mjs",
     "check:realism": "node scripts/realism-check.mjs",
     "check:throwables": "node scripts/throw-check.mjs",
     "smoke:battle": "node scripts/browser-battle.mjs",
     "smoke": "node scripts/browser-smoke.mjs",
-    "benchmark": "node scripts/browser-benchmark.mjs"
+    "benchmark": "node scripts/browser-benchmark.mjs",
+    "probe:perf": "node scripts/perf-probe.mjs battle"
   },
   "devDependencies": {
     "playwright-core": "^1.65.1",

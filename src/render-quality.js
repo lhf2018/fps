@@ -9,10 +9,14 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 const profiles = {
   // samples drives real MSAA on the composer's HDR target. It replaces the FXAA
   // resolve on every tier that can afford it; PERFORMANCE keeps FXAA only.
-  ULTRA: {scale:1.5, samples:4, ao:1, shadow:2048, mirror:960, mirrorHz:30, bloom:.20},
-  MEDIUM: {scale:.85, samples:2, ao:.5, shadow:1024, mirror:448, mirrorHz:12, bloom:.11},
-  HIGH: {scale:1, samples:4, ao:.72, shadow:2048, mirror:640, mirrorHz:20, bloom:.17},
-  PERFORMANCE: {scale:.68, samples:0, ao:0, shadow:512, mirror:320, mirrorHz:15, bloom:0}
+  // budget is the most device pixels the internal buffer may cover. Without it a 4K
+  // panel asked for ULTRA renders 5760x3240 with 4x MSAA - ~74M samples per frame,
+  // which is far past the point where even a desktop GPU holds 60 fps. The scale is
+  // reduced until the tier fits its budget; a small panel keeps the full multiplier.
+  ULTRA: {scale:1.5, samples:4, budget:6000000, ao:1, shadow:2048, mirror:960, mirrorHz:30, bloom:.20},
+  MEDIUM: {scale:.85, samples:2, budget:3000000, ao:.5, shadow:1024, mirror:448, mirrorHz:12, bloom:.11},
+  HIGH: {scale:1, samples:4, budget:4600000, ao:.72, shadow:2048, mirror:640, mirrorHz:20, bloom:.17},
+  PERFORMANCE: {scale:.68, samples:0, budget:2100000, ao:0, shadow:512, mirror:320, mirrorHz:15, bloom:0}
 };
 export function selectQuality(renderer, options) {
   const gl = renderer.getContext();
@@ -20,15 +24,45 @@ export function selectQuality(renderer, options) {
   const gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
   const pixels = innerWidth * innerHeight * Math.min(devicePixelRatio,1.5) ** 2;
   const weak = /swiftshader|llvmpipe|intel.*(uhd|hd graphics)|mali|adreno/i.test(gpu);
-  const automatic = weak || pixels > 4200000 ? 'PERFORMANCE' : /RTX|Radeon RX|Apple M/i.test(gpu) && pixels < 3000000 ? 'ULTRA' : 'HIGH';
+  // ULTRA renders at 1.5x internally, so on a 1080p panel it is really 2880x1620 with
+  // 4x MSAA. That was the auto pick for every RTX laptop and desktop and is the single
+  // most expensive default in the game; keep ULTRA for panels where 1.5x still fits the
+  // budget and let 1080p start at HIGH.
+  const strong = /RTX|Radeon RX|Apple M/i.test(gpu);
+  const automatic = weak ? 'PERFORMANCE'
+    : pixels > 4200000 ? (strong ? 'HIGH' : 'PERFORMANCE')
+      : strong && pixels < 1900000 ? 'ULTRA' : 'HIGH';
   const requested = options.get('quality')?.toUpperCase();
-  const name = Object.hasOwn(profiles,requested) ? requested : automatic;
+  // A requested tier is a preference, not permission to overrun the hardware. Software
+  // rasterisers (remote desktop, disabled acceleration, a blocklisted driver) cannot hold
+  // any tier above PERFORMANCE no matter what the URL says.
+  const name = weak ? 'PERFORMANCE' : Object.hasOwn(profiles,requested) ? requested : automatic;
   const profile = profiles[name];
+  const nominalScale = profile.scale;
+  const areaOf = (width, height) => Math.max(1, width * height);
+  const capScale = (width, height) =>
+    Math.max(.4, Math.min(nominalScale, Math.sqrt(profile.budget / areaOf(width, height))));
+  // The adaptive controller may go below the tier's scale, but never below a readable
+  // buffer: 0.55 at 1080p (1056x594) and 0.45 at 4K (1728x972). The floor can never
+  // exceed the tier's own cap, or PERFORMANCE would start already unable to drop.
+  const floorScale = (width, height) =>
+    Math.min(capScale(width, height),
+      Math.max(.45, Math.min(.55, Math.sqrt(800000 / areaOf(width, height)))));
+  const scale = capScale(innerWidth, innerHeight);
   // ?msaa=0|2|4 overrides the tier (and aa=0 still means "no anti-aliasing at all").
   const msaaRequest = options.get('msaa');
-  const msaa = options.get('aa') === '0' ? 0
-    : msaaRequest === null || msaaRequest === undefined ? profile.samples
-    : Math.min(4, Math.max(0, Number.parseInt(msaaRequest, 10) || 0));
+  const forcedMsaa = msaaRequest !== null && msaaRequest !== undefined;
+  let msaa = options.get('aa') === '0' ? 0
+    : forcedMsaa ? Math.min(4, Math.max(0, Number.parseInt(msaaRequest, 10) || 0))
+    : profile.samples;
+  // MSAA multiplies the bandwidth of a buffer that is already large. At 4K ULTRA the
+  // 1.5x target is capped to 6M pixels; four samples of that is still too much for the
+  // tier that used to run 4x at 1440p, so the sample count follows the pixel count.
+  if (!forcedMsaa) {
+    const targetPixels = innerWidth * innerHeight * scale * scale;
+    if (msaa >= 4 && targetPixels > 5500000) msaa = 2;
+    if (msaa >= 2 && targetPixels > 9000000) msaa = 0;
+  }
   // grade=0 keeps the pre-grade pipeline bit for bit so both looks can be compared
   // from one build. The exposure lift and the tighter, stronger bloom are part of the
   // graded look: the grade pass adds contrast and a vignette, so the image is opened
@@ -43,6 +77,10 @@ export function selectQuality(renderer, options) {
     : vivid ? 'neutral' : 'aces';
   return {
     name, ...profile, samples: msaa, msaa, gpu, radius:.24,
+    // scale is already capped for the current window; nominalScale is what the tier would
+    // use on a small panel. capScale()/floorScale() are the runtime bounds the adaptive
+    // resolution controller uses after a resize or a fullscreen switch.
+    scale, nominalScale, budget: profile.budget, capScale, floorScale, software: weak,
     grade: graded,
     look: vivid ? 'vivid' : realistic ? 'realistic' : 'off',
     tonemap,
@@ -426,11 +464,13 @@ export function createPipeline(renderer, scene, camera, q) {
   composer.addPass(new RenderPass(scene,camera));
   const ao = q.ao && new DockContactPass(camera, q.ao);
   if (ao) composer.addPass(ao);
-  if (q.bloom) composer.addPass(new EmitterBloomPass(scene, camera, q, type));
+  const bloom = q.bloom ? new EmitterBloomPass(scene, camera, q, type) : null;
+  if (bloom) composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const grade = q.grade ? new GradePass(q.gradeOptions ?? {}) : null;
   if (grade) composer.addPass(grade);
   if (fxaa) composer.addPass(fxaa);
+  const optional = { bloom, ao, grade, fxaa };
   return {
     resize(w, h, dpr) {
       composer.setPixelRatio(dpr);
@@ -438,6 +478,21 @@ export function createPipeline(renderer, scene, camera, q) {
       if (fxaa) fxaa.uniforms.resolution.value.set(1 / composer.renderTarget1.width, 1 / composer.renderTarget1.height);
     },
     render() { composer.render(); },
+    // The adaptive resolution controller can reach a scale where the remaining cost is
+    // the post chain rather than the raster. Each optional pass is skippable by the
+    // composer, so the frame rate can be rescued without rebuilding the pipeline.
+    setEffect(name, enabled) {
+      const pass = optional[name];
+      if (!pass) return false;
+      pass.enabled = enabled;
+      return true;
+    },
+    get effects() {
+      return {
+        bloom: !!bloom?.enabled, ao: !!ao?.enabled,
+        grade: !!grade?.enabled, fxaa: !!fxaa?.enabled,
+      };
+    },
     dispose(){for(const pass of composer.passes)pass.dispose();composer.dispose()}
   };
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weaponLightLayer } from './world-scale.js';
 
 const basins = [[-.8,-1.9,3.3,2.65], [-2.8,-3.5,3.05,3.10], [2.25,-8.55,3.65,2.10], [0.7,-12.55,4.20,2.23],
   [4.6,-0.7,2.35,1.40], [-6.5,-8.3,1.65,2.32], [-2.5,2.2,2.10,1.15], [13.0,-17.5,4.1,2.15], [-13.2,-27.3,3.1,2.45],
@@ -14,6 +15,9 @@ export const directViewLayer = 3;
 
 export function createDockReflection(renderer, scene, ground, quality) {
   const mirror = new THREE.PerspectiveCamera();
+  // Same light layers as the player and replay cameras: the only program variant the
+  // mirror needs then comes from its clipping plane, not from a different light count.
+  mirror.layers.enable(weaponLightLayer);
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
     generateMipmaps: true,
@@ -191,5 +195,28 @@ export function createDockReflection(renderer, scene, ground, quality) {
     }
   }
 
-  return { resize, render, invalidate, get status() { return status; }, dispose: () => target.dispose() };
+  // Create the reflection's program variants (clipped) while the loading bar is up.
+  // Otherwise the first time a new prop enters a puddle, the mirror links a program in
+  // the middle of a fight - measured at 1.3 s on the reference machine.
+  function compile(root = scene) {
+    const prior = renderer.clippingPlanes;
+    renderer.clippingPlanes = [clip];
+    try { return renderer.compileAsync(root, mirror, scene); }
+    finally { renderer.clippingPlanes = prior; }
+  }
+
+  return {
+    resize, render, compile, invalidate,
+    get status() { return status; },
+    get enabled() { return !!quality.reflection; },
+    // Turning the mirror off mid-match must clear the ground's reflection weight too,
+    // otherwise the puddles keep sampling the last (now frozen) mirror frame.
+    set enabled(value) {
+      quality.reflection = !!value;
+      status = value ? 'waiting' : 'off';
+      if (value) invalidate();
+      else reflect.value = 0;
+    },
+    dispose: () => target.dispose(),
+  };
 }
