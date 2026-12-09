@@ -68,6 +68,8 @@ export function readSettings(query = new URLSearchParams(location.search)) {
         : defaults[key] ?? allowed[0]);
   }
   if (query.has('debug')) settings.set('debug', '1');
+  // Explicit A/B override; never persisted as a normal quality default.
+  if (['0','2','4'].includes(query.get('msaa'))) settings.set('msaa',query.get('msaa'));
   return settings;
 }
 

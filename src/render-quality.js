@@ -15,7 +15,7 @@ const profiles = {
   // reduced until the tier fits its budget; a small panel keeps the full multiplier.
   ULTRA: {scale:1.5, samples:4, budget:6000000, ao:1, shadow:2048, mirror:960, mirrorHz:30, bloom:.20},
   MEDIUM: {scale:.85, samples:2, budget:3000000, ao:.5, shadow:1024, mirror:448, mirrorHz:12, bloom:.11},
-  HIGH: {scale:1, samples:4, budget:4600000, ao:.72, shadow:2048, mirror:640, mirrorHz:20, bloom:.17},
+  HIGH: {scale:1, samples:2, budget:4600000, ao:.72, shadow:2048, mirror:640, mirrorHz:20, bloom:.17},
   PERFORMANCE: {scale:.68, samples:0, budget:2100000, ao:0, shadow:512, mirror:320, mirrorHz:15, bloom:0}
 };
 export function selectQuality(renderer, options) {
@@ -58,6 +58,7 @@ export function selectQuality(renderer, options) {
   // MSAA multiplies the bandwidth of a buffer that is already large. At 4K ULTRA the
   // 1.5x target is capped to 6M pixels; four samples of that is still too much for the
   // tier that used to run 4x at 1440p, so the sample count follows the pixel count.
+  const nominalSamples=msaa;
   if (!forcedMsaa) {
     const targetPixels = innerWidth * innerHeight * scale * scale;
     if (msaa >= 4 && targetPixels > 5500000) msaa = 2;
@@ -77,6 +78,10 @@ export function selectQuality(renderer, options) {
     : vivid ? 'neutral' : 'aces';
   return {
     name, ...profile, samples: msaa, msaa, gpu, radius:.24,
+    samplesForPixels(pixels) {
+      if(forcedMsaa || options.get('aa')==='0') return msaa;
+      return pixels>8200000 ? 0 : pixels>5000000 ? Math.min(nominalSamples,2) : nominalSamples;
+    },
     // scale is already capped for the current window; nominalScale is what the tier would
     // use on a small panel. capScale()/floorScale() are the runtime bounds the adaptive
     // resolution controller uses after a resize or a fullscreen switch.
@@ -118,9 +123,8 @@ export function selectQuality(renderer, options) {
 const bloomLayer = 2;
 
 // Contact shadows from the depth buffer only. The SSAO pass this replaces re-rendered the
-// whole scene into a normal buffer (644 extra draw calls, ~930k triangles, 6 ms in a 6v6
-// match) just to darken the few centimetres where objects meet the ground. Depth is already
-// in the beauty pass, so one fullscreen tap solve gets the same contact shadow for ~0.3 ms.
+// whole scene into a normal buffer. Reconstruct view position/normals from beauty
+// depth and use four depth taps (one fetch per tap), rather than ten double fetches.
 class DockContactPass extends ShaderPass {
   constructor(camera, scale) {
     super(contactShader);
@@ -176,8 +180,7 @@ const contactShader = {
     uniform float strength, radius, nearClip;
     varying vec2 vUv;
 
-    vec3 viewPosition(vec2 uv) {
-      float d = texture2D(tDepth, uv).x;
+    vec3 viewPosition(vec2 uv, float d) {
       vec4 clip = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
       vec4 v = projectionInverse * clip;
       return v.xyz / v.w;
@@ -185,9 +188,10 @@ const contactShader = {
 
     void main() {
       vec4 base = texture2D(tDiffuse, vUv);
-      if (texture2D(tDepth, vUv).x >= 1.0) { gl_FragColor = base; return; }
+      float centerDepth = texture2D(tDepth, vUv).x;
+      if (centerDepth >= 1.0) { gl_FragColor = base; return; }
 
-      vec3 P = viewPosition(vUv);
+      vec3 P = viewPosition(vUv, centerDepth);
       float depth = -P.z;
       // The viewmodel sits a few centimetres from the lens; it keeps its own shading.
       if (depth < nearClip) { gl_FragColor = base; return; }
@@ -198,18 +202,19 @@ const contactShader = {
       float rot = 6.28318531 * fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
       float spread = radius / depth * projScale * .5;
       float occ = 0.0;
-      for (int i = 0; i < 10; i++) {
+      for (int i = 0; i < 4; i++) {
         float fi = float(i);
         float a = rot + fi * 2.39996323;
-        float r = sqrt((fi + .5) / 10.0);
+        float r = sqrt((fi + .5) / 4.0);
         vec2 uv2 = vUv + vec2(cos(a), sin(a)) * r * spread;
         if (uv2.x < 0.0 || uv2.x > 1.0 || uv2.y < 0.0 || uv2.y > 1.0) continue;
-        if (texture2D(tDepth, uv2).x >= 1.0) continue;
-        vec3 v = viewPosition(uv2) - P;
+        float sampleDepth = texture2D(tDepth, uv2).x;
+        if (sampleDepth >= 1.0) continue;
+        vec3 v = viewPosition(uv2, sampleDepth) - P;
         float d2 = dot(v, v);
         occ += max(0.0, dot(v, N) * inversesqrt(d2 + 1e-8) - .08) / (1.0 + d2 / (radius * radius));
       }
-      float ao = 1.0 - clamp(occ * strength * .35, 0.0, .88);
+      float ao = 1.0 - clamp(occ * strength * .875, 0.0, .88);
       gl_FragColor = vec4(base.rgb * ao, base.a);
     }`,
 };
@@ -223,6 +228,8 @@ class EmitterBloomPass extends UnrealBloomPass {
     this.scene = scene;
     this.camera = camera;
     this.emitters = [];
+    this.frustum = new THREE.Frustum();
+    this.viewProjection = new THREE.Matrix4();
     this.mask = new THREE.WebGLRenderTarget(1, 1, { type, depthBuffer: false });
     this.maskSize = new THREE.Vector2();
     this.mainDepth = { value: null };
@@ -274,17 +281,26 @@ class EmitterBloomPass extends UnrealBloomPass {
   }
 
   render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+    this.camera.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(this.viewProjection.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
+    if (!this.emitters.some(({mesh,source}) => {
+      if(source.opacity<=0 || (source.emissiveIntensity ?? 1)<=0) return false;
+      for(let node=mesh;node;node=node.parent) if(!node.visible) return false;
+      return !mesh.frustumCulled || this.frustum.intersectsObject(mesh);
+    })) return;
     const previousTarget = renderer.getRenderTarget();
+    const previousBackground = this.scene.background;
     const previousLayers = this.camera.layers.mask;
     const previousAlpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clearColorBeforeMask);
-    this.mainDepth.value = readBuffer.depthTexture;
+    this.mainDepth.value = this.beautyDepth?.() ?? readBuffer.depthTexture;
     try {
       for (const { mesh, source, material } of this.emitters) {
         material.opacity = source.opacity;
         if (source.emissive) material.color.copy(source.emissive).multiplyScalar(source.emissiveIntensity);
         mesh.material = material;
       }
+      this.scene.background=null;
       this.camera.layers.set(bloomLayer);
       renderer.setRenderTarget(this.mask);
       renderer.setClearColor(0, 0);
@@ -292,6 +308,7 @@ class EmitterBloomPass extends UnrealBloomPass {
       renderer.render(this.scene, this.camera);
     } finally {
       for (const { mesh, source } of this.emitters) mesh.material = source;
+      this.scene.background=previousBackground;
       this.camera.layers.mask = previousLayers;
       renderer.setClearColor(this.clearColorBeforeMask, previousAlpha);
       renderer.setRenderTarget(previousTarget);
@@ -460,12 +477,20 @@ export function createPipeline(renderer, scene, camera, q) {
   const composer = new EffectComposer(renderer,target);
   // One resolve, no second fullscreen blur: with MSAA enabled FXAA would soften the
   // image the multisample resolve already cleaned up.
-  const fxaa = q.antialias && samples === 0 ? new ShaderPass(FXAAShader) : null;
-  composer.addPass(new RenderPass(scene,camera));
+  const fxaa = q.antialias ? new ShaderPass(FXAAShader) : null;
+  if(fxaa)fxaa.enabled=samples===0;
+  const beauty = new RenderPass(scene,camera);
+  let beautyDepth;
+  const renderBeauty = beauty.render.bind(beauty);
+  beauty.render = (renderer,write,read,...args) => {
+    beautyDepth=read.depthTexture;
+    return renderBeauty(renderer,write,read,...args);
+  };
+  composer.addPass(beauty);
   const ao = q.ao && new DockContactPass(camera, q.ao);
   if (ao) composer.addPass(ao);
   const bloom = q.bloom ? new EmitterBloomPass(scene, camera, q, type) : null;
-  if (bloom) composer.addPass(bloom);
+  if (bloom) {bloom.beautyDepth=()=>beautyDepth;composer.addPass(bloom);}
   composer.addPass(new OutputPass());
   const grade = q.grade ? new GradePass(q.gradeOptions ?? {}) : null;
   if (grade) composer.addPass(grade);
@@ -473,11 +498,23 @@ export function createPipeline(renderer, scene, camera, q) {
   const optional = { bloom, ao, grade, fxaa };
   return {
     resize(w, h, dpr) {
+      const pixels=Math.round(w*dpr)*Math.round(h*dpr);
+      const nextSamples=Math.min(renderer.capabilities.maxSamples,q.samplesForPixels(pixels));
+      q.msaa=nextSamples;
+      if(fxaa)fxaa.enabled=nextSamples===0;
+      for(const rt of [composer.renderTarget1,composer.renderTarget2]) {
+        if(rt.samples!==nextSamples){rt.dispose();rt.samples=nextSamples;}
+      }
       composer.setPixelRatio(dpr);
       composer.setSize(w, h);
       if (fxaa) fxaa.uniforms.resolution.value.set(1 / composer.renderTarget1.width, 1 / composer.renderTarget1.height);
     },
     render() { composer.render(); },
+    warmFallback() {
+      if(!fxaa)return;
+      const prior=fxaa.enabled;fxaa.enabled=true;
+      try {composer.render();}finally{fxaa.enabled=prior;}
+    },
     // The adaptive resolution controller can reach a scale where the remaining cost is
     // the post chain rather than the raster. Each optional pass is skippable by the
     // composer, so the frame rate can be rescued without rebuilding the pipeline.

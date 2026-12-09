@@ -25,6 +25,7 @@ export function createFrameProfiler(gl) {
       if(active){gl.endQuery(ext.TIME_ELAPSED_EXT);pending.push(active);active=null;}
       cpuMs=performance.now()-start;
     },
+    supported: !!ext,
     get cpuMs(){return cpuMs;}, get gpuMs(){return gpuMs;},
     dispose(){for(const q of [...available,...pending]) gl.deleteQuery(q);}
   };

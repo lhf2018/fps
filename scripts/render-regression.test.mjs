@@ -1,0 +1,100 @@
+import {createEffectBudget} from '../src/effect-budget.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {createWarmRegistry} from '../src/warm-registry.js';
+import {createThrowables} from '../src/throwables.js';
+import {selectQuality} from '../src/render-quality.js';
+import {readSettings} from '../src/launch-settings.js';
+import {createRenderDiagnostics} from '../src/render-diagnostics.js';
+
+test('warm draw restores each visibility/culling flag after success and failure',async()=>{
+  const root=new THREE.Group(),hidden=new THREE.Group(),mesh=new THREE.Mesh();
+  hidden.visible=false;mesh.frustumCulled=true;hidden.add(mesh);root.add(hidden);
+  const hiddenLight=new THREE.PointLight();hidden.add(hiddenLight);
+  const warm=createWarmRegistry();warm.register('world',root);warm.register('duplicate',hidden);
+  for(const fail of [false,true]) {
+    try {await warm.draw(()=>{
+      assert.equal(mesh.visible,true);assert.equal(mesh.frustumCulled,false);
+      assert.equal(hidden.visible,true);assert.equal(hiddenLight.visible,false,'dormant light must not change shader defines');
+      if(fail)throw Error('draw failed');
+    });}catch(error){assert.equal(error.message,'draw failed');}
+    assert.equal(hidden.visible,false);assert.equal(mesh.visible,true);
+    assert.equal(mesh.frustumCulled,true);assert.equal(hiddenLight.visible,true);
+  }
+});
+
+test('throwable bursts reuse render resources and keep point-light topology constant',()=>{
+  const gradient={addColorStop(){}};
+  const ctx=new Proxy({}, {get:(_,name)=>name==='createRadialGradient' ? ()=>gradient : ()=>{},set:()=>true});
+  globalThis.document={createElement:()=>({getContext:()=>ctx})};
+  const scene=new THREE.Scene(),fx=createThrowables(scene,[]);
+  const resources=()=>{
+    const geometry=new Set(),material=new Set();let lights=0;
+    fx.root.traverse(n=>{if(n.geometry)geometry.add(n.geometry);if(n.material)material.add(n.material);if(n.isPointLight && n.visible)lights++;});
+    return {geometry,material,lights,children:fx.root.children.length};
+  };
+  const before=resources(),origin=new THREE.Vector3(0,2,0),direction=new THREE.Vector3(0,0,-1);
+  for(let burst=0;burst<20;burst++) {
+    for(const kind of ['frag','smoke','flash'])for(let i=0;i<12;i++)fx.throwable(kind,origin,direction);
+    fx.update(3,performance.now()/1000);
+    assert.ok(fx.smokes.length<=6);assert.ok(fx.count<=24);
+  }
+  fx.clear();
+  assert.deepEqual(resources(),before);
+  fx.dispose();assert.equal(scene.children.length,0);
+  delete globalThis.document;
+});
+
+test('MSAA follows the actual resized canvas pixel count without changing tier scale',()=>{
+  Object.assign(globalThis,{innerWidth:1920,innerHeight:1080,devicePixelRatio:2});
+  const renderer={getContext:()=>({getExtension:()=>({}),getParameter:()=> 'RTX 3080'})};
+  const high=selectQuality(renderer,new URLSearchParams('quality=high'));
+  const ultra=selectQuality(renderer,new URLSearchParams('quality=ultra'));
+  assert.equal(high.msaa,2);assert.equal(high.scale,1);
+  assert.equal(ultra.samplesForPixels(1920*1080*1.5**2),4);
+  assert.ok(ultra.samplesForPixels(5200000)<=2);
+  assert.equal(ultra.samplesForPixels(6000000),2);
+  assert.equal(ultra.samplesForPixels(8400000),0);
+});
+
+test('disabled diagnostics perform no GL polling and capture bounded frame/error data when enabled',()=>{
+  let polls=0;
+  const gl={NO_ERROR:0,getError(){polls++;return 0;}};
+  const renderer={getContext:()=>gl,domElement:{addEventListener(){},removeEventListener(){}},
+    info:{programs:[],render:{calls:12,triangles:345}}};
+  const diagnostic=createRenderDiagnostics(renderer,{cpuMs:2,gpuMs:null,supported:false},()=>({scale:1}));
+  diagnostic.frame(16.7);assert.equal(polls,0);
+  diagnostic.start('combat');diagnostic.frame(16.7);diagnostic.frame(120);
+  const result=diagnostic.report();assert.equal(result.frames.length,2);
+  assert.equal(result.frame.over100,1);assert.equal(result.frame.max,120);
+  assert.equal(result.gpu.p50,null);assert.equal(result.shaderGrowth,0);
+  diagnostic.setEnabled(false);const count=polls;
+  diagnostic.frame(16.7);assert.equal(polls,count);diagnostic.dispose();
+});
+
+test('explicit MSAA override survives launch settings validation',()=>{
+  globalThis.localStorage={getItem:()=>null};
+  assert.equal(readSettings(new URLSearchParams('quality=ultra&msaa=4')).get('msaa'),'4');
+  assert.equal(readSettings(new URLSearchParams('quality=ultra')).get('msaa'),null);
+  assert.equal(readSettings(new URLSearchParams('msaa=99')).get('msaa'),null);
+  delete globalThis.localStorage;
+});
+
+test('effect budget sheds before scale changes, skips absent passes and recovers on a 60Hz display with hysteresis',()=>{
+  const changes=[],budget=createEffectBudget({bloom:true,reflection:true,ao:true},(name,enabled)=>changes.push([name,enabled]));
+  const slow={p95:28,cpuMs:20,gpuMs:18},fast={p95:16.7,cpuMs:8,gpuMs:7};
+  assert.equal(budget.update(0,slow),null);
+  assert.deepEqual(budget.update(1000,slow),{name:'bloom',enabled:false});
+  assert.equal(budget.update(2000,slow),null);
+  assert.deepEqual(budget.update(3000,slow),{name:'reflection',enabled:false});
+  budget.update(4000,slow);
+  assert.deepEqual(budget.update(5000,slow),{name:'ao',enabled:false});
+  for(let t=6000;t<25000;t+=1000)assert.equal(budget.update(t,fast),null);
+  assert.deepEqual(budget.update(25000,fast),{name:'ao',enabled:true});
+  for(let t=26000;t<45000;t+=1000)assert.equal(budget.update(t,fast),null);
+  assert.deepEqual(budget.update(45000,fast),{name:'reflection',enabled:true});
+  assert.deepEqual(changes.slice(0,3),[['bloom',false],['reflection',false],['ao',false]]);
+  const noBloom=createEffectBudget({bloom:false,reflection:true,ao:true},()=>true);
+  noBloom.update(0,slow);assert.equal(noBloom.update(1000,slow).name,'reflection');
+});

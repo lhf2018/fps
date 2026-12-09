@@ -42,10 +42,7 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
     replayScene.add(model.root);
     return model;
   }
-  // Replay rigs are built lazily from the first real replay frames (see warm below)
-  // instead of a dozen at load. Each rig clones every soldier material, so the old
-  // eager loop spent a large part of the loading bar on actors this match may never
-  // show in a killcam.
+  // All session rigs are allocated during loading. Playback only selects them.
   const hidden = [];
   let equipped = '';
   const render = function render(battle, {events,eventIndex,frame, next, blend, killer, victim, stride, aftermath}, rect) {
@@ -115,7 +112,8 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
       const kind = frame.kinds?.[id];
       const drone = kind && kind !== 'soldier';
       const key = drone ? id+'-'+kind : id*replayWeapons.length+data[i+6];
-      const model = ghosts.get(key) ?? ghost(key,data[i+6],kind);
+      const model = ghosts.get(key) ?? ghosts.get('sample-'+(drone ? kind : (replayWeapons[data[i+6]] ?? 'carbine')));
+      if(!model) throw Error('Unregistered replay rig '+key);
       model.root.visible = true;
       model.root.position.set(x,ground,z);
       model.root.rotation.y = value(i,3)+Math.PI;
@@ -179,27 +177,31 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
       const gun = Math.max(0, replayWeapons.indexOf(actor.weapon));
       const key = keyFor(actor.id, gun, actor.kind);
       if (ghosts.has(key)) continue;
-      try { ghost(key, gun, actor.kind); built++; }
-      catch (error) { console.warn('killcam warm-up skipped an actor', error); }
+      ghost(key, gun, actor.kind);built++;
+      // The local actor can change loadout. Each concurrent actor has its own rig;
+      // sharing a weapon sample between actors would overwrite their poses.
+      if(actor.id===0)for(let id=0;id<replayWeapons.length;id++)ghost(keyFor(0,id),id);
     }
     return built;
   };
-  // Fallback for a rig that appears later (a respawn weapon the roster prewarm missed).
-  // It runs synchronously because it should happen during loading, never mid-fight.
-  render.warm = function warm(clip) {
-    const frames = clip?.frames;
-    const frame = frames?.[frames.length - 1];
-    if (!frame?.actors?.length) return null;
-    const stride = clip.stride || 10;
-    for (let i = 0; i < frame.actors.length; i += stride) {
-      const id = i / stride;
-      const gun = frame.actors[i + 6] ?? 0;
-      const key = keyFor(id, gun, frame.kinds?.[id]);
-      if (ghosts.has(key)) continue;
-      try { ghost(key, gun, frame.kinds?.[id]); }
-      catch (error) { console.warn('killcam warm-up skipped an actor', error); }
+  // Kept for callers that signal replay readiness; playback never creates rigs.
+  render.warm = () => null;
+  render.drawWarm = async () => {
+    const lightHost=lightRig?.[0]?.parent;
+    const prior=replayScene.visible;
+    const visible=[...ghosts.values()].map(m=>[m.root,m.root.visible]);
+    if(lightRig)for(const light of lightRig)camera.add(light);
+    try {
+      replayScene.visible=true;
+      for(const [root] of visible)root.visible=true;
+      camera.position.set(0,2.2,8);camera.lookAt(0,1,0);camera.updateMatrixWorld(true);
+      for(const id of replayWeapons) {viewmodel.setWeapon(id);viewmodel.flash.setStrength(.1);renderer.render(scene,camera);}
+    } finally {
+      replayScene.visible=prior;
+      for(const [root,value] of visible)root.visible=value;
+      if(lightHost)for(const light of lightRig)lightHost.add(light);
+      viewmodel.flash.setStrength(0);
     }
-    return null;
   };
   // One rig per weapon (and one per drone kind) is enough to link every program the
   // replay camera can ask for: shader programs are cached per material variant, not per
@@ -209,12 +211,12 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
     for (let gun = 0; gun < replayWeapons.length; gun++) {
       const key = 'sample-' + replayWeapons[gun];
       if (ghosts.has(key)) continue;
-      try { ghost(key, gun); } catch (error) { console.warn('killcam sample rig failed', error); }
+      ghost(key, gun);
     }
     for (const kind of ['drone', 'scout', 'armor']) {
       const key = 'sample-' + kind;
       if (ghosts.has(key)) continue;
-      try { ghost(key, 0, kind); } catch (error) { console.warn('killcam sample drone failed', error); }
+      ghost(key, 0, kind);
     }
     return ghosts.size;
   };

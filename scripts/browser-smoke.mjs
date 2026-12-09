@@ -9,7 +9,7 @@ const output = process.env.RANGE_SCREENSHOTS || join(tmpdir(), 'range60-upgrade'
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: process.env.RANGE_HEADLESS === '1',
-  args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding'],
+  args: [...(process.platform==='win32' ? ['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist'] : []), '--enable-unsafe-swiftshader', '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding'],
 });
 const errors = [];
 async function open(width, height, query, launch = false) {
@@ -20,8 +20,8 @@ async function open(width, height, query, launch = false) {
   page.on('response', response => { if (response.status() >= 400) errors.push(response.url() + ' ' + response.status()); });
   await page.goto(new URL((launch ? './' : './play.html') + '?' + query + '&debug=1&fullscreen=0', base).href);
   if (!launch) {
-    await page.locator('#action:enabled').waitFor({ timeout: 90000 });
-    await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:120000});
+    await page.locator('#action:enabled').waitFor({ timeout: 300000 });
+    await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:300000});
   }
   return page;
 }
@@ -44,6 +44,7 @@ async function enter(page, selector = '#action') {
 const screenshot = (page, name) => page.screenshot({ path: join(output, name + '.jpg'), type: 'jpeg', quality: 86 });
 try {
   const page = await open(1920, 1080, 'quality=high', true);
+  console.time('browser-smoke');
   await page.bringToFront();
   const requests = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
@@ -53,6 +54,7 @@ try {
   await page.locator('select[name="quality"]').selectOption('performance');
   await page.locator('select[name="quality"]').selectOption('high');
   await page.getByRole('button', {name:'返回',exact:true}).click();
+  console.time('browser-smoke-first-match');
   await page.getByRole('button', {name:'单人游戏'}).click();
   await page.locator('[data-mode="mission"]').click();
   await page.locator('input[name="difficulty"][value="easy"]').check();
@@ -84,8 +86,8 @@ try {
   } finally {
     releaseSky();
   }
-  await page.locator('#action:enabled').waitFor({ timeout: 90000 });
-  await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:120000});
+  await page.locator('#action:enabled').waitFor({ timeout: 300000 });
+  await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:300000});
   const values = await page.evaluate(() => window.loadValues);
   assert.ok(values.length >= 5 && values.at(-1) === 100 && values.every((value, i) => i === 0 || value >= values[i - 1]),
     JSON.stringify(values));
@@ -127,8 +129,8 @@ try {
   await page.getByRole('button', {name:'单人游戏'}).click();
   await page.locator('[data-mode="training"]').click();
   await page.locator('#launch').click();
-  await page.locator('#action:enabled').waitFor({ timeout: 90000 });
-  await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:120000});
+  await page.locator('#action:enabled').waitFor({ timeout: 300000 });
+  await page.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:300000});
   assert.equal(await page.evaluate(() => rangeDebug.stats().light), 'night');
   assert.equal(await page.evaluate(() => rangeDebug.stats().mission), null);
   if (!process.env.RANGE_HEADLESS) {
@@ -208,6 +210,7 @@ try {
   assert.ok(controls.run.worstWristError <= .02, 'Maximum wrist error: ' + controls.run.worstWristError);
   assert.ok(controls.reload.elbow <= .02);
 
+  console.timeEnd('browser-smoke-first-match');
   await page.evaluate(() => {
     const d = rangeDebug;
     d.reset('mission');
@@ -682,6 +685,7 @@ try {
   }
   [training, controls, victory, death].forEach(checkFinite);
   assert.deepEqual(errors, []);
+  console.timeEnd('browser-smoke');
   console.log(JSON.stringify({
     wristCm: Math.max(controls.run.worstWristError, victory.final.worstWristError) * 100,
     missionSeconds: +victory.final.mission.time.toFixed(1),

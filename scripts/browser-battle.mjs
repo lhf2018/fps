@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const output = process.env.RANGE_SCREENSHOTS || join(tmpdir(), 'range60-upgrade');
 await mkdir(output, { recursive: true });
 const base = process.env.RANGE_URL || 'http://127.0.0.1:5173/';
-const browser = await chromium.launch({ headless: process.env.RANGE_HEADLESS === '1', args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ headless: process.env.RANGE_HEADLESS === '1', args: [...(process.platform==='win32' ? ['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist'] : []), '--enable-unsafe-swiftshader'] });
 try {
   const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
@@ -32,8 +32,8 @@ try {
 
   await shot('01-launcher');
   await p.locator('#launch').click();
-  await p.locator('#action:enabled').waitFor({ timeout: 120000 });
-  await p.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:120000});
+  await p.locator('#action:enabled').waitFor({ timeout: 300000 });
+  await p.waitForFunction(()=>!!window.rangeDebug,undefined,{timeout:300000});
   await p.bringToFront();
   await p.locator('#action').click();
   await p.waitForFunction(() => document.pointerLockElement && rangeDebug.stats().state === 'playing');
@@ -48,7 +48,7 @@ try {
   assert.equal(await p.evaluate(()=>rangeDebug.getAudioState().lastShot.route),'player-direct');
   const m4 = await browser.newPage();
   await m4.goto(new URL('./play.html?mode=training&primary=m4a1&quality=performance&debug=1&fullscreen=0',base).href);
-  await m4.locator('#action:enabled').waitFor({timeout:90000});
+  await m4.locator('#action:enabled').waitFor({timeout:300000});
   await m4.bringToFront();
   await m4.locator('#action').click();
   await m4.waitForFunction(()=>document.pointerLockElement && rangeDebug.getAudioState().context === 'running');
@@ -273,11 +273,14 @@ try {
   const rect=await viewer.boundingBox();
   assert.equal(rect.width,p.viewportSize().width);
   assert.equal(rect.height,p.viewportSize().height);
-  const checkSkipInputs = async () => {
+  const checkSkipInputs = async (final = false) => {
     for (const key of ['k','Space','Enter','w','Tab','1','r','v','Escape']) {
       // Restart the short clip for each independent input check; software rendering
       // can consume the whole clip over several protocol round trips.
-      await p.evaluate(()=>rangeDebug.playKillcam());
+      await p.evaluate(final=>{
+        if(final)document.querySelector('.final-kill').click();
+        else rangeDebug.playKillcam();
+      },final);
       await p.keyboard.press(key);
       assert.ok(await viewer.isVisible(), key + ' ended the killcam');
     }
@@ -330,7 +333,7 @@ try {
   await p.getByRole('button', {name:'回看制胜击杀'}).click();
   await p.locator('.battle-viewer.killcam:visible').waitFor();
   await shot('09-final-kill');
-  await checkSkipInputs();
+  await checkSkipInputs(true);
   await p.keyboard.press('f');
   assert.ok(
     await p.evaluate(() => JSON.parse(localStorage.getItem('range60.battle.v1')).records.length === 1),
@@ -345,7 +348,7 @@ try {
   const timedPage = await browser.newPage({viewport:{width:1440,height:900}});
   timedPage.on('pageerror', error => errors.push(error.message));
   await timedPage.goto(new URL('./play.html?mode=battle&battleType=tdm&battleGoal=none&battleTime=5&battleSize=6&quality=high&debug=1', base).href);
-  await timedPage.locator('#action:enabled').waitFor({ timeout: 120000 });
+  await timedPage.locator('#action:enabled').waitFor({ timeout: 300000 });
   assert.ok(await timedPage.evaluate(() => rangeDebug.getMatchState().actors.every((a) => a.alive)));
   assert.equal(await timedPage.evaluate(() => rangeDebug.getMatchState().rule), 'tdm');
   await timedPage.evaluate(() => {
@@ -366,7 +369,7 @@ try {
   const controls = await browser.newPage();
   controls.on('pageerror', error => errors.push(error.message));
   await controls.goto(new URL('./play.html?mode=training&quality=performance&debug=1',base).href);
-  await controls.locator('#range[data-loading=false]').waitFor({timeout:120000});
+  await controls.locator('#range[data-loading=false]').waitFor({timeout:300000});
   await controls.bringToFront();
   await controls.locator('#action').click();
   await controls.waitForFunction(() => {

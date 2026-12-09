@@ -81,6 +81,10 @@ export function createImpacts(scene, advanceDebris) {
   const hullMaterial = new THREE.MeshPhysicalMaterial({
     color:0x8e1a12, metalness:.08, roughness:.52, clearcoat:.55, clearcoatRoughness:.34,
   });
+  // The hull swaps a Physical material into the shell pool. Keep an explicit
+  // hidden representative so warm-up draws its clearcoat and clipped variants.
+  const hullWarm=new THREE.Mesh(hullShape,hullMaterial);
+  hullWarm.visible=false;scene.add(hullWarm);
   const paths = Array.from({length:14},()=>{
     const shell=new THREE.Mesh(shellShape,brass), streak=new THREE.Mesh(streakShape,streakMaterial);
     shell.visible=streak.visible=false;

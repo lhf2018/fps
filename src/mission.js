@@ -456,6 +456,11 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     },
     sampleReplay(player,pose){history.sample(time,player,health,pose);},
     walkingRoute: hostiles.walkingRoute,
+    replayRoster: [
+      {id:0,weapon:'carbine',kind:'soldier'},
+      ...hostiles.units.map(u=>({id:u.replayId,weapon:'carbine',kind:'soldier'})),
+      ...drones.flatMap(d=>Object.keys(types).map(kind=>({id:d.replayId,weapon:'carbine',kind}))),
+    ],
     soldierCount: soldiers.length, get hostileShots() { return hostiles.shotCount; },
     reset, spawn, tick, interact, shoot, aimDistance:trace, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
     get active() { return active; },

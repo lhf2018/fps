@@ -128,16 +128,15 @@ export function createDockReflection(renderer, scene, ground, quality) {
 
   function invalidate() {
     dirty = true;
-    reflect.value = 0;
-    lastRender = -Infinity;
+    // Coalesce dirty notifications; never bypass the minimum update interval.
   }
 
-  function render(camera, now) {
+  function render(camera, now, force = false) {
     time.value = now / 1000;
     if (!quality.reflection) return;
     camera.updateMatrixWorld();
     cameraFrustum.setFromProjectionMatrix(cameraProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    if (!visibilityBounds.some(bounds => cameraFrustum.intersectsBox(bounds))) {
+    if (!force && !visibilityBounds.some(bounds => cameraFrustum.intersectsBox(bounds))) {
       status = 'hidden';
       reflect.value = 0;
       return;
@@ -145,15 +144,15 @@ export function createDockReflection(renderer, scene, ground, quality) {
     const translation = lastPosition.distanceTo(camera.position);
     const rotation = lastRotation.angleTo(camera.quaternion);
     const zoom = Math.abs(lastFov - camera.fov);
-    const moved = translation > .03 || rotation > .008 || zoom > .025;
-    if (now - lastRender < 1000 / quality.mirrorHz) {
+    const moved = translation > .12 || rotation > .045 || zoom > .8;
+    if (!force && now - lastRender < Math.max(120, 1000 / quality.mirrorHz)) {
       // A cached sample still describes the last camera pose. Attenuate it during quick turns.
       reflect.value = 1 - Math.max(THREE.MathUtils.smoothstep(rotation, .016, .096),
         THREE.MathUtils.smoothstep(translation, .065, .28), THREE.MathUtils.smoothstep(zoom, .35, 4));
       status = reflect.value < .99 ? 'fading' : 'cached';
       return;
     }
-    if (!dirty && !moved) {
+    if (!force && !dirty && !moved) {
       reflect.value = 1;
       status = 'cached';
       return;

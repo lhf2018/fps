@@ -91,6 +91,48 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
   const ringGeometry = new THREE.RingGeometry(.82, 1, 48);
   const scorchGeometry = new THREE.PlaneGeometry(1, 1);
   const gravity = 9.8;
+  // All render objects/materials exist before shader warm-up. Lights remain in the
+  // scene at zero intensity so explosions never change NUM_POINT_LIGHTS.
+  function pool(active,count,factory,nodeOf) {
+    const slots=Array.from({length:count},()=>{
+      const item=factory(),node=nodeOf(item);root.add(node);node.visible=false;return item;
+    });
+    let cursor=0;
+    return () => {
+      const item=slots.find(item=>!active.includes(item)) ?? slots[cursor++ % slots.length];
+      const previous=active.indexOf(item);if(previous>=0)active.splice(previous,1);
+      active.push(item);nodeOf(item).visible=true;return item;
+    };
+  }
+  const getParticle=pool(particles,192,()=>({
+    sprite:new THREE.Sprite(new THREE.SpriteMaterial({map:smokeMap,transparent:true,depthWrite:false})),
+    velocity:new THREE.Vector3(),
+  }),p=>p.sprite);
+  const getLight=pool(lights,4,()=>({light:new THREE.PointLight(0xffb066,0,18,2)}),p=>p.light);
+  // Keep every pooled light visible even while idle.
+  const lightNodes=root.children.filter(n=>n.isPointLight);
+  for(const light of lightNodes)light.visible=true;
+  const getRing=pool(rings,6,()=>({mesh:new THREE.Mesh(ringGeometry,new THREE.MeshBasicMaterial({
+    color:0xe9c9a0,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+  }))}),p=>p.mesh);
+  const getScorch=pool(scorches,8,()=>({mesh:new THREE.Mesh(scorchGeometry,new THREE.MeshBasicMaterial({
+    map:scorchMap,transparent:true,opacity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,
+  }))}),p=>p.mesh);
+  const flashGeometry=new THREE.SphereGeometry(.2,10,8);
+  const getFlash=pool(effects,6,()=>{
+    const material=flashMat.clone();return {mesh:new THREE.Mesh(flashGeometry,material),material};
+  },p=>p.mesh);
+  const getSmoke=pool(smokes,6,()=>{
+    const group=new THREE.Group(),sprites=[];
+    for(let i=0;i<7;i++) {
+      const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeMap,transparent:true,opacity:0,depthWrite:false,color:0xb8c4c0}));
+      group.add(sprite);sprites.push(sprite);
+    }
+    return {group,sprites};
+  },p=>p.group);
+  const projectilePools=Object.fromEntries(Object.keys(TYPES).map(kind=>[kind,
+    pool(projectiles,24,()=>({kind,mesh:makeMesh(kind),velocity:new THREE.Vector3(),position:new THREE.Vector3()}),p=>p.mesh)]));
+
 
   function groundBelow(x, z, y) {
     let floor = 0;
@@ -102,14 +144,11 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
   }
 
   function particle(map, color, blending, position, velocity, life, scale0, scale1, opacity, gravity, drag, delay = 0) {
-    const material = new THREE.SpriteMaterial({
-      map, color, transparent: true, opacity, depthWrite: false, blending,
-    });
-    const sprite = new THREE.Sprite(material);
-    sprite.position.copy(position);
-    sprite.scale.setScalar(scale0);
-    root.add(sprite);
-    particles.push({ sprite, velocity, life, age: 0, delay, scale0, scale1, opacity, gravity, drag });
+    const item=getParticle(),sprite=item.sprite,material=sprite.material;
+    material.map=map;material.color.set(color);material.blending=blending;material.opacity=opacity;
+    sprite.position.copy(position);sprite.scale.setScalar(scale0);
+    item.velocity.copy(velocity);
+    Object.assign(item,{life,age:0,delay,scale0,scale1,opacity,gravity,drag});
   }
 
   // A frag blast is layered like a real one: a short hot core, a dirty smoke
@@ -119,10 +158,9 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
     const floor = groundBelow(x, z, position.y);
     const y = Math.max(floor + .15, position.y);
     const centre = new THREE.Vector3(x, y, z);
-    const light = new THREE.PointLight(0xffb066, 0, 18, 2);
-    light.position.set(x, y + .55, z);
-    root.add(light);
-    lights.push({ light, age: 0, life: .52, power: 190 });
+    const flash=getLight(),light=flash.light;
+    light.position.set(x,y+.55,z);
+    Object.assign(flash,{age:0,life:.52,power:190});
     // White-hot core: a very short, very bright flash.
     particle(fireMap, 0xfff3d6, THREE.AdditiveBlending, centre.clone(),
       new THREE.Vector3(0, .4, 0), .12, 1.1, 3.0, 1, 0, 0);
@@ -156,31 +194,13 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
         new THREE.Vector3(Math.cos(angle) * speed * .55, 2 + Math.random() * 6, Math.sin(angle) * speed * .55),
         .35 + Math.random() * .45, .06, .015, 1, 9.8, .2);
     }
-    const ringMaterial = new THREE.MeshBasicMaterial({
-      color: 0xe9c9a0, transparent: true, opacity: .32, depthWrite: false,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    });
-    const shockwave = new THREE.Mesh(ringGeometry, ringMaterial);
-    shockwave.rotation.x = -Math.PI / 2;
-    shockwave.position.set(x, floor + .03, z);
-    root.add(shockwave);
-    rings.push({ mesh: shockwave, age: 0, life: .5, opacity: .32 });
-    const scorchMaterial = new THREE.MeshBasicMaterial({
-      map: scorchMap, transparent: true, opacity: .75, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -2,
-    });
-    const scorch = new THREE.Mesh(scorchGeometry, scorchMaterial);
-    scorch.rotation.x = -Math.PI / 2;
-    scorch.position.set(x, floor + .012, z);
-    scorch.scale.setScalar(2.7 + Math.random() * .7);
-    scorch.rotation.z = Math.random() * Math.PI * 2;
-    root.add(scorch);
-    scorches.push({ mesh: scorch, age: 0, life: 24 });
-    while (scorches.length > 8) {
-      const stale = scorches.shift();
-      root.remove(stale.mesh);
-      stale.mesh.material.dispose();
-    }
+    const wave=getRing(),shockwave=wave.mesh;
+    shockwave.rotation.x=-Math.PI/2;shockwave.position.set(x,floor+.03,z);shockwave.scale.setScalar(1);
+    shockwave.material.opacity=.32;Object.assign(wave,{age:0,life:.5,opacity:.32});
+    const soot=getScorch(),scorch=soot.mesh;
+    scorch.rotation.set(-Math.PI/2,0,Math.random()*Math.PI*2);
+    scorch.position.set(x,floor+.012,z);scorch.scale.setScalar(2.7+Math.random()*.7);
+    scorch.material.opacity=.75;Object.assign(soot,{age:0,life:24});
   }
 
   function makeMesh(kind) {
@@ -200,47 +220,29 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
 
   function throwable(kind, origin, direction, owner = 0) {
     if (!TYPES[kind]) return null;
-    const mesh = makeMesh(kind);
-    mesh.position.copy(origin);
-    root.add(mesh);
-    const velocity = direction.clone().normalize().multiplyScalar(TYPES[kind].speed);
-    velocity.y += 2.2;
-    const projectile = {
-      kind, mesh, velocity, fuse: TYPES[kind].fuse, age: 0, owner,
-      position: origin.clone(), exploded: false,
-    };
-    projectiles.push(projectile);
+    const projectile=projectilePools[kind](),mesh=projectile.mesh;
+    mesh.position.copy(origin);mesh.rotation.set(0,0,0);
+    projectile.velocity.copy(direction).normalize().multiplyScalar(TYPES[kind].speed);
+    projectile.velocity.y+=2.2;projectile.position.copy(origin);
+    Object.assign(projectile,{fuse:TYPES[kind].fuse,age:0,owner,exploded:false,bounceAt:-1});
     return projectile;
   }
 
   function spawnSmoke(position) {
-    const group = new THREE.Group();
-    group.position.copy(position);
-    const sprites = [];
-    for (let i = 0; i < 7; i++) {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: smokeMap, transparent: true, opacity: 0, depthWrite: false,
-        color: new THREE.Color(0xb8c4c0),
-      }));
-      const angle = i / 7 * Math.PI * 2;
-      sprite.position.set(Math.cos(angle) * .35, .3 + Math.random() * .5, Math.sin(angle) * .35);
-      sprite.scale.setScalar(1.1 + Math.random() * .6);
-      group.add(sprite);
-      sprites.push(sprite);
+    const cloud=getSmoke(),group=cloud.group;group.position.copy(position);
+    for(let i=0;i<cloud.sprites.length;i++) {
+      const sprite=cloud.sprites[i],angle=i/7*Math.PI*2;
+      sprite.position.set(Math.cos(angle)*.35,.3+Math.random()*.5,Math.sin(angle)*.35);
+      sprite.scale.setScalar(1.1+Math.random()*.6);sprite.material.opacity=0;
     }
-    root.add(group);
-    const cloud = {
-      group, sprites, x: position.x, y: position.y + .55, z: position.z,
-      radius: .4, until: performance.now() / 1000 + 12, started: performance.now() / 1000,
-    };
-    smokes.push(cloud);
+    Object.assign(cloud,{x:position.x,y:position.y+.55,z:position.z,radius:.4,until:performance.now()/1000+12,started:performance.now()/1000});
     return cloud;
   }
 
   function detonate(projectile) {
     if (projectile.exploded) return;
     projectile.exploded = true;
-    root.remove(projectile.mesh);
+    projectile.mesh.visible=false;
     const { x, y, z } = projectile.position;
     if (projectile.kind === 'smoke') {
       spawnSmoke(projectile.position);
@@ -248,10 +250,9 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
       return;
     }
     if (projectile.kind === 'flash') {
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(.2, 10, 8), flashMat.clone());
-      ball.position.set(x, Math.max(.35, y), z);
-      root.add(ball);
-      effects.push({ mesh: ball, age: 0, life: .35, material: ball.material, growth: 8 });
+      const effect=getFlash(),ball=effect.mesh;
+      ball.position.set(x,Math.max(.35,y),z);ball.scale.setScalar(1);
+      Object.assign(effect,{age:0,life:.35,growth:8});
       onFlash?.(x, Math.max(.35, y), z, projectile.owner);
       return;
     }
@@ -319,8 +320,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
         sprite.scale.setScalar((1.3 + grow * 3.2) * (s % 2 ? .84 : 1));
       }
       if (now >= cloud.until) {
-        root.remove(cloud.group);
-        cloud.group.traverse(part => { if (part.material) part.material.dispose(); });
+        cloud.group.visible=false;
         smokes.splice(i, 1);
       }
     }
@@ -331,9 +331,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
       effect.mesh.scale.setScalar(1 + t * effect.growth);
       effect.material.opacity = (1 - t) * .9;
       if (t >= 1) {
-        root.remove(effect.mesh);
-        effect.mesh.geometry.dispose();
-        effect.material.dispose();
+        effect.mesh.visible=false;
         effects.splice(i, 1);
       }
     }
@@ -344,8 +342,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
       p.sprite.visible = true;
       const t = (p.age - p.delay) / p.life;
       if (t >= 1) {
-        root.remove(p.sprite);
-        p.sprite.material.dispose();
+        p.sprite.visible=false;
         particles.splice(i, 1);
         continue;
       }
@@ -363,8 +360,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
       shockwave.mesh.scale.setScalar(1 + t * 4.6);
       shockwave.mesh.material.opacity = shockwave.opacity * (1 - t) ** 2;
       if (t >= 1) {
-        root.remove(shockwave.mesh);
-        shockwave.mesh.material.dispose();
+        shockwave.mesh.visible=false;
         rings.splice(i, 1);
       }
     }
@@ -374,7 +370,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
       const t = Math.min(1, flash.age / flash.life);
       flash.light.intensity = flash.power * (1 - t) ** 2.4;
       if (t >= 1) {
-        root.remove(flash.light);
+        flash.light.intensity=0;
         lights.splice(i, 1);
       }
     }
@@ -385,59 +381,45 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
         scorch.mesh.material.opacity = .75 * Math.max(0, (scorch.life - scorch.age) / 3);
       }
       if (scorch.age >= scorch.life) {
-        root.remove(scorch.mesh);
-        scorch.mesh.material.dispose();
+        scorch.mesh.visible=false;
         scorches.splice(i, 1);
       }
     }
   }
 
-  function clear(dispose = true) {
-    for (const p of projectiles) root.remove(p.mesh);
-    for (const cloud of smokes) {
-      root.remove(cloud.group);
-      if (dispose) cloud.group.traverse(part => { if (part.material) part.material.dispose(); });
+  function clear() {
+    for(const list of [projectiles,smokes,effects,particles,rings,scorches]) {
+      for(const item of list)(item.mesh ?? item.group ?? item.sprite).visible=false;
+      list.length=0;
     }
-    for (const effect of effects) {
-      root.remove(effect.mesh);
-      if (dispose) {
-        effect.mesh.geometry.dispose();
-        effect.material.dispose();
-      }
-    }
-    for (const p of particles) {
-      root.remove(p.sprite);
-      if (dispose) p.sprite.material.dispose();
-    }
-    for (const shockwave of rings) {
-      root.remove(shockwave.mesh);
-      if (dispose) shockwave.mesh.material.dispose();
-    }
-    for (const flash of lights) root.remove(flash.light);
-    for (const scorch of scorches) {
-      root.remove(scorch.mesh);
-      if (dispose) scorch.mesh.material.dispose();
-    }
-    projectiles.length = smokes.length = effects.length = 0;
-    particles.length = rings.length = lights.length = 0;
-    scorches.length = 0;
+    for(const item of lights)item.light.intensity=0;
+    lights.length=0;
   }
-
   function warm() {
-    const at = new THREE.Vector3(0, -30, 0);
-    spawnSmoke(at);
-    for (const material of [blast.clone(), flashMat.clone()]) {
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(.25, 12, 10), material);
-      ball.position.copy(at);
-      root.add(ball);
-      effects.push({ mesh: ball, age: 0, life: .4, material, growth: 10 });
-    }
+    // The registry draws all pooled objects, including every particle/flash variant.
+    // Exercise fire/additive sprite materials before the registry's actual draw.
+    fragBlast(new THREE.Vector3(0,-30,0));
+    spawnSmoke(new THREE.Vector3(0,-30,0));
+    const effect=getFlash();Object.assign(effect,{age:0,life:.35,growth:8});
+  }
+  function dispose() {
+    clear();scene.remove(root);
+    const geometries=new Set(),materials=new Set(),textures=new Set();
+    root.traverse(node=>{
+      if(node.geometry)geometries.add(node.geometry);
+      for(const mat of node.material ? (Array.isArray(node.material)?node.material:[node.material]) : []) {
+        materials.add(mat);for(const value of Object.values(mat))if(value?.isTexture)textures.add(value);
+      }
+    });
+    for(const resource of [...geometries,...materials,...textures])resource.dispose();
   }
 
   return {
-    throwable, update, clear, warm,
+    throwable, update, clear, warm, dispose, root,
+    limits:{particles:192,smokes:6,explosions:4,rings:6,scorches:8,projectiles:72},
     labels: Object.fromEntries(Object.entries(TYPES).map(([id, type]) => [id, type.label])),
     get smokes() { return smokes; },
     get count() { return projectiles.length; },
+    get playerCount() { return projectiles.filter(p=>p.owner===0).length; },
   };
 }

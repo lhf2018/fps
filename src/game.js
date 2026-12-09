@@ -1,3 +1,6 @@
+import {createEffectBudget,renderHeadroom} from './effect-budget.js';
+import {createWarmRegistry} from './warm-registry.js';
+import {createRenderDiagnostics} from './render-diagnostics.js';
 import {firstPersonFall} from './character-motion.js';
 import {createFrameProfiler} from './performance-profiler.js';
 import {world, firstPerson, weaponLightLayer} from './world-scale.js';
@@ -254,6 +257,11 @@ export async function startGame(settings, progress) {
   });
   let rigVisible = false;
   const profiler=createFrameProfiler(renderer.getContext());
+  const diagnostics = createRenderDiagnostics(renderer, profiler, () => ({
+    scale:renderer.getPixelRatio(),width:canvas.width,height:canvas.height,msaa:quality.msaa,
+    effects:{...pipeline.effects,reflection:reflection.enabled},reflection:reflection.status,
+  }), new URLSearchParams(location.search).get('diagnostics') === '1');
+  window.rangeDiagnostics = diagnostics;
   let sampledAt = 0;
   let scale = quality.scale;
   let stats = {};
@@ -339,7 +347,6 @@ export async function startGame(settings, progress) {
   let renderKillerView;
   let nextMissionWeapon = '';
   let deathTransition = null;
-  let killcamWarmTimer = 0;
   const sampleFall = firstPersonFall.sampler();
   const fallFrame = [];
   function beginDeath(clip, side) {
@@ -360,10 +367,6 @@ export async function startGame(settings, progress) {
     range.classList.add('player-falling');
     battleHud.showDeath();
     needsRender = true;
-    // Rigs are prewarmed during loading; this only covers a later respawn weapon. The clip
-    // itself may still be a lazy getter (see battle-mode's death event), so resolve it only
-    // for the warm-up call.
-    if (typeof clip !== 'function') requestAnimationFrame(() => renderKillerView?.warm?.(clip));
   }
 
   function updateDeath(now) {
@@ -1265,17 +1268,6 @@ let shellsInserted = 0;
     }
     battleSpec.countdown = simulatedInput ? 0 : 3.0;
     battle?.resetBattle(mode === 'battle',difficulty,battleSpec,teamSize);
-    if (mode === 'battle' && renderKillerView) {
-      // The roster's replay rigs and corpse rigs are built during loading (see the
-      // pre-compile block at the end of startGame). This timer only catches actors that
-      // joined after that, so it normally runs once and stops.
-      clearTimeout(killcamWarmTimer);
-      killcamWarmTimer = setTimeout(function catchUpRigs() {
-        if (state !== 'playing') return;
-        const left = battle?.prewarmBodies?.(2) ?? 0;
-        if (left > 0) killcamWarmTimer = setTimeout(catchUpRigs, 400);
-      }, 900);
-    }
     if (battle?.match) battle.match.smokes = throwables.smokes;
     updateThrowables();
     document.querySelector('#mission-replay').hidden=true;
@@ -1628,51 +1620,6 @@ let shellsInserted = 0;
   action.addEventListener('click', requestLock);
   nextRound.addEventListener('click', requestLock);
   document.addEventListener('pointerlockerror', () => lockFailed(lockRequest));
-  // The pointer-lock reset rebuilds the match, and on a cold shader cache a handful of
-  // world-weapon programs (the shotgun carried by bots) are only created then. Warm the
-  // same actor + weapon set once more right after that reset, so the first shot does not
-  // pay for the link in the middle of a firefight.
-  let matchWarmDone = false;
-  function warmAfterMatchStart() {
-    if (matchWarmDone || !battle?.match?.actors || /swiftshader|llvmpipe/i.test(quality.gpu || '')) return;
-    matchWarmDone = true;
-    const shadowUpdate = renderer.shadowMap.needsUpdate;
-    const position = camera.position.clone();
-    const quaternion = camera.quaternion.clone();
-    const fov = camera.fov;
-    try {
-      renderer.shadowMap.needsUpdate = false;
-      for (const actor of battle.match.actors) {
-        const model = actor?.model?.root;
-        if (!model) continue;
-        const x = model.position.x, z = model.position.z;
-        const y = (actor.groundY ?? 0) + 1.2;
-        camera.position.set(x, y + .25, z + 2.4);
-        camera.lookAt(x, y, z);
-        camera.updateMatrixWorld(true);
-        pipeline.render();
-      }
-      const currentWeapon = weaponId;
-      const blasterVisible = blaster.visible;
-      blaster.visible = true;
-      for (const id of ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'pistol']) {
-        setWeapon(id);
-        pipeline.render();
-      }
-      setWeapon(currentWeapon);
-      blaster.visible = blasterVisible;
-    } finally {
-      renderer.shadowMap.needsUpdate = shadowUpdate;
-      camera.position.copy(position);
-      camera.quaternion.copy(quaternion);
-      camera.fov = fov;
-      camera.updateMatrixWorld(true);
-    }
-    for (const program of renderer.info.programs) {
-      try { program.getUniforms(); } catch { /* program already initialised */ }
-    }
-  }
-
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) {
       if (!lockRequest || lockRequest.state !== state || document.hidden) {
@@ -1686,7 +1633,6 @@ let shellsInserted = 0;
         const retryWeapon = state === 'finished' && activeMode === 'mission'
           && (battleHud?.respawnWeapon || nextMissionWeapon);
         reset(activeMode, activeDifficulty, retryWeapon || primary);
-        if (activeMode === 'battle') warmAfterMatchStart();
       }
       if(activeMode !== 'battle') random = Math.random;
       settlement.hidden = true;
@@ -1835,27 +1781,12 @@ let shellsInserted = 0;
   }
   let slowSamples = 0;
   let fastSamples = 0;
-  // When the render scale is already at its floor the remaining cost is the post chain,
-  // not the raster. Shed one optional pass per slow window instead of dropping the frame
-  // rate further; a resolution-only controller cannot rescue a fill-rate-bound frame.
-  const effectLadder = [
-    ['bloom', () => pipeline.setEffect('bloom', false)],
-    ['reflection', () => { reflection.enabled = false; return true; }],
-    ['ao', () => pipeline.setEffect('ao', false)],
-    ['grade', () => pipeline.setEffect('grade', false)],
-  ];
-  let effectsShed = 0;
-  function shedEffect() {
-    while (effectsShed < effectLadder.length) {
-      const [name, off] = effectLadder[effectsShed++];
-      // Passes the tier did not build are skipped, not counted as a rescue.
-      if (!off()) continue;
-      console.info('[range60] frame budget: disabled ' + name);
-      needsRender = true;
-      return true;
-    }
-    return false;
-  }
+  // Shed optional passes before resolution reaches its floor. Restore in reverse
+  // order only after sustained headroom and a long cooldown.
+  const effectBudget=createEffectBudget({...pipeline.effects,reflection:reflection.enabled},(name,enabled)=>{
+    if(name==='reflection') {reflection.enabled=enabled;return true;}
+    return pipeline.setEffect(name,enabled);
+  });
   function adjustResolution(p50, p95) {
     const { clientWidth: width, clientHeight: height } = range;
     const cap = quality.capScale(width, height);
@@ -1864,14 +1795,18 @@ let shellsInserted = 0;
     // already a bad budget, and a 30 fps window is treated as an emergency. The floor is
     // about a million pixels, which keeps a 4K panel readable instead of a 0.55 smear.
     const severe = p50 > 32 || p95 > 60;
-    slowSamples = severe ? slowSamples + 2 : p50 > 18.5 && p95 > 24 ? slowSamples + 1 : 0;
-    fastSamples = p95 < 15 ? fastSamples + 1 : 0;
+    slowSamples = severe ? slowSamples + 2 : p95 > 24 ? slowSamples + 1 : 0;
+    const sample={p95,cpuMs:profiler.cpuMs,gpuMs:profiler.gpuMs};
+    fastSamples=renderHeadroom(sample) ? fastSamples+1 : 0;
+    const effectChange=effectBudget.update(performance.now(),sample);
+    if(effectChange) {
+      slowSamples=fastSamples=0;needsRender=true;
+      console.info('[range60] frame budget: '+effectChange.name+' '+(effectChange.enabled?'restored':'disabled'));
+      return;
+    }
     if (slowSamples >= (severe ? 2 : 3) && scale > floor + 1e-6) {
       scale = Math.max(floor, scale - (severe ? .14 : .07));
-    } else if (slowSamples >= 2 && scale <= floor + 1e-6) {
-      slowSamples = fastSamples = 0;
-      shedEffect();
-      return;
+
     } else if (fastSamples >= 5 && scale < cap) {
       scale = Math.min(cap, scale + .05);
     } else return;
@@ -1884,6 +1819,9 @@ let shellsInserted = 0;
     renderer.setAnimationLoop(null);
     reflection.dispose();
     profiler.dispose();
+    throwables.dispose();
+    battle?.disposePickups();
+    diagnostics.dispose();
     sound?.stopMusic(); sound?.stopRain();
     void audio?.close().catch(()=>{});
     pipeline.dispose();
@@ -2368,146 +2306,89 @@ let shellsInserted = 0;
   explosions.update(.12);
   setWeapon('shotgun');
   throwables.warm();
-  await progress(88, '正在编译场景和霰弹枪着色器');
-  await renderer.compileAsync(scene, camera);
-  pipeline.render();
-  setWeapon('carbine');
-  await progress(94, '正在预热卡宾枪和后处理');
-  await renderer.compileAsync(scene, camera);
-  pipeline.render();
-  if (renderKillerView) {
-    for (const id of ['m4a1', 'l96']) {
-      setWeapon(id);
-      await renderer.compileAsync(scene, camera);
-      pipeline.render();
-    }
-  }
+  await progress(90, '正在登记武器、战斗和后处理资源');
   throwables.clear(false);
   mission.warmup(false);
   reset();
-  // Software rasterisers (SwiftShader/llvmpipe) cannot hold a playable frame rate anyway;
-  // precompiling hundreds of programs there would only multiply an already slow load.
-  const canPrewarm = !/swiftshader|llvmpipe/i.test(quality.gpu || '');
-  if (activeMode !== 'training' && renderKillerView && canPrewarm) {
-    // Compile the battle in the order the game will first draw it, while the loading bar
-    // is still up:
-    //  1. corpse rigs, then the main scene with the player camera,
-    //  2. then the replay rigs, compiled only with the replay camera.
-    // Building the replay rigs *before* step 2 would make the player's camera compile a
-    // second, never-used set of their programs, which was half of the old death hitch.
-    const actors = battle?.match?.actors;
-    await progress(96, '正在预编译战斗单位');
-    battle?.prewarmBodies?.(Infinity);
-    await renderer.compileAsync(scene, camera);
-    await progress(98, '正在预编译阵亡回放');
-    if (actors) renderKillerView.prewarm(actors);
-    else renderKillerView.prewarmSamples();
-    await renderKillerView.compile();
-    await renderKillerView.compileScene();
-    // Only the corpse rigs need a reflected (clipped) variant that does not exist yet.
-    // Compiling the whole scene here created hundreds of programs that the first mirror
-    // render already covers, and added ~20 s to loading.
-    if (quality.reflection && battle?.bodies) await reflection.compile(battle.bodies);
-    // Dropped weapons are built on the deck at the first death. Their materials share the
-    // viewmodel's (layer 1, never reflected), so the mirror would link four new clipped
-    // programs the first time a dropped rifle entered a puddle. Stage one of each now.
-    if (quality.reflection) {
-      const weaponProbe = new THREE.Group();
-      for (const id of ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'pistol']) {
-        const probe = viewmodel.worldWeapon(id);
-        if (probe) weaponProbe.add(probe);
-      }
-      // Put the probe in front of the lens: a model at the world origin is out of the
-      // spawn camera's frustum, so the render below would not bind its programs.
-      const probeForward = new THREE.Vector3();
-      camera.getWorldDirection(probeForward);
-      weaponProbe.position.copy(camera.position).addScaledVector(probeForward, 3);
-      weaponProbe.position.y = Math.max(.6, camera.position.y - .7);
-      scene.add(weaponProbe);
-      // Bind the world-model programs with the player camera as well; the mirror compile
-      // below only creates the clipped variants.
-      pipeline.render();
-      await reflection.compile(weaponProbe);
-      scene.remove(weaponProbe);
-    }
-    // A real draw still finds material variants that compile() never prepared: the first
-    // match used to link them at the moment the countdown ended (measured 2.3 s). Draw the
-    // whole arena once, from a camera that can see every soldier, while loading is up.
-    // Use the real post-processing pipeline, not a direct renderer.render(): the composer
-    // renders into its own HDR target, and a direct draw can produce a slightly different
-    // program key, so those variants never got bound.
-    const previousShadowUpdate = renderer.shadowMap.needsUpdate;
-    const warmPosition = camera.position.clone();
-    const warmQuaternion = camera.quaternion.clone();
-    const warmFov = camera.fov;
-    try {
-      camera.position.set(0, 22, 34);
-      camera.fov = 82;
-      camera.lookAt(0, 0, 0);
-      camera.updateMatrixWorld(true);
-      renderer.shadowMap.needsUpdate = false;
-      pipeline.render();
-      // The arena view can miss actors behind cover or at the edges of the map. Walk the
-      // camera past every actor as well: the first shot at an enemy used to link that
-      // soldier's material variants (measured 3.2 s on a cold shader cache).
-      for (const actor of battle?.match?.actors ?? []) {
-        const model = actor?.model?.root;
-        if (!model) continue;
-        const x = model.position.x, z = model.position.z;
-        const y = (actor.groundY ?? 0) + 1.2;
-        camera.position.set(x, y + .25, z + 2.4);
-        camera.lookAt(x, y, z);
-        camera.updateMatrixWorld(true);
-        pipeline.render();
-      }
-      // Every viewmodel weapon shares its materials with the world models soldiers carry.
-      // The shotgun carrier's materials used to link on the first shot, so draw each weapon
-      // once here (the loop only needs first use, not a correct pose).
-      const currentWeapon = weaponId;
-      const blasterWasVisible = blaster.visible;
-      blaster.visible = true;
-      for (const id of ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'pistol']) {
-        setWeapon(id);
-        pipeline.render();
-      }
-      setWeapon(currentWeapon);
-      blaster.visible = blasterWasVisible;
-      // Effects are pooled and hidden until the first shot: muzzle flash, smoke sprites,
-      // casings, decals. Their programs were never bound, and a cold first shot linked
-      // six of them in one 3.2 s task. Show every hidden effect mesh for one tiny frame.
-      // Show hidden groups too, not only hidden meshes: a mesh inside an invisible parent
-      // (corpse rig, pooled weapon) is skipped by the renderer no matter its own flag.
-      const woke = [];
-      scene.traverse(object => {
-        if (object.visible) return;
-        object.visible = true;
-        object.frustumCulled = false;
-        woke.push(object);
-      });
-      camera.position.set(0, 2.2, 8);
-      camera.lookAt(0, 1, 0);
-      camera.updateMatrixWorld(true);
-      pipeline.render();
-      for (const object of woke) object.visible = false;
-    } finally {
-      renderer.shadowMap.needsUpdate = previousShadowUpdate;
-      camera.position.copy(warmPosition);
-      camera.quaternion.copy(warmQuaternion);
-      camera.fov = warmFov;
-      camera.updateMatrixWorld(true);
-    }
-    // compile() and the warm draw create programs but do not bind them. The driver
-    // finishes the link on the first bind, so bind every program now.
-    for (const program of renderer.info.programs) {
-      try { program.getUniforms(); } catch { /* program already initialised */ }
-    }
+  const warmRegistry=createWarmRegistry();
+  battle?.prewarmBodies?.(Infinity);
+  battle?.prewarmPickups?.();
+  if(renderKillerView) {
+    if(battle?.match?.actors)renderKillerView.prewarm(battle.match.actors);
+    else if(activeMode==='mission')renderKillerView.prewarm(mission.replayRoster);
+    renderKillerView.prewarmSamples();
   }
+  warmRegistry.register('world/enemy/ally/corpse/pickup/death',scene);
+  warmRegistry.register('weapons/muzzle/casing/impact/fragments',transient);
+  warmRegistry.register('throwables',throwables.root);
+  warmRegistry.register('corpses/death-dust',battle?.bodies);
+  for(const actor of battle?.match?.actors ?? [])warmRegistry.register('actor-'+actor.id,actor.model?.root);
+  warmRegistry.registerStage('HDR/contact-AO/bloom-mask/bloom-mips',()=>pipeline.render());
+  warmRegistry.registerStage('reflection-clipping',()=>{
+    if(quality.reflection)reflection.render(camera,performance.now(),true);
+  });
+  warmRegistry.registerStage('replay-camera/all-rigs',()=>renderKillerView?.drawWarm?.());
+  const warmPosition=camera.position.clone(),warmQuaternion=camera.quaternion.clone(),warmFov=camera.fov;
+  const currentWeapon=weaponId;
+  try {
+    await progress(96,'正在实际绘制战斗、回放和反射变体');
+    camera.position.set(0,2.2,8);camera.lookAt(0,1,0);camera.updateMatrixWorld(true);
+    await warmRegistry.draw(async()=>{
+      // compileAsync(scene) also compiles hidden and excluded layers against the
+      // default framebuffer. Draw the real HDR pipeline instead, so only actual
+      // output/light/clipping combinations enter the registry.
+      renderer.shadowMap.needsUpdate=true;
+      warmRegistry.run('HDR/contact-AO/bloom-mask/bloom-mips');
+      warmRegistry.run('reflection-clipping');
+      for(const id of Object.keys(weapons)) {
+        setWeapon(id);flash.setStrength(.1);
+        pipeline.render();
+      }
+      pipeline.warmFallback();
+      await warmRegistry.run('replay-camera/all-rigs');
+    });
+  } finally {
+    setWeapon(currentWeapon);
+    camera.position.copy(warmPosition);camera.quaternion.copy(warmQuaternion);camera.fov=warmFov;
+    camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+    throwables.clear();
+    reflection.invalidate();
+  }
+
   dot.visible = false;
   flash.clearSmoke();
   flash.setStrength(0);
   impacts.clear();
   explosions.clear();
   fragments.clear();
+  // Restore normal visibility/light topology, then draw it too: the all-visible
+  // registry is a superset of materials, but can have different light defines.
+  pose();
+  renderer.shadowMap.needsUpdate=true;
+  reflection.render(camera,performance.now(),true);
+  pipeline.render();
+  if(renderKillerView)await renderKillerView.drawWarm();
+  pipeline.render();
+  // Three's shadow pass uses the render state's previous light setup. Warm it
+  // after a main-camera draw as well as after a reflection-camera draw.
+  renderer.shadowMap.needsUpdate=true;
+  pipeline.render();
+  const gl=renderer.getContext(),fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  gl.flush();
+  if(fence) {
+    try {
+      while(true) {
+        const status=gl.clientWaitSync(fence,0,0);
+        if(status===gl.ALREADY_SIGNALED || status===gl.CONDITION_SATISFIED)break;
+        if(status===gl.WAIT_FAILED || gl.isContextLost())throw Error('GPU warm-up failed');
+        await letBrowserPaint();
+      }
+    } finally {gl.deleteSync(fence);}
+  }
+  const warmPrograms=renderer.info.programs.length;
+  if(new URLSearchParams(location.search).get('diagnostics')==='1')diagnostics.start('gameplay');
+  const reflectionPose=new THREE.Quaternion();
+  let reflectionSceneAt=0,reflectionSceneHash=0;
   let lastFrame = performance.now();
   renderer.setAnimationLoop(now => {
     const frameMs = Math.max(0, now - lastFrame);
@@ -2568,7 +2449,19 @@ let shellsInserted = 0;
     needsRender = false;
     rainTime.value = now / 1000;
     updateHarbor(now / 1000);
-    if (!deathTransition && !battleHud?.watchingKillcam) reflection.render(camera, now);
+    if (!deathTransition && !battleHud?.watchingKillcam) {
+      if(now-reflectionSceneAt>250 && activeMode==='battle') {
+        let hash=0;
+        for(const actor of battle.match.actors)hash=(hash*31+Math.round(actor.x*2)*17+Math.round(actor.z*2)*7+(actor.alive?1:0))|0;
+        if(hash!==reflectionSceneHash){reflection.invalidate();reflectionSceneHash=hash;}
+        reflectionSceneAt=now;
+      }
+      // Compare the stable aim pose, excluding muzzle recoil and camera shake.
+      reflectionPose.copy(camera.quaternion);
+      camera.rotation.set(lookPitch,lookYaw,0);
+      reflection.render(camera, now);
+      camera.quaternion.copy(reflectionPose);
+    }
     const nextShadowTick = activeMode === 'training' ? Math.floor(elapsed / 150) : 0;
     if (nextShadowTick !== shadowTick) {
       renderer.shadowMap.needsUpdate = true;
@@ -2580,10 +2473,30 @@ let shellsInserted = 0;
       camera.rotation.y -= shakeYaw;
     }
     profiler.end();
+    diagnostics.frame(frameMs);
   });
 
   if (debugEnabled) {
     window.rangeDebug = {
+      stageEncounter() {
+        if(!simulatedInput || activeMode !== 'battle') return null;
+        const enemy=battle.match.actors.find(a=>a.team==='red');
+        const p=battle.player;
+        p.protectedUntil=Infinity;
+        for(const [dx,dz] of [[0,-3],[3,0],[0,3],[-3,0]]) {
+          const x=player.x+dx,z=player.z+dz;
+          if(!canStandAt(x,z)) continue;
+          const direction=new THREE.Vector3(dx,0,dz).normalize();
+          const obstruction=staticHit(new THREE.Ray(player.clone(),direction));
+          if(obstruction && obstruction.distance<3) continue;
+          if(!enemy.alive) {enemy.alive=true;enemy.hp=100;enemy.armor=0;enemy.model.reset();}
+          enemy.protectedUntil=0;enemy.x=x;enemy.z=z;enemy.y=standingHeight;
+          enemy.model.root.visible=true;enemy.model.root.position.set(x,0,z);
+          this.lookAt(x,1.3,z);
+          return {id:enemy.id,x,z};
+        }
+        throw Error('No clear encounter lane');
+      },
       startBattle(difficulty=selectedDifficulty,seed=42){this.reset('battle',difficulty,seed);},
       spawnBot(team){return activeMode==='battle' && battle.spawnBot(team);},
       forceKill(id){return activeMode==='battle' && battle.forceKill(id);},
@@ -2598,10 +2511,12 @@ let shellsInserted = 0;
       getInputState(){return {fullscreen:document.fullscreenElement===range,
         pointerLocked:document.pointerLockElement===canvas,keyboardLocked};},
       getAudioState(){return {context:audio?.state ?? 'inactive',...sound?.diagnostics()};},
-      getPerformanceStats(){return {...stats,quality:quality.name,scale:renderer.getPixelRatio(),reflection:reflection.status};},
+      getPerformanceStats(){return {warmPrograms,warmRegistry:warmRegistry.names,programs:renderer.info.programs.length,...stats,quality:quality.name,gpu:quality.gpu,
+        scale:renderer.getPixelRatio(),width:canvas.width,height:canvas.height,devicePixelRatio:window.devicePixelRatio,
+        msaa:quality.msaa,effects:pipeline.effects,reflection:reflection.status};},
       getReplayState(){return {version:1,hz:30,frames:mission.active ? mission.history.replay.length : battle?.replay.length??0,falling:!!deathTransition,fallEye:deathTransition ? camera.position.y : null,playing:battleHud?.playing??false};},
       surfaceAt(x,z,feet=0){return footstepSurface(x,z,feet);},
-      getThrowables(){return {kind:throwableOrder[throwableIndex],index:throwableIndex,counts:{...throwableCounts},throwing:!!throwAction,projectiles:throwables.count,smokes:throwables.smokes.length};},
+      getThrowables(){return {kind:throwableOrder[throwableIndex],index:throwableIndex,counts:{...throwableCounts},throwing:!!throwAction,projectiles:throwables.count,playerProjectiles:throwables.playerCount,smokes:throwables.smokes.length};},
       killcamRigs(){return renderKillerView?.rigs ?? -1;},
       playKillcam(){if(mission.active && mission.history.clip) battleHud.startKillcam(mission.history.clip); else if(activeMode==='battle' && battle)battleHud.startKillcam(battle.clip??battle.replay.clip(4.5));},
       reset(selected = selectedMode, difficulty = 'normal', seed = 42) {
@@ -2624,6 +2539,12 @@ let shellsInserted = 0;
         updateHud();
       },
       fire() { firePressed = true; },
+      fireButton(pressed) {
+        if(!simulatedInput && document.pointerLockElement!==canvas)return false;
+        fireHeld=!!pressed;
+        if(pressed)firePressed=true;
+        return true;
+      },
       jump() { nextJump = true; },
       reload() { nextReload = true; },
       drop() { nextDrop = true; },

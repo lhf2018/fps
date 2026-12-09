@@ -55,6 +55,23 @@ export function createBattleMode({
   const dust = createFallDust(bodies);
   const pickups = [];
   let pickupSerial = 0;
+  const pickupPools=new Map();
+  function prewarmPickups() {
+    for(const [id,spec] of Object.entries(weapons)) {
+      if(spec.melee || pickupPools.has(id))continue;
+      const pool=[];
+      for(let i=0;i<40;i++) {
+        const model=worldWeapon(id);if(!model)break;
+        model.visible=false;
+        // One attached representative per type is sufficient to draw shared shader
+        // variants. Idle clones stay detached, avoiding a per-frame matrix walk.
+        if(i===0)root.add(model);pool.push(model);
+      }
+      pickupPools.set(id,pool);
+    }
+  }
+  function releasePickup(pickup) {pickup.model.visible=false;root.remove(pickup.model);}
+
 
   function dropSoldier(actor) {
     let body=fallen.get(actor.id);
@@ -122,7 +139,14 @@ export function createBattleMode({
   }
   function spawnPickup(weaponId, x, z, auto = true) {
     if (!weaponId || weapons[weaponId]?.melee) return null;
-    const model = worldWeapon(weaponId);
+    const pool=pickupPools.get(weaponId);
+    if(!pool)throw Error('Pickup type not prewarmed: '+weaponId);
+    let model=pool.find(model=>!model.visible);
+    if(!model) {
+      const oldest=pickups.find(p=>p.weapon===weaponId);
+      if(!oldest)return null;
+      pickups.splice(pickups.indexOf(oldest),1);releasePickup(oldest);model=oldest.model;
+    }
     if (!model) return null;
     model.visible = true;
     model.position.set(x, 0.06, z);
@@ -132,7 +156,7 @@ export function createBattleMode({
     pickups.push(pickup);
     while (pickups.length > 40) {
       const stale = pickups.shift();
-      root.remove(stale.model);
+      releasePickup(stale);
     }
     return pickup;
   }
@@ -152,7 +176,7 @@ export function createBattleMode({
     const index = pickups.findIndex(p => p.id === id);
     if (index < 0) return false;
     const pickup = pickups.splice(index, 1)[0];
-    root.remove(pickup.model);
+    releasePickup(pickup);
     return true;
   }
   function updatePickups() {
@@ -169,7 +193,7 @@ export function createBattleMode({
     }
   }
   function clearPickups() {
-    for (const pickup of pickups) root.remove(pickup.model);
+    for (const pickup of pickups) releasePickup(pickup);
     pickups.length = 0;
   }
   const replay = createReplay(),
@@ -283,6 +307,7 @@ export function createBattleMode({
     return id;
   }
   function resetBattle(active, difficulty, rule, teamSize) {
+    prewarmPickups();
     root.visible = active;
     dust.clear();
     clearPickups();
@@ -487,6 +512,14 @@ export function createBattleMode({
     get finalClip() { return finalClip; },
     resetBattle,
     prewarmBodies,
+    prewarmPickups,
+    disposePickups() {
+      clearPickups();
+      // worldWeapon(non-melee) clones Object3Ds only. Geometry/material/textures
+      // belong to the source weapon and are shared with soldiers and viewmodels.
+      for(const pool of pickupPools.values())for(const model of pool)root.remove(model);
+      pickupPools.clear();
+    },
     tickBattle,
     spawnBot,
     shootPellet,
