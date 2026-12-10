@@ -1,178 +1,405 @@
 import './style.css';
+import './launcher-redesign.css';
 import { pageUrl, readSettings, saveSettings } from './launch-settings.js';
 import { missionRecord } from './local-records.js';
-import { battleTeamSize, battleTeamSizes, battleGoals, battleTimes, battleTypes } from './battle-rules.js';
+import { battleTeamSizes, battleGoals, battleTimes } from './battle-rules.js';
 import { gameplayFields, formatField, crosshairColors } from './game-settings.js';
-import { claimContract, contractDefs, contractState, levelColors, profileSummary, recentBattles, unlockedCrosshair } from './progression.js';
+import {
+  claimContract,
+  contractState,
+  profileSummary,
+  recentBattles,
+  unlockedCrosshair,
+  levelColors,
+} from './progression.js';
 
 const form = document.querySelector('#launch-settings');
 const shell = document.querySelector('.launch-surface');
-const difficultyLabel = document.querySelector('#difficulty-label');
-const rulesLabel = document.querySelector('#rules-label');
-const detail = document.querySelector('#mode-detail');
-const launch = document.querySelector('#launch');
+const missionList = document.querySelector('#missionList');
+const panel = document.querySelector('#deployConfig');
 const settings = readSettings();
-const goalGroup = document.querySelector('#battle-goal-group');
-const timeGroup = document.querySelector('#battle-time-group');
-const sizeGroup = document.querySelector('#battle-size-group');
+const query = new URLSearchParams(location.search);
 
-function renderChips(group, options, name) {
-  group.replaceChildren();
-  for (const option of options) {
-    const label = document.createElement('label');
-    label.className = 'seg';
-    const input = document.createElement('input');
-    input.type = 'radio';
-    input.name = name;
-    input.value = String(option.value);
-    const span = document.createElement('span');
-    span.textContent = option.label;
-    label.append(input, span);
-    group.append(label);
-  }
-}
-function checkRadio(name, value) {
-  const input = form.querySelector('input[name="' + name + '"][value="' + CSS.escape(String(value)) + '"]');
-  if (input) input.checked = true;
-}
-function checkedRadio(name) {
-  return form.querySelector('input[name="' + name + '"]:checked')?.value;
-}
-function firstGoalValue(type) {
-  const list = battleGoals[type] ?? battleGoals.tdm;
-  return (list.find((option) => option.value !== 'none') ?? list[0]).value;
-}
-function firstTimeValue() {
-  return (battleTimes.find((option) => option.value !== 'none') ?? battleTimes[0]).value;
-}
-function currentType() {
-  return Object.hasOwn(battleTypes, settings.get('battleType')) ? settings.get('battleType') : 'tdm';
-}
+const MODE_STORE = 'range60.launcher.missions.v1';
+const LAST_MISSION = 'range60.launcher.mission.v1';
 
-function goalChipOptions(type) {
-  return (battleGoals[type] ?? battleGoals.tdm).map((option) => ({
+const DIFFICULTY = [
+  { value: 'easy', label: '简单' },
+  { value: 'normal', label: '标准' },
+  { value: 'hard', label: '困难' },
+];
+const RULES = [
+  { value: 'arcade', label: '竞技' },
+  { value: 'hardcore', label: '真实' },
+];
+const WEATHER = [
+  { value: 'clear', label: '晴朗' },
+  { value: 'storm', label: '暴雨' },
+];
+const LIGHT = [
+  { value: 'night', label: '夜晚' },
+  { value: 'day', label: '白天' },
+];
+const TEAM = [...battleTeamSizes]
+  .sort((a, b) => a - b)
+  .map(size => ({ value: String(size), label: size + ' v ' + size }));
+const TIME = battleTimes.map(option => ({
+  value: option.value,
+  label: option.value === 'none' ? '不限时' : option.value + ' 分钟',
+}));
+
+const PRIMARY = {
+  carbine: { name: 'AX 卡宾枪', meta: '30 发 · 自动 · 5.56 × 45 MM' },
+  m4a1: { name: 'M4A1', meta: '30 发 · 自动 · 5.56 × 45 MM' },
+  l96: { name: 'AWM 狙击步枪', meta: '5 发 · 栓动 · 7.62 × 51 MM' },
+  shotgun: { name: '霰弹枪', meta: '6 发 · 8 弹丸 · 12 Gauge' },
+  smg: { name: '冲锋枪', meta: '30 发 · 高射速 · 9 × 19 MM' },
+};
+
+const MISSIONS = [
+  {
+    id: 'extraction', index: '01', name: '码头撤离', en: 'Dock Extraction',
+    mode: 'mission', battleType: 'tdm',
+    fields: ['difficulty', 'rules', 'weather', 'light', 'team', 'time'],
+    defaults: { difficulty: 'normal', rules: 'arcade', weather: 'storm', light: 'night', team: '6', time: '8' },
+    tag: '终端 · 警报 · 守点',
+    brief: '潜入北码头集装箱区，夺取终端数据并守住撤离点。',
+    briefLine: '终端、警报、守撤离点。',
+    deployLabel: '开始行动', deploySub: 'DEPLOY',
+  },
+  {
+    id: 'hardpoint', index: '02', name: '热点争夺', en: 'Hardpoint',
+    mode: 'battle', battleType: 'hardpoint',
+    fields: ['difficulty', 'rules', 'weather', 'light', 'team', 'time', 'goal'],
+    defaults: { difficulty: 'normal', rules: 'arcade', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '90' },
+    tag: '4 个据点轮换',
+    brief: '在港区据点之间轮换推进，控制热点区域并压制敌方增援。',
+    briefLine: '据点轮换，守住 B 点控制权。',
+    deployLabel: '进入码头热点', deploySub: 'DEPLOY',
+  },
+  {
+    id: 'tdm', index: '03', name: '团队竞技', en: 'Team Deathmatch',
+    mode: 'battle', battleType: 'tdm',
+    fields: ['difficulty', 'rules', 'weather', 'light', 'team', 'time', 'goal'],
+    defaults: { difficulty: 'normal', rules: 'arcade', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '100' },
+    tag: '6 v 6 · 100 击杀',
+    brief: '以小队为单位正面交火，率先达到目标击杀数的队伍获胜。',
+    briefLine: '正面交火，率先达到目标击杀数。',
+    deployLabel: '开始团队竞技', deploySub: 'DEPLOY',
+  },
+  {
+    id: 'livefire', index: '04', name: '60 秒训练', en: 'Live Fire',
+    mode: 'training', battleType: 'tdm',
+    fields: ['difficulty', 'weather', 'light'],
+    defaults: { difficulty: 'normal', weather: 'clear', light: 'day' },
+    tag: '悬浮靶 · 枪法',
+    brief: '在 60 秒内尽可能命中悬浮靶，保持枪法与节奏。',
+    briefLine: '悬浮靶训练，保持枪法与节奏。',
+    deployLabel: '开始训练', deploySub: 'START TRAINING',
+  },
+];
+
+function missionById(id) {
+  return MISSIONS.find(mission => mission.id === id) ?? null;
+}
+function settingKey(field) {
+  if (field === 'team') return 'battleSize';
+  if (field === 'time') return 'battleTime';
+  if (field === 'goal') return 'battleGoal';
+  return field;
+}
+function goalOptions(mission) {
+  const list = battleGoals[mission.battleType] ?? battleGoals.tdm;
+  return list.map(option => ({
     value: option.value,
-    label: option.value === 'none' ? '不限' : type === 'hardpoint' ? option.value + ' 分' : option.value,
+    label: option.value === 'none' ? '不限' : option.label.replace(/^得 /, ''),
   }));
 }
-function timeChipOptions() {
-  return battleTimes.map((option) => ({
-    value: option.value,
-    label: option.value === 'none' ? '不限' : option.value + ' 分',
-  }));
-}
-const sizeOptions = [...battleTeamSizes].sort((a, b) => a - b)
-  .map((size) => ({ value: String(size), label: (2 * size - 1) + ' 个' }));
-
-function renderBattleChips(type) {
-  renderChips(goalGroup, goalChipOptions(type), 'battleGoal');
-  renderChips(timeGroup, timeChipOptions(), 'battleTime');
-  renderChips(sizeGroup, sizeOptions, 'battleSize');
-}
-
-let renderedType = Object.hasOwn(battleTypes, settings.get('battleType')) ? settings.get('battleType') : 'tdm';
-renderBattleChips(renderedType);
-
-// Apply saved values to every form control (radios and static chips included).
-for (const control of form.elements) {
-  if (!settings.has(control.name)) continue;
-  if (control.type === 'radio') control.checked = control.value === settings.get(control.name);
-  else control.value = settings.get(control.name);
-}
-
-const panels = [...form.querySelectorAll('[data-page]')];
-const back = form.querySelector('.menu-back');
-const titles = {home:'码头靶场', modes:'单人游戏', loadout:'选择武器', graphics:'画面与操控', records:'战绩与档案'};
-const preview = document.querySelector('#carbine-preview');
-function showPreview() {
-  if (form.dataset.page !== 'loadout') return;
-  if (settings.get('primary') === 'carbine') {
-    preview.src = './weapons/ax-' + settings.get('rifle') + '.webp';
+function fieldDefinition(field, mission) {
+  switch (field) {
+    case 'difficulty': return { cn: '难度', label: '难度 / Difficulty', options: DIFFICULTY };
+    case 'rules': return { cn: '规则', label: '规则 / Rules', options: RULES };
+    case 'weather': return { cn: '天气', label: '天气 / Weather', options: WEATHER };
+    case 'light': return { cn: '光线', label: '光线 / Lighting', options: LIGHT };
+    case 'team': return { cn: '队伍', label: '队伍 / Squad', options: TEAM };
+    case 'time': return { cn: '时长', label: '时长 / Duration', options: TIME };
+    case 'goal': return {
+      cn: mission.id === 'hardpoint' ? '目标得分' : '目标击杀',
+      label: mission.id === 'hardpoint' ? '目标得分 / Score' : '目标击杀 / Kill Target',
+      options: goalOptions(mission),
+    };
+    default: return { cn: field, label: field, options: [] };
   }
 }
-function show(page, focus = true) {
-  for (const panel of panels) panel.hidden = panel.dataset.page !== page;
-  form.dataset.page = page;
-  document.querySelector('#title').textContent = titles[page];
-  back.hidden = page === 'home';
-  showPreview();
-  if (focus) form.querySelector('[data-page]:not([hidden]) :is(button,input:checked,select)')?.focus({ preventScroll: true });
-  if (page === 'records') renderRecords();
-  const active = form.querySelector('[data-page]:not([hidden])');
-  if (active) {
-    active.classList.remove('page-in');
-    void active.offsetWidth;
-    active.classList.add('page-in');
+function labelFor(field, value, mission) {
+  return fieldDefinition(field, mission).options.find(option => option.value === String(value))?.label ?? String(value);
+}
+
+function readModeStore() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(MODE_STORE));
+    return stored && typeof stored === 'object' ? stored : {};
+  } catch {
+    return {};
   }
 }
-form.addEventListener('click', event => {
-  const button = event.target.closest('button');
-  if (button?.dataset.go) show(button.dataset.go);
-  if (button?.dataset.mode || button?.dataset.battleType) {
-    const isBattle = Boolean(button.dataset.battleType);
-    form.elements.mode.value = isBattle ? 'battle' : button.dataset.mode;
-    if (isBattle) {
-      const type = button.dataset.battleType;
-      form.elements.battleType.value = type;
-      renderedType = type;
-      renderBattleChips(type);
-      checkRadio('battleGoal', type === 'hardpoint' ? '90' : '50');
-      checkRadio('battleTime', 'none');
-    }
-    update();
-    show('loadout');
+function normalizeObjectives(mission, config) {
+  if (!mission.fields.includes('goal') || !mission.fields.includes('time')) return config;
+  if (config.goal !== 'none' && config.time !== 'none') config.time = 'none';
+  else if (config.goal === 'none' && config.time === 'none') config.goal = mission.defaults.goal;
+  return config;
+}
+function sanitizeConfig(mission, source) {
+  const config = { ...mission.defaults };
+  for (const field of mission.fields) {
+    const definition = fieldDefinition(field, mission);
+    const value = String(source?.[field] ?? '');
+    if (definition.options.some(option => option.value === value)) config[field] = value;
   }
-});
-function goBack() { show(form.dataset.page === 'loadout' ? 'modes' : 'home'); }
-back.addEventListener('click', goBack);
-window.addEventListener('keydown', e => { if (e.key === 'Escape' && form.dataset.page !== 'home') goBack(); });
+  return normalizeObjectives(mission, config);
+}
 
-function syncBattleOptions() {
-  const type = Object.hasOwn(battleTypes, settings.get('battleType')) ? settings.get('battleType') : 'tdm';
-  if (renderedType !== type) {
-    renderedType = type;
-    renderBattleChips(type);
-    if (!battleGoals[type].some((option) => option.value === settings.get('battleGoal'))) {
-      settings.set('battleGoal', battleGoals[type][0].value);
+const storedModes = readModeStore();
+const configs = {};
+for (const mission of MISSIONS) {
+  configs[mission.id] = sanitizeConfig(mission, { ...mission.defaults, ...(storedModes[mission.id] ?? {}) });
+}
+
+function missionFromSettings() {
+  const mode = settings.get('mode');
+  if (mode === 'mission') return 'extraction';
+  if (mode === 'training') return 'livefire';
+  if (mode === 'battle') return settings.get('battleType') === 'hardpoint' ? 'hardpoint' : 'tdm';
+  return null;
+}
+function fallbackMissionId() {
+  return 'extraction';
+}
+let currentId = query.has('mode')
+  ? (missionFromSettings() ?? fallbackMissionId())
+  : (missionById(localStorage.getItem(LAST_MISSION))?.id ?? fallbackMissionId());
+let currentMission = missionById(currentId);
+let builtForMission = null;
+let view = 'home';
+
+function applySettingsToConfig(mission) {
+  for (const field of mission.fields) {
+    const value = String(settings.get(settingKey(field)) ?? '');
+    if (fieldDefinition(field, mission).options.some(option => option.value === value)) {
+      configs[mission.id][field] = value;
     }
   }
-  checkRadio('battleGoal', settings.get('battleGoal'));
-  if (!battleTimes.some((option) => option.value === settings.get('battleTime'))) {
-    settings.set('battleTime', battleTimes[0].value);
+  normalizeObjectives(mission, configs[mission.id]);
+}
+if (query.has('mode')) applySettingsToConfig(currentMission);
+
+function saveModeStore() {
+  try { localStorage.setItem(MODE_STORE, JSON.stringify(configs)); } catch { /* settings still work in URL */ }
+  try { localStorage.setItem(LAST_MISSION, currentId); } catch { /* non-persistent session */ }
+}
+function syncConfigToSettings(mission) {
+  for (const field of mission.fields) settings.set(settingKey(field), configs[mission.id][field]);
+  settings.set('mode', mission.mode);
+  settings.set('battleType', mission.battleType);
+}
+function commit() {
+  saveSettings(settings);
+  saveModeStore();
+  history.replaceState(history.state, '', pageUrl('.', settings));
+}
+function updateScene() {
+  shell.dataset.light = settings.get('light');
+  shell.dataset.weather = settings.get('weather');
+  form.elements.mode.value = currentMission.mode;
+  form.elements.battleType.value = currentMission.battleType;
+}
+function weatherLine() {
+  const night = settings.get('light') === 'night';
+  const storm = settings.get('weather') === 'storm';
+  if (night && storm) return '夜间暴雨，能见度极低，注意货轮探照灯与积水。';
+  if (night) return '夜间行动，能见度低，注意货轮探照灯。';
+  if (storm) return '日间暴雨，视线受阻，注意积水与掩体。';
+  return '日间行动，光照充足，注意开阔地带。';
+}
+
+/* ---------- home ---------- */
+function renderMissions() {
+  if (!missionList) return;
+  missionList.innerHTML = MISSIONS.map(mission =>
+    '<button type="button" class="mission" data-mission="' + mission.id + '" aria-pressed="false">' +
+      '<span class="m-idx">' + mission.index + '</span>' +
+      '<span><span class="m-title">' + mission.name + '</span><span class="m-sub">' + mission.en + '</span></span>' +
+      '<span class="m-meta">' + mission.tag + '</span>' +
+      '<span class="m-arrow">›</span>' +
+    '</button>'
+  ).join('');
+}
+function markActiveMission() {
+  for (const button of missionList.querySelectorAll('.mission')) {
+    const on = button.dataset.mission === currentId;
+    button.classList.toggle('is-active', on);
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
-  checkRadio('battleTime', settings.get('battleTime'));
-  if (!sizeOptions.some((option) => option.value === settings.get('battleSize'))) {
-    settings.set('battleSize', sizeOptions[0].value);
+}
+function primaryName() {
+  return PRIMARY[settings.get('primary')]?.name ?? PRIMARY.carbine.name;
+}
+function renderDockMeta() {
+  const mission = currentMission;
+  const meta = document.querySelector('#dockMeta');
+  if (!meta) return;
+  const pieces = mission.fields.map(field => {
+    const value = configs[mission.id][field];
+    return '<button type="button" class="meta-item" data-config aria-haspopup="dialog" aria-controls="deployConfig" aria-expanded="false">' +
+      fieldDefinition(field, mission).cn + ' <b>' + labelFor(field, value, mission) + '</b></button>';
+  });
+  pieces.push('<button type="button" class="meta-item" data-nav="loadout">主武器 <b id="dockPrimary">' + primaryName() + '</b></button>');
+  meta.innerHTML = pieces.join('');
+}
+function buildConfigPanel() {
+  const body = panel.querySelector('.dc-body');
+  const mission = currentMission;
+  body.innerHTML = mission.fields.map(field => {
+    const definition = fieldDefinition(field, mission);
+    return '<div class="dc-group" data-group="' + field + '">' +
+      '<label>' + definition.label + '</label>' +
+      '<div class="dc-opts" data-field="' + field + '">' +
+        definition.options.map(option =>
+          '<button type="button" data-value="' + option.value + '" aria-pressed="false">' + option.label + '</button>'
+        ).join('') +
+      '</div></div>';
+  }).join('');
+  builtForMission = mission.id;
+}
+function syncConfigPanel() {
+  const mission = currentMission;
+  if (builtForMission !== mission.id) buildConfigPanel();
+  const cfg = configs[mission.id];
+  for (const group of panel.querySelectorAll('.dc-opts')) {
+    const field = group.dataset.field;
+    for (const button of group.querySelectorAll('button')) {
+      const on = button.dataset.value === cfg[field];
+      button.classList.toggle('is-active', on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
   }
-  checkRadio('battleSize', settings.get('battleSize'));
-  // Score goal and time limit are mutually exclusive: exactly one stays active.
-  if (checkedRadio('battleGoal') !== 'none' && checkedRadio('battleTime') !== 'none') {
-    checkRadio('battleTime', 'none');
-  } else if (checkedRadio('battleGoal') === 'none' && checkedRadio('battleTime') === 'none') {
-    checkRadio('battleGoal', firstGoalValue(type));
+  const summary = [];
+  for (const field of mission.fields) {
+    const definition = fieldDefinition(field, mission);
+    const value = labelFor(field, cfg[field], mission);
+    if (field === 'goal') summary.push('目标 ' + value);
+    else if (field === 'team') summary.push(value);
+    else if (field === 'time') summary.push(value);
+    else if (field === 'difficulty' || field === 'rules') summary.push(value);
+    else if (field === 'light') summary.push(value + (mission.fields.includes('weather') ? ' / ' + labelFor('weather', cfg.weather, mission) : ''));
+    else if (field === 'weather') continue;
+    else summary.push(value);
+  }
+  if (mission.id === 'livefire') summary.push('60 秒');
+  document.querySelector('#dcSummary').textContent = summary.join(' · ');
+}
+function renderHome() {
+  const mission = currentMission;
+  document.querySelector('#dockIndex').textContent = mission.index;
+  document.querySelector('#dockTitle').textContent = mission.name;
+  document.querySelector('#dockEn').textContent = mission.en;
+  document.querySelector('#briefLead').textContent = mission.brief;
+  document.querySelector('#briefLine').textContent = mission.briefLine + weatherLine();
+  document.querySelector('#deployLabel').textContent = mission.deployLabel;
+  document.querySelector('#deploySub').textContent = mission.deploySub;
+  renderDockMeta();
+  syncConfigPanel();
+  updateScene();
+  if (panel.classList.contains('open')) setConfig(true);
+}
+function setConfig(open) {
+  if (!panel) return;
+  panel.classList.toggle('open', open);
+  panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+  document.body.classList.toggle('config-open', open);
+  for (const button of document.querySelectorAll('[data-config]')) {
+    button.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+}
+function selectMission(id, options = {}) {
+  const mission = missionById(id);
+  if (!mission) return;
+  currentId = mission.id;
+  currentMission = mission;
+  syncConfigToSettings(mission);
+  configs[mission.id] = sanitizeConfig(mission, configs[mission.id]);
+  markActiveMission();
+  renderHome();
+  syncFormControls();
+  if (options.close !== false) setConfig(false);
+  commit();
+  renderProfile();
+}
+function show(next, focus = true) {
+  if (!['home', 'loadout', 'records', 'graphics'].includes(next)) return;
+  view = next;
+  for (const section of document.querySelectorAll('.launcher-view')) {
+    section.hidden = section.dataset.page !== next;
+  }
+  for (const tab of document.querySelectorAll('.tab[data-nav]')) {
+    tab.classList.toggle('is-active', tab.dataset.nav === next);
+  }
+  shell.dataset.view = next;
+  setConfig(false);
+  if (next === 'records') renderRecords();
+  if (next === 'loadout') renderArmory();
+  if (next === 'graphics') {
+    syncFormControls();
+    syncOutputs();
+  }
+  if (focus) {
+    const target = document.querySelector('.launcher-view:not([hidden]) .tab.is-active, .launcher-view:not([hidden]) [data-nav="' + next + '"], .launcher-view:not([hidden]) button, .launcher-view:not([hidden]) input:checked');
+    target?.focus?.({ preventScroll: true });
   }
 }
 
-function syncSettingOutputs() {
-  for (const field of gameplayFields) {
-    const input = form.elements.namedItem(field.key);
-    const output = input?.closest('.setting-row')?.querySelector('output');
-    if (input && output) output.textContent = formatField(field, input.value);
-  }
-  const color = form.elements.namedItem('crosshair');
-  const colorOutput = color?.closest('.setting-row')?.querySelector('output');
-  if (color && colorOutput) colorOutput.textContent = crosshairColors[color.value]?.label ?? '';
-}
-
+/* ---------- profile ---------- */
 function renderProfile() {
   const summary = profileSummary();
+  const percent = (summary.progress * 100).toFixed(1);
+  document.querySelector('#topLevel').textContent = 'LV ' + summary.level;
+  document.querySelector('#topXpBar').style.width = percent + '%';
   document.querySelector('#profile-level').textContent = 'LV ' + summary.level;
-  document.querySelector('#profile-xp-bar').style.width = (summary.progress * 100).toFixed(1) + '%';
+  document.querySelector('#profile-xp-bar').style.width = percent + '%';
   document.querySelector('#profile-xp-label').textContent =
     (summary.xp - summary.floor) + ' / ' + (summary.next - summary.floor) + ' XP';
+  document.querySelector('#profile-xp-pct').textContent = Math.round(summary.progress * 100) + '%';
   document.querySelector('#profile-wins').textContent = summary.missionWins + summary.battleWins;
   document.querySelector('#profile-kills').textContent = summary.battleKills;
   document.querySelector('#profile-kd').textContent = summary.kd.toFixed(2);
+  document.querySelector('#dossierKillsBar').style.setProperty('--v', Math.min(100, 10 + summary.battleKills * 2) + '%');
+  document.querySelector('#dossierWinsBar').style.setProperty('--v', Math.min(100, 8 + (summary.missionWins + summary.battleWins) * 4) + '%');
+  document.querySelector('#dossierKdBar').style.setProperty('--v', Math.min(100, summary.kd * 35) + '%');
+
+  const recent = document.querySelector('#dossierRecent');
+  const battles = recentBattles(3);
+  recent.replaceChildren();
+  if (!battles.length) {
+    const row = document.createElement('div');
+    const label = document.createElement('span');
+    label.textContent = '暂无对局记录';
+    const value = document.createElement('b');
+    value.textContent = '—';
+    row.append(label, value);
+    recent.append(row);
+  } else {
+    for (const record of battles) {
+      const row = document.createElement('div');
+      const label = document.createElement('span');
+      label.textContent = (record.rule === 'hardpoint' ? '热点' : '竞技') + ' · ' + (record.scores?.blue ?? 0) + ' : ' + (record.scores?.red ?? 0);
+      const value = document.createElement('b');
+      value.className = record.outcome === 'blue' ? 'win' : '';
+      value.textContent = record.outcome === 'blue' ? '胜利' : record.outcome === 'red' ? '失败' : '平局';
+      row.append(label, value);
+      recent.append(row);
+    }
+  }
+
   const select = form.elements.namedItem('crosshair');
   if (select?.options) {
     for (const option of select.options) {
@@ -185,16 +412,17 @@ function renderProfile() {
       settings.set('crosshair', 'white');
     }
   }
-  syncSettingOutputs();
+  syncOutputs();
 }
 
+/* ---------- records ---------- */
 function renderRecords() {
   const summary = profileSummary();
   const summaryBox = document.querySelector('#records-summary');
   summaryBox.replaceChildren();
   for (const [label, value] of [
     ['等级', 'LV ' + summary.level],
-    ['累计 XP', Math.floor(summary.xp)],
+    ['累计 XP', summary.xp],
     ['团队对局', summary.battles],
     ['团队击杀', summary.battleKills],
     ['团队 K/D', summary.kd.toFixed(2)],
@@ -209,11 +437,12 @@ function renderRecords() {
     tile.append(small, strong);
     summaryBox.append(tile);
   }
+
   const contracts = document.querySelector('#contracts');
   contracts.replaceChildren();
-  const contractHeading = document.createElement('h3');
-  contractHeading.textContent = '每日合同';
-  contracts.append(contractHeading);
+  const heading = document.createElement('h3');
+  heading.textContent = '每日合同';
+  contracts.append(heading);
   for (const contract of contractState(summary)) {
     const row = document.createElement('div');
     row.className = 'contract-row';
@@ -244,11 +473,12 @@ function renderRecords() {
     row.append(copy, action);
     contracts.append(row);
   }
+
   const battles = document.querySelector('#recent-battles');
   battles.replaceChildren();
-  const heading = document.createElement('h3');
-  heading.textContent = '最近对局';
-  battles.append(heading);
+  const battleHeading = document.createElement('h3');
+  battleHeading.textContent = '最近对局';
+  battles.append(battleHeading);
   const recent = recentBattles(8);
   if (!recent.length) {
     const empty = document.createElement('p');
@@ -260,7 +490,7 @@ function renderRecords() {
       const row = document.createElement('div');
       row.className = 'record-row';
       const result = document.createElement('b');
-      result.className = record.outcome === 'blue' ? 'win' : record.outcome === 'red' ? 'loss' : 'draw';
+      result.className = record.outcome === 'blue' ? 'win' : record.outcome === 'red' ? 'loss' : '';
       result.textContent = record.outcome === 'blue' ? '胜' : record.outcome === 'red' ? '负' : '平';
       const detail = document.createElement('span');
       const when = record.at ? new Date(record.at).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) + ' · ' : '';
@@ -272,6 +502,7 @@ function renderRecords() {
       battles.append(row);
     }
   }
+
   const missions = document.querySelector('#mission-records');
   missions.replaceChildren();
   const missionHeading = document.createElement('h3');
@@ -293,64 +524,179 @@ function renderRecords() {
   }
 }
 
-function present() {
-  showPreview();
-  document.querySelector('#stock-picker').hidden = settings.get('primary') !== 'carbine';
-  const mission = settings.get('mode') === 'mission';
-  const battle = settings.get('mode') === 'battle';
-  const hardpoint = battle && settings.get('battleType') === 'hardpoint';
-  form.querySelector('[data-combat]').hidden = !mission && !battle;
-  form.querySelector('[data-mission]').hidden = !mission;
-  for (const hint of form.querySelectorAll('[data-battle]')) hint.hidden = !battle;
-  difficultyLabel.hidden = !mission && !battle;
-  rulesLabel.hidden = !battle;
-  document.querySelector('#battle-size-label').hidden = !battle;
-  document.querySelector('#battle-goal-label').hidden = !battle;
-  document.querySelector('#battle-time-label').hidden = !battle;
-  document.querySelector('#loadout-settings').hidden = !(mission || battle || settings.get('primary') === 'carbine');
-  if (battle) syncBattleOptions();
-  const record = missionRecord()[settings.get('difficulty')];
-  detail.textContent = hardpoint ? '占领热点得分'
-    : battle ? '击杀敌方得分'
-    : mission ? '读取终端 → 关闭警报 → 取回电池 → 守点 32 秒' + (record ? ' · 最佳 ' + record.best : '')
-    : '60 秒 · 击碎悬浮靶';
-  shell.dataset.light = settings.get('light');
-  launch.textContent = hardpoint ? '进入码头热点'
-    : battle ? '开始团队竞技' : mission ? '开始行动' : '开始训练';
-  renderProfile();
-  if (form.dataset.page === 'records') renderRecords();
+/* ---------- armory ---------- */
+function renderArmory() {
+  const primary = settings.get('primary');
+  const info = PRIMARY[primary] ?? PRIMARY.carbine;
+  document.querySelector('#armoryName').textContent = info.name;
+  document.querySelector('#armoryMeta').textContent = info.meta;
+  const stock = document.querySelector('#stock-picker');
+  stock.hidden = primary !== 'carbine';
+  const preview = document.querySelector('#carbine-preview');
+  if (preview) preview.src = './weapons/ax-' + settings.get('rifle') + '.webp';
+  const model = document.querySelector('#modelLink');
+  if (model) model.href = './weapon-viewer.html?weapon=' + primary;
+  const dockPrimary = document.querySelector('#dockPrimary');
+  if (dockPrimary) dockPrimary.textContent = info.name;
 }
 
-function collect() {
-  for (const [key, value] of new FormData(form)) settings.set(key, value);
-  saveSettings(settings);
-}
-
-function update() {
-  collect();
-  history.replaceState(history.state, '', pageUrl('.', settings));
-  present();
-}
-form.addEventListener('input', event => {
-  if (event.target.closest('#gameplay-settings')) syncSettingOutputs();
-});
-form.addEventListener('change', event => {
-  const name = event.target.name;
-  if (name === 'battleGoal') {
-    if (event.target.value !== 'none') checkRadio('battleTime', 'none');
-    else if (checkedRadio('battleTime') === 'none') checkRadio('battleTime', firstTimeValue());
-  } else if (name === 'battleTime') {
-    if (event.target.value !== 'none') checkRadio('battleGoal', 'none');
-    else if (checkedRadio('battleGoal') === 'none') checkRadio('battleGoal', firstGoalValue(currentType()));
+/* ---------- settings form ---------- */
+function syncFormControls() {
+  for (const control of form.elements) {
+    if (!control.name || !settings.has(control.name)) continue;
+    if (control.type === 'radio') control.checked = control.value === settings.get(control.name);
+    else control.value = settings.get(control.name);
   }
-  update();
+  const preview = document.querySelector('#carbine-preview');
+  if (preview) preview.src = './weapons/ax-' + settings.get('rifle') + '.webp';
+  renderArmory();
+}
+function syncOutputs() {
+  for (const field of gameplayFields) {
+    const input = form.elements.namedItem(field.key);
+    const output = input?.closest('.setting-row')?.querySelector('output');
+    if (input && output) output.textContent = formatField(field, input.value);
+  }
+  const color = form.elements.namedItem('crosshair');
+  const colorOutput = color?.closest('.setting-row')?.querySelector('output');
+  if (color && colorOutput) colorOutput.textContent = crosshairColors[color.value]?.label ?? '';
+}
+function syncFromControls() {
+  for (const control of form.elements) {
+    if (!control.name) continue;
+    if (control.type === 'radio' && !control.checked) continue;
+    if (control.type === 'submit' || control.type === 'button') continue;
+    settings.set(control.name, control.value);
+  }
+  configs[currentId].light = settings.get('light');
+  configs[currentId].weather = settings.get('weather');
+  shell.dataset.light = settings.get('light');
+  shell.dataset.weather = settings.get('weather');
+  saveSettings(settings);
+  saveModeStore();
+  history.replaceState(history.state, '', pageUrl('.', settings));
+  syncOutputs();
+  renderArmory();
+  renderHome();
+}
+function applyConfig(field, value) {
+  if (!currentMission.fields.includes(field)) return;
+  const config = configs[currentId];
+  config[field] = value;
+  // Score/time are mutually exclusive: one active objective wins, the other becomes 不限.
+  if (field === 'goal') {
+    if (value !== 'none') config.time = 'none';
+    else if (config.time === 'none') config.goal = currentMission.defaults.goal;
+  } else if (field === 'time') {
+    if (value !== 'none') config.goal = 'none';
+    else if (config.goal === 'none') config.goal = currentMission.defaults.goal;
+  }
+  normalizeObjectives(currentMission, config);
+  syncConfigToSettings(currentMission);
+  commit();
+  syncConfigPanel();
+  renderHome();
+  syncFormControls();
+  renderProfile();
+}
+
+/* ---------- wiring ---------- */
+syncConfigToSettings(currentMission);
+saveSettings(settings);
+saveModeStore();
+renderMissions();
+markActiveMission();
+syncFormControls();
+syncOutputs();
+renderProfile();
+renderArmory();
+renderHome();
+show('home', false);
+saveModeStore();
+
+form.addEventListener('change', () => {
+  syncFromControls();
+  if (view === 'graphics') syncOutputs();
+});
+form.addEventListener('input', event => {
+  if (event.target.matches('input[type="range"]')) syncOutputs();
 });
 form.addEventListener('submit', event => {
   event.preventDefault();
-  collect();
-  if (form.dataset.page !== 'loadout') return;
+  syncConfigToSettings(currentMission);
+  saveSettings(settings);
+  saveModeStore();
   location.assign(pageUrl('./play.html', settings));
 });
-present();
 
-show('home', false);
+document.querySelector('#armoryDone')?.addEventListener('click', () => show('home'));
+document.querySelector('#dcClose')?.addEventListener('click', () => setConfig(false));
+document.querySelector('#dcDone')?.addEventListener('click', () => setConfig(false));
+document.querySelector('#dcReset')?.addEventListener('click', () => {
+  configs[currentId] = { ...currentMission.defaults };
+  syncConfigToSettings(currentMission);
+  commit();
+  syncConfigPanel();
+  renderHome();
+  syncFormControls();
+});
+panel?.addEventListener('click', event => {
+  const option = event.target.closest('.dc-opts button');
+  if (option) {
+    applyConfig(option.parentElement.dataset.field, option.dataset.value);
+    return;
+  }
+  if (event.target.closest('#dcReset')) return;
+});
+document.addEventListener('click', event => {
+  const nav = event.target.closest('[data-nav]');
+  if (nav) {
+    show(nav.dataset.nav);
+    return;
+  }
+  const missionButton = event.target.closest('[data-mission]');
+  if (missionButton) {
+    selectMission(missionButton.dataset.mission);
+    return;
+  }
+  const configTrigger = event.target.closest('[data-config]');
+  if (configTrigger) {
+    setConfig(!panel.classList.contains('open'));
+    return;
+  }
+  if (!panel.classList.contains('open')) return;
+  if (panel.contains(event.target)) return;
+  setConfig(false);
+});
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    if (panel.classList.contains('open')) setConfig(false);
+    else if (view !== 'home') show('home');
+    return;
+  }
+  if (event.key === ' ' && view === 'home' && !panel.classList.contains('open')) {
+    const target = event.target;
+    const onControl = target instanceof Element && target.closest('button, input, select, a, summary');
+    if (!onControl) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  }
+});
+
+/* parallax, kept subtle and disabled for reduced motion */
+if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  let targetX = 0, targetY = 0, curX = 0, curY = 0;
+  window.addEventListener('pointermove', event => {
+    targetX = -(event.clientX / window.innerWidth - 0.5) * 20;
+    targetY = -(event.clientY / window.innerHeight - 0.5) * 14;
+  });
+  const parallax = () => {
+    curX += (targetX - curX) * 0.06;
+    curY += (targetY - curY) * 0.06;
+    document.documentElement.style.setProperty('--mx', curX.toFixed(2) + 'px');
+    document.documentElement.style.setProperty('--my', curY.toFixed(2) + 'px');
+    requestAnimationFrame(parallax);
+  };
+  requestAnimationFrame(parallax);
+}

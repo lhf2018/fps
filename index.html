@@ -4,152 +4,212 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="data:,">
-
-    <title>悬浮靶场 · Range 60</title>
+    <title>RANGE 60 · 码头作战区</title>
   </head>
   <body>
-    <main class="launch-surface" data-light="night">
-      <section id="launcher" aria-labelledby="title">
-        <div class="panel">
-          <p class="launch-brand">RANGE 60</p>
-          <h1 id="title">码头靶场</h1>
-          <form id="launch-settings" action="./play.html" method="get">
-            <section data-page="home" hidden>
-              <div class="profile-card" id="profile-card">
-                <div class="profile-head"><span>干员档案</span><b id="profile-level">LV 1</b></div>
-                <div class="profile-xp"><i id="profile-xp-bar"></i></div>
-                <p id="profile-xp-label">0 / 90 XP</p>
-                <div class="profile-stats">
-                  <span>撤离 <b id="profile-wins">0</b></span>
-                  <span>击杀 <b id="profile-kills">0</b></span>
-                  <span>K/D <b id="profile-kd">0.00</b></span>
+    <main class="launch-surface" data-light="night" data-weather="clear">
+      <div class="stage-bg" aria-hidden="true"></div>
+      <div class="fx fx-vig" aria-hidden="true"></div>
+      <div class="fx fx-scan" aria-hidden="true"></div>
+      <div class="fx fx-grain" aria-hidden="true"></div>
+      <div class="fx fx-rain" aria-hidden="true"></div>
+
+      <div class="launcher-app">
+        <header class="topbar">
+          <div class="brand">
+            <div class="emblem"><i></i></div>
+            <div>
+              <div class="brand-name">RANGE 60</div>
+              <div class="brand-sub">港口作战区 / Tactical Ops</div>
+            </div>
+          </div>
+          <nav class="tabs" aria-label="启动页导航">
+            <button type="button" class="tab is-active" data-nav="home"><i>01</i>作战</button>
+            <button type="button" class="tab" data-nav="loadout"><i>02</i>军械库</button>
+            <button type="button" class="tab" data-nav="records"><i>03</i>档案</button>
+            <button type="button" class="tab" data-nav="graphics"><i>04</i>设置</button>
+          </nav>
+          <div class="player">
+            <div class="player-meta">
+              <b>ROOK-07</b>
+              <span id="topLevel">LV 1</span>
+              <div class="player-bar"><i id="topXpBar"></i></div>
+            </div>
+            <div class="avatar">RK</div>
+          </div>
+        </header>
+
+        <form id="launch-settings" action="./play.html" method="get" class="launcher-form">
+          <input id="mode" type="hidden" name="mode" value="mission">
+          <input id="battle-type" type="hidden" name="battleType" value="tdm">
+
+          <section class="launcher-view is-active" data-page="home">
+            <div class="nav">
+              <div class="sec-label">01 / 行动选择</div>
+              <div id="missionList"></div>
+              <div class="brief">
+                <div class="brief-rule"></div>
+                <p><b>行动简报</b> — <span id="briefLead"></span><br><span id="briefLine"></span></p>
+              </div>
+            </div>
+
+            <aside class="dossier">
+              <div class="d-head"><span>干员档案</span><b>Operator</b></div>
+              <div class="d-name"><h3>ROOK-07</h3><span class="d-lv" id="profile-level">LV 1</span></div>
+              <div class="d-xp"><i id="profile-xp-bar"></i></div>
+              <div class="d-xp-label"><span id="profile-xp-label">0 / 90 XP</span><span id="profile-xp-pct">0%</span></div>
+              <div class="d-stats">
+                <div class="d-stat"><span>击杀</span><i id="dossierKillsBar" style="--v:0%"></i><b id="profile-kills">0</b></div>
+                <div class="d-stat"><span>撤离</span><i id="dossierWinsBar" style="--v:0%"></i><b id="profile-wins">0</b></div>
+                <div class="d-stat"><span>K/D</span><i id="dossierKdBar" style="--v:0%"></i><b id="profile-kd">0.00</b></div>
+              </div>
+              <div class="d-recent" id="dossierRecent"></div>
+            </aside>
+
+            <div class="dock">
+              <div class="dock-left">
+                <div class="dock-label">当前行动 · <span id="dockIndex">01</span></div>
+                <div class="dock-title"><h2 id="dockTitle">码头撤离</h2><span id="dockEn">Dock Extraction</span></div>
+                <div class="dock-meta" id="dockMeta"></div>
+              </div>
+              <div class="dock-right">
+                <button class="deploy" id="deploy" type="submit"><span id="deployLabel">开始行动</span><small id="deploySub">DEPLOY</small></button>
+                <div class="dock-hint"><kbd>SPACE</kbd> 确认部署</div>
+              </div>
+            </div>
+
+            <div class="deploy-config" id="deployConfig" role="dialog" aria-label="行动配置" aria-hidden="true">
+              <div class="dc-head">
+                <span>行动配置</span><b>Deployment</b>
+                <button type="button" id="dcClose" aria-label="关闭">×</button>
+              </div>
+              <div class="dc-body"></div>
+              <div class="dc-foot">
+                <span class="dc-summary" id="dcSummary"></span>
+                <button type="button" class="dc-reset" id="dcReset">恢复默认</button>
+                <button type="button" class="dc-done" id="dcDone">完 成</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="launcher-view subview" data-page="loadout" hidden>
+            <div class="subview-head">
+              <div>
+                <div class="sec-label">02 / 军械库</div>
+                <h2>选择武器</h2>
+                <p>主武器、副武器与近战装备；部署后进入真实对局。</p>
+              </div>
+              <button type="button" class="ghost-btn" data-nav="home">返回作战</button>
+            </div>
+
+            <div class="loadout-layout">
+              <div class="loadout-weapons">
+                <fieldset class="weapon-picker primary">
+                  <legend>主武器 / Primary</legend>
+                  <div class="weapon-grid primary-grid">
+                    <label>
+                      <input type="radio" name="primary" value="carbine">
+                      <span class="card">
+                        <img id="carbine-preview" src="./weapons/ax-classic.webp" alt="AX 卡宾枪">
+                        <span class="name">AX 卡宾枪</span>
+                        <small>30 发 · 自动</small>
+                      </span>
+                    </label>
+                    <label>
+                      <input type="radio" name="primary" value="m4a1">
+                      <span class="card">
+                        <img src="./weapons/m4a1.webp" alt="M4A1">
+                        <span class="name">M4A1</span>
+                        <small>30 发 · 自动</small>
+                      </span>
+                    </label>
+                    <label>
+                      <input type="radio" name="primary" value="l96">
+                      <span class="card">
+                        <img src="./weapons/l96.webp" alt="AWM 狙击步枪">
+                        <span class="name">AWM 狙击步枪</span>
+                        <small>5 发 · 栓动</small>
+                      </span>
+                    </label>
+                    <label>
+                      <input type="radio" name="primary" value="shotgun">
+                      <span class="card">
+                        <img src="./weapons/shotgun.webp" alt="霰弹枪">
+                        <span class="name">霰弹枪</span>
+                        <small>6 发 · 8 弹丸</small>
+                      </span>
+                    </label>
+                    <label>
+                      <input type="radio" name="primary" value="smg">
+                      <span class="card">
+                        <img src="./weapons/smg.webp" alt="冲锋枪">
+                        <span class="name">冲锋枪</span>
+                        <small>30 发 · 高射速</small>
+                      </span>
+                    </label>
+                  </div>
+                </fieldset>
+
+                <div class="loadout-pair">
+                  <fieldset class="weapon-picker secondary">
+                    <legend>副武器 · 手枪</legend>
+                    <div class="weapon-grid secondary-grid">
+                      <label>
+                        <input type="radio" name="pistol" value="standard">
+                        <span class="card">
+                          <img src="./weapons/pistol-standard.png" alt="P9 标准型手枪">
+                          <span class="name">P9 标准型</span>
+                          <small>12 发 · 半自动</small>
+                        </span>
+                      </label>
+                      <label>
+                        <input type="radio" name="pistol" value="tactical">
+                        <span class="card">
+                          <img src="./weapons/pistol-tactical.png" alt="P9 战术型手枪">
+                          <span class="name">P9 战术型</span>
+                          <small>12 发 · 半自动</small>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <fieldset class="weapon-picker melee">
+                    <legend>近战 · 匕首 / 短刀</legend>
+                    <div class="weapon-grid melee-grid">
+                      <label>
+                        <input type="radio" name="melee" value="knife">
+                        <span class="card">
+                          <img src="./weapons/melee-knife.png" alt="战术匕首">
+                          <span class="name">战术匕首</span>
+                          <small>130 · 快速挥砍</small>
+                        </span>
+                      </label>
+                      <label>
+                        <input type="radio" name="melee" value="stiletto">
+                        <span class="card">
+                          <img src="./weapons/melee-stiletto.png" alt="穿刺匕首">
+                          <span class="name">穿刺匕首</span>
+                          <small>170 · 突刺</small>
+                        </span>
+                      </label>
+                      <label>
+                        <input type="radio" name="melee" value="bowie">
+                        <span class="card">
+                          <img src="./weapons/melee-bowie.png" alt="猎刀">
+                          <span class="name">猎刀</span>
+                          <small>105 · 长距劈砍</small>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
                 </div>
               </div>
-              <div class="menu-list">
-                <button type="button" data-go="modes"><span class="entry"><span class="entry-title">单人游戏</span><small>训练 / 撤离 / 热点 / 竞技</small></span></button>
-                <button type="button" data-go="records"><span class="entry"><span class="entry-title">战绩与档案</span><small>等级 / 最近对局</small></span></button>
-                <button type="button" data-go="graphics"><span class="entry"><span class="entry-title">画面设置</span><small>光线 / 画质 / 操控</small></span></button>
-              </div>
-            </section>
-            <section data-page="records" hidden>
-              <div class="records-summary" id="records-summary"></div>
-              <div class="records-list" id="contracts"></div>
-              <div class="records-list" id="recent-battles"></div>
-              <div class="records-list" id="mission-records"></div>
-              <p class="records-note">最近 32 局团队竞技保存在本机；撤离记录按难度累计。</p>
-            </section>
-            <section data-page="modes" class="menu-list" hidden>
-              <button type="button" data-mode="training"><span class="entry"><span class="entry-title">60 秒训练</span><small>悬浮靶</small></span></button>
-              <button type="button" data-mode="mission"><span class="entry"><span class="entry-title">码头撤离</span><small>终端 / 警报 / 守点</small></span></button>
-              <button type="button" data-battle-type="hardpoint"><span class="entry"><span class="entry-title">码头热点</span><small>据点争夺</small></span></button>
-              <button type="button" data-battle-type="tdm"><span class="entry"><span class="entry-title">团队竞技</span><small>击杀对抗</small></span></button>
-            </section>
-            <input id="mode" type="hidden" name="mode">
-            <input id="battle-type" type="hidden" name="battleType" value="tdm">
-            <section data-page="loadout" hidden>
-              <div class="loadout-layout">
-                <div class="loadout-weapons">
-              <fieldset class="weapon-picker">
-                <legend>主武器</legend>
-                <div class="weapon-grid">
-                  <label>
-                    <input type="radio" name="primary" value="carbine">
-                    <span class="card">
-                      <img id="carbine-preview" src="./weapons/ax-classic.webp" alt="AX 卡宾枪">
-                      <span class="name">AX 卡宾枪</span>
-                      <small>30 发 · 自动</small>
-                    </span>
-                  </label>
-                  <label>
-                    <input type="radio" name="primary" value="m4a1">
-                    <span class="card">
-                      <img src="./weapons/m4a1.webp" alt="M4A1">
-                      <span class="name">M4A1</span>
-                      <small>30 发 · 自动</small>
-                    </span>
-                  </label>
-                  <label>
-                    <input type="radio" name="primary" value="l96">
-                    <span class="card">
-                      <img src="./weapons/l96.webp" alt="AWM 狙击步枪">
-                      <span class="name">AWM 狙击步枪</span>
-                      <small>5 发 · 栓动</small>
-                    </span>
-                  </label>
-                  <label>
-                    <input type="radio" name="primary" value="shotgun">
-                    <span class="card">
-                      <img src="./weapons/shotgun.webp" alt="霰弹枪">
-                      <span class="name">霰弹枪</span>
-                      <small>6 发 · 8 弹丸</small>
-                    </span>
-                  </label>
-                  <label>
-                    <input type="radio" name="primary" value="smg">
-                    <span class="card">
-                      <img src="./weapons/smg.webp" alt="冲锋枪">
-                      <span class="name">冲锋枪</span>
-                      <small>30 发 · 高射速</small>
-                    </span>
-                  </label>
-                </div>
-              </fieldset>
-              <fieldset class="weapon-picker secondary">
-                <legend>副武器 · 手枪</legend>
-                <div class="weapon-grid secondary-grid">
-                  <label>
-                    <input type="radio" name="pistol" value="standard">
-                    <span class="card">
-                      <img src="./weapons/pistol-standard.png" alt="P9 标准型手枪">
-                      <span class="name">P9 标准型</span>
-                      <small>12 发 · 半自动</small>
-                    </span>
-                  </label>
-                  <label>
-                    <input type="radio" name="pistol" value="tactical">
-                    <span class="card">
-                      <img src="./weapons/pistol-tactical.png" alt="P9 战术型手枪">
-                      <span class="name">P9 战术型</span>
-                      <small>12 发 · 半自动</small>
-                    </span>
-                  </label>
-                </div>
-                <small class="module-note">近战武器随装备携带，无法丢弃 · 按 3 使用</small>
-              </fieldset>
-              <fieldset class="weapon-picker melee">
-                <legend>近战武器 · 匕首 / 短刀</legend>
-                <div class="weapon-grid melee-grid">
-                  <label>
-                    <input type="radio" name="melee" value="knife">
-                    <span class="card">
-                      <img src="./weapons/melee-knife.png" alt="战术匕首">
-                      <span class="name">战术匕首</span>
-                      <small>130 · 快速挥砍</small>
-                    </span>
-                  </label>
-                  <label>
-                    <input type="radio" name="melee" value="stiletto">
-                    <span class="card">
-                      <img src="./weapons/melee-stiletto.png" alt="穿刺匕首">
-                      <span class="name">穿刺匕首</span>
-                      <small>170 · 突刺</small>
-                    </span>
-                  </label>
-                  <label>
-                    <input type="radio" name="melee" value="bowie">
-                    <span class="card">
-                      <img src="./weapons/melee-bowie.png" alt="猎刀">
-                      <span class="name">猎刀</span>
-                      <small>105 · 长距劈砍</small>
-                    </span>
-                  </label>
-                </div>
-              </fieldset>
-                </div>
-                <div class="loadout-config">
-              <fieldset class="loadout-settings" id="loadout-settings">
-                <legend>对局设置</legend>
-                <div class="loadout-options">
+
+              <aside class="loadout-side">
+                <div class="loadout-card">
+                  <div class="panel-h"><span>当前主武器</span><b>Primary</b></div>
+                  <h3 id="armoryName">AX 卡宾枪</h3>
+                  <p id="armoryMeta">30 发 · 自动 · 5.56 × 45 MM</p>
                   <div class="option-field" id="stock-picker">
                     <span class="option-label">枪托</span>
                     <div class="segmented" role="radiogroup" aria-label="枪托">
@@ -157,73 +217,68 @@
                       <label class="seg"><input type="radio" name="rifle" value="sand"><span>AX–02</span></label>
                     </div>
                   </div>
-                  <div class="option-field" id="difficulty-label" hidden>
-                    <span class="option-label">难度</span>
-                    <div class="segmented" role="radiogroup" aria-label="难度">
-                      <label class="seg"><input type="radio" name="difficulty" value="easy"><span>简单</span></label>
-                      <label class="seg"><input type="radio" name="difficulty" value="normal"><span>标准</span></label>
-                      <label class="seg"><input type="radio" name="difficulty" value="hard"><span>困难</span></label>
-                    </div>
-                  </div>
-                  <div class="option-field" id="rules-label" hidden>
-                    <span class="option-label">规则</span>
-                    <div class="segmented" role="radiogroup" aria-label="规则">
-                      <label class="seg"><input type="radio" name="rules" value="arcade"><span>竞技</span></label>
-                      <label class="seg"><input type="radio" name="rules" value="hardcore"><span>真实</span></label>
-                    </div>
-                  </div>
-                  <div class="option-field" id="battle-goal-label" hidden>
-                    <span class="option-label">得分目标</span>
-                    <div class="segmented" id="battle-goal-group" role="radiogroup" aria-label="得分目标"></div>
-                  </div>
-                  <div class="option-field" id="battle-time-label" hidden>
-                    <span class="option-label">时间限制</span>
-                    <div class="segmented" id="battle-time-group" role="radiogroup" aria-label="时间限制"></div>
-                  </div>
-                  <div class="option-field" id="battle-size-label" hidden>
-                    <span class="option-label">Bot 数量</span>
-                    <div class="segmented" id="battle-size-group" role="radiogroup" aria-label="Bot 数量"></div>
-                  </div>
+                  <a class="model-link" id="modelLink" href="./weapon-viewer.html?weapon=carbine" target="_blank" rel="noopener">在 3D 检视器中查看枪模</a>
+                  <button id="armoryDone" type="button" class="ghost-wide">装备并返回</button>
                 </div>
-              </fieldset>
-              <p id="mode-detail"></p>
-              <details id="controls">
-                <summary>操作说明</summary>
-                <div class="key-guide">
-                  <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 射击 / 瞄准</span>
-                  <span><kbd>R</kbd> 换弹</span><span><kbd>Esc</kbd> 暂停</span>
-                  <span data-combat><kbd>1 / 2 / 3</kbd> 切枪</span><span data-mission><kbd>E</kbd> 互动</span>
-                  <span data-battle><kbd>G</kbd> 捡枪 / 扔枪</span>
-                  <span data-battle><kbd>Tab</kbd> 计分板</span><span data-battle><kbd>F</kbd> 跳过回放</span>
-                </div>
-              </details>
-              <a class="model-link" href="./weapon-viewer.html?weapon=carbine" target="_blank" rel="noopener">在 3D 检视器中查看枪模</a>
-              <button id="launch" type="submit">开始训练</button>
-                </div>
+
+                <details id="controls">
+                  <summary>操作说明</summary>
+                  <div class="key-guide">
+                    <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 射击 / 瞄准</span>
+                    <span><kbd>R</kbd> 换弹</span><span><kbd>Esc</kbd> 暂停</span>
+                    <span><kbd>1 / 2 / 3</kbd> 切枪</span><span><kbd>E</kbd> 互动</span>
+                    <span><kbd>G</kbd> 捡枪 / 扔枪</span><span><kbd>Tab</kbd> 计分板</span>
+                    <span><kbd>F</kbd> 跳过回放</span>
+                  </div>
+                </details>
+              </aside>
+            </div>
+          </section>
+
+          <section class="launcher-view subview records-view" data-page="records" hidden>
+            <div class="subview-head">
+              <div>
+                <div class="sec-label">03 / 档案</div>
+                <h2>战绩与档案</h2>
+                <p>等级、合同、最近对局与撤离记录保存在本机。</p>
               </div>
-            </section>
-            <section id="graphics" data-page="graphics" hidden>
-              <fieldset id="lighting-mode">
-                <legend>场景光线</legend>
-                <label><input type="radio" name="light" value="day"> 白天</label>
-                <label><input type="radio" name="light" value="night" checked> 夜晚</label>
-              </fieldset>
-              <fieldset id="weather-mode">
-                <legend>天气</legend>
-                <label><input type="radio" name="weather" value="clear" checked> 晴朗</label>
-                <label><input type="radio" name="weather" value="storm"> 暴雨</label>
-              </fieldset>
-              <div class="graphics-options">
-                <label>画质 <select name="quality"><option value="">自动</option><option value="performance">性能</option><option value="medium">中</option><option value="high">高</option><option value="ultra">超高</option></select></label>
-                <label>抗锯齿 <select name="aa"><option value="1">开</option><option value="0">关</option></select></label>
-                <label>局部光 <select name="lighting"><option value="1">开</option><option value="0">关</option></select></label>
-                <label>泛光 <select name="bloom"><option value="">随画质</option><option value="1">开</option><option value="0">关</option></select></label>
-                <label>SSAO <select name="ssao"><option value="">随画质</option><option value="1">开</option><option value="0">关</option></select></label>
-                <label>湿地反射 <select name="reflection"><option value="1">开</option><option value="0">关</option></select></label>
-                <label>远景雾 <select name="volume"><option value="0">低</option><option value="1">高</option></select></label>
+              <button type="button" class="ghost-btn" data-nav="home">返回作战</button>
+            </div>
+            <div class="records-summary" id="records-summary"></div>
+            <div class="records-columns">
+              <div class="records-list" id="contracts"></div>
+              <div class="records-list" id="recent-battles"></div>
+              <div class="records-list" id="mission-records"></div>
+            </div>
+            <p class="records-note">最近 32 局团队竞技保存在本机；撤离记录按难度累计。</p>
+          </section>
+
+          <section class="launcher-view subview settings-view" data-page="graphics" hidden>
+            <div class="subview-head">
+              <div>
+                <div class="sec-label">04 / 设置</div>
+                <h2>画面与操控</h2>
+                <p>设置会立即保存，并随部署带入真实对局。</p>
               </div>
-              <fieldset id="gameplay-settings">
-                <legend>操控与界面</legend>
+              <button type="button" class="ghost-btn" data-nav="home">返回作战</button>
+            </div>
+
+            <div class="settings-grid">
+              <section class="settings-card">
+                <div class="panel-h"><span>场景</span><b>Scene</b></div>
+                <div class="graphics-options">
+                  <label>画质 <select name="quality"><option value="">自动</option><option value="performance">性能</option><option value="medium">中</option><option value="high">高</option><option value="ultra">超高</option></select></label>
+                  <label>抗锯齿 <select name="aa"><option value="1">开</option><option value="0">关</option></select></label>
+                  <label>局部光 <select name="lighting"><option value="1">开</option><option value="0">关</option></select></label>
+                  <label>泛光 <select name="bloom"><option value="">随画质</option><option value="1">开</option><option value="0">关</option></select></label>
+                  <label>SSAO <select name="ssao"><option value="">随画质</option><option value="1">开</option><option value="0">关</option></select></label>
+                  <label>湿地反射 <select name="reflection"><option value="1">开</option><option value="0">关</option></select></label>
+                  <label>远景雾 <select name="volume"><option value="0">低</option><option value="1">高</option></select></label>
+                </div>
+              </section>
+
+              <section class="settings-card" id="gameplay-settings">
+                <div class="panel-h"><span>操控与界面</span><b>Controls</b></div>
                 <div class="setting-grid">
                   <label class="setting-row"><span>视野</span><input type="range" name="fov" min="60" max="110" step="1" value="78"><output>78°</output></label>
                   <label class="setting-row"><span>鼠标灵敏度</span><input type="range" name="sensitivity" min="0.2" max="2" step="0.05" value="1"><output>1.00×</output></label>
@@ -233,13 +288,21 @@
                   <label class="setting-row"><span>界面缩放</span><input type="range" name="uiScale" min="0.85" max="1.15" step="0.05" value="1"><output>1.00×</output></label>
                   <label class="setting-row"><span>准星颜色</span><select name="crosshair"><option value="white">白色</option><option value="green">绿色</option><option value="amber">琥珀</option><option value="cyan">青色</option><option value="magenta">品红</option></select><output></output></label>
                 </div>
-              </fieldset>
-            </section>
-            <button type="button" class="menu-back" hidden>返回</button>
-          </form>
-        </div>
-      </section>
+                <details id="controls-settings">
+                  <summary>操作说明</summary>
+                  <div class="key-guide">
+                    <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 射击 / 瞄准</span>
+                    <span><kbd>R</kbd> 换弹</span><span><kbd>Esc</kbd> 暂停</span>
+                    <span><kbd>1 / 2 / 3</kbd> 切枪</span><span><kbd>E</kbd> 互动</span>
+                  </div>
+                </details>
+              </section>
+            </div>
+          </section>
+        </form>
+      </div>
     </main>
+
     <script type="module" src="/src/launcher.js"></script>
   </body>
 </html>

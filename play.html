@@ -59,19 +59,51 @@
         <div id="impact-fx" aria-hidden="true"></div>
       </div>
       <section id="loading" aria-labelledby="loading-title">
-        <div class="loading-panel">
-          <p class="launch-brand">RANGE 60</p>
-          <h1 id="loading-title">正在准备码头</h1>
-          <div id="loading-progress">
-            <progress id="load-meter" max="100" value="0" aria-label="场景加载进度"></progress>
-            <div class="load-meta"><span id="load-stage" role="status">准备加载</span><span id="load-percent">0%</span></div>
+        <div class="load-watermark" aria-hidden="true">60</div>
+
+        <header class="load-top">
+          <div class="load-brand">
+            <div class="emblem"><i></i></div>
+            <div>
+              <div class="brand-name">RANGE 60</div>
+              <div class="brand-sub">港口作战区 / Tactical Ops</div>
+            </div>
           </div>
+          <div class="load-top-meta"><span>OPERATIONS</span><b>场景装载</b></div>
+        </header>
+
+        <div class="load-main">
+          <div class="load-kicker"><i></i><span>DEPLOYMENT / LOADING</span></div>
+          <h1 id="loading-title">正在准备码头</h1>
+          <p class="load-sub">正在装载场景、武器与人物资源，请保持当前页面。</p>
+
+          <div id="loading-progress">
+            <div class="load-readout">
+              <span id="load-stage" role="status">准备加载</span>
+              <b id="load-percent">0%</b>
+            </div>
+            <div class="load-track" id="load-meter" role="progressbar" aria-label="场景加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <i id="load-bar"></i>
+              <span class="load-ticks" aria-hidden="true"></span>
+            </div>
+            <div class="load-telemetry">
+              <div><span>行动模式</span><b id="load-mode">—</b></div>
+              <div><span>光线</span><b id="load-light">—</b></div>
+              <div><span>天气</span><b id="load-weather">—</b></div>
+            </div>
+          </div>
+
           <p id="load-error" role="alert" hidden></p>
-          <div class="menu-actions">
+          <div class="load-actions">
             <button id="load-retry" type="button" hidden>重新加载</button>
             <a id="load-back" class="menu-link" href="./">返回设置</a>
           </div>
         </div>
+
+        <footer class="load-foot">
+          <span>RANGE 60 / TACTICAL OPS</span>
+          <span>SCENE TRANSFER · 加载流程</span>
+        </footer>
       </section>
       <section id="overlay" aria-labelledby="title" hidden>
         <div class="panel">

@@ -1,4 +1,5 @@
 import './style.css';
+import './loading-redesign.css';
 import { pageUrl, readSettings } from './launch-settings.js';
 import { letBrowserPaint } from './loading-frame.js';
 
@@ -6,10 +7,23 @@ const settings = readSettings();
 const range = document.querySelector('#range');
 const loading = document.querySelector('#loading');
 const meter = document.querySelector('#load-meter');
+const bar = document.querySelector('#load-bar');
 const percent = document.querySelector('#load-percent');
 const stage = document.querySelector('#load-stage');
 const error = document.querySelector('#load-error');
 const retry = document.querySelector('#load-retry');
+const mode = settings.get('mode');
+const battleType = settings.get('battleType');
+const modeLabel = mode === 'training' ? '60 秒训练'
+  : mode === 'mission' ? '码头撤离'
+    : battleType === 'hardpoint' ? '热点争夺' : '团队竞技';
+const loadingTitle = mode === 'training' ? '正在准备靶场'
+  : mode === 'mission' ? '正在准备码头'
+    : battleType === 'hardpoint' ? '正在准备热点' : '正在准备交火区';
+document.querySelector('#loading-title').textContent = loadingTitle;
+document.querySelector('#load-mode').textContent = modeLabel;
+document.querySelector('#load-light').textContent = settings.get('light') === 'day' ? '白天' : '夜晚';
+document.querySelector('#load-weather').textContent = settings.get('weather') === 'storm' ? '暴雨' : '晴朗';
 range.dataset.light = settings.get('light');
 for (const id of ['load-back', 'leave-mission', 'return-menu']) {
   document.getElementById(id).href = pageUrl('./', settings);
@@ -17,7 +31,12 @@ for (const id of ['load-back', 'leave-mission', 'return-menu']) {
 retry.addEventListener('click', () => location.reload());
 
 async function progress(value, message) {
-  meter.value = value;
+  if (meter) {
+    meter.value = value;
+    meter.setAttribute('value', String(value));
+    meter.setAttribute('aria-valuenow', String(value));
+  }
+  if (bar) bar.style.width = value + '%';
   percent.textContent = value + '%';
   if (stage.textContent !== message) stage.textContent = message;
   await letBrowserPaint();
