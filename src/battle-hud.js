@@ -7,6 +7,10 @@ import { validReplay } from './battle-replay.js';
 import { saveBattleRecord } from './local-records.js';
 
 const clock = (t) => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+const throwableNames = { frag: '高爆手雷', smoke: '烟雾弹', flash: '闪光弹' };
+const weaponName = id => weapons[id]?.label ?? throwableNames[id] ?? id ?? '未知武器';
+const multiKillNames = ['', '', '双杀', '三杀', '四杀', '五杀', '六杀', '七杀', '八杀', '九杀', '十杀'];
+const multiKillName = chain => multiKillNames[chain] ?? '超神';
 
 export function createBattleHud(obstacles, playSound, clearInput) {
   const range = document.querySelector('#range');
@@ -51,7 +55,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   const help = document.createElement('aside');
   help.className = 'battle-keys';
   help.innerHTML = '<p><kbd>H</kbd> 操作提示</p><dl hidden></dl>';
-  for (const [key, action] of [['WASD','移动'],['Shift + W','冲刺'],['C / Ctrl','蹲下'],['空格','跳跃'],['鼠标左键','射击'],['鼠标右键','瞄准'],['R','换弹'],['1 / 2 / 3','切枪'],['G','捡枪 / 扔枪'],['Tab','按住查看计分板'],['F','跳过阵亡回放'],['Esc','暂停']]) {
+  for (const [key, action] of [['WASD','移动'],['Shift + W','冲刺'],['C / Ctrl','蹲下'],['空格','跳跃'],['鼠标左键','射击'],['鼠标右键','瞄准'],['R','换弹'],['1 / 2 / 3','切枪'],['G','捡枪 / 扔枪'],['Tab','按住查看计分板'],['F / 空格','跳过阵亡回放'],['Esc','退出确认']]) {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = key; dd.textContent = action; help.lastElementChild.append(dt,dd);
   }
@@ -81,7 +85,6 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   const feed = hud.querySelector('.battle-feed');
   const banner = hud.querySelector('.battle-banner');
   let previousFeed = [];
-  let killWindow = [];
   let calloutTimer = 0;
   const callout = hud.querySelector('.battle-callout');
   function showCallout(text) {
@@ -182,7 +185,10 @@ export function createBattleHud(obstacles, playSound, clearInput) {
         return el;
       };
       const weapon = document.createElement('small');
-      weapon.textContent = weapons[e.weapon].label + (e.value.head ? ' · 爆头' : '');
+      const grenade = Boolean(e.value?.grenade);
+      weapon.textContent = (grenade ? throwableNames.frag : weaponName(e.value?.weapon ?? e.weapon))
+        + (e.value?.head ? ' · 爆头' : '');
+      row.classList.toggle('grenade', grenade);
       row.append(name(e.actor), weapon, name(e.target));
       feed.append(row);
     }
@@ -197,7 +203,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   viewer.className = 'battle-viewer';
   viewer.hidden = true;
   viewer.innerHTML =
-    '<header></header><span class="skip-killcam" hidden>按 <kbd>F</kbd> 跳过回放</span><canvas width="330" height="240"></canvas><footer><button>暂停</button><button>1×</button><button>退出</button></footer>';
+    '<header></header><span class="skip-killcam" hidden>按 <kbd>F</kbd> / <kbd>空格</kbd> 跳过回放</span><canvas width="330" height="240"></canvas><footer><button>暂停</button><button>1×</button><button>退出</button></footer>';
   const timeline = document.createElement('div');
   timeline.className = 'killcam-timeline';
   timeline.innerHTML = '<b></b><span></span><i></i>';
@@ -231,21 +237,37 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     picker.append(button);
   });
   const retryButton = document.querySelector('#mission-replay');
-  retryButton.before(picker);
+  const loadoutSlot = document.querySelector('.settle-loadout-slot');
+  function attachPicker() {
+    if (loadoutSlot) loadoutSlot.append(picker);
+    else retryButton.before(picker);
+  }
+  attachPicker();
   function clearLoadout() {
     picker.hidden = true;
     respawnWeapon = null;
   }
   const deathFx=document.createElement('div');
   deathFx.className='battle-death-fx';
-  deathFx.textContent='阵亡';
   deathFx.hidden=true;
+  deathFx.innerHTML='<div class="death-inner">'
+    +'<span class="death-kicker">KILLED IN ACTION</span>'
+    +'<strong class="death-word">阵亡</strong>'
+    +'<span class="death-rule"></span>'
+    +'<span class="death-sub">已失去行动能力 · 正在切换观察视角</span>'
+    +'</div>';
+  const deathSub=deathFx.querySelector('.death-sub');
   range.append(deathFx);
-  deathFx.addEventListener('animationend',()=>{deathFx.hidden=true;});
+  deathFx.addEventListener('animationend',event=>{
+    // Child animations bubble; only the frame's own fade ends the overlay.
+    if(event.target===deathFx)deathFx.hidden=true;
+  });
   const report = document.createElement('section');
   report.className = 'battle-report';
   report.hidden = true;
-  document.querySelector('#next-round').before(report);
+  const reportSlot = document.querySelector('.settle-report-slot');
+  if (reportSlot) reportSlot.append(report);
+  else document.querySelector('#next-round').before(report);
   report.innerHTML = '<div class="report-mvp"></div><p></p><div class="report-metrics"></div><button>观看最近回放</button><button class="final-kill" hidden>回看制胜击杀</button>';
   const buttons = viewer.querySelectorAll('footer button');
   let clip = null,
@@ -259,12 +281,16 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   let killerFrame = null,
     killerId = null,
     frameIndex = 0;
+  viewer.querySelector('.skip-killcam').addEventListener('click', event => {
+    event.preventDefault();
+    close();
+  });
   function close() {
     deathFx.hidden=true;
     killerFrame = null;
     cancelAnimationFrame(raf);
     viewer.hidden = true;
-    if (picker.parentNode === viewer) retryButton.before(picker);
+    if (picker.parentNode === viewer) attachPicker();
     clip = null;
     range.classList.remove('watching-killcam');
   }
@@ -421,22 +447,23 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       const row = document.createElement('div');
       const points = document.createElement('b'), caption = document.createElement('span');
       const assist = e.type === 'assist', v = e.value;
+      const chain = Math.max(1, v.chain ?? 1);
+      const grenade = !assist && Boolean(v.grenade);
       points.textContent = '+' + (assist ? 40 : v.points);
-      const result = assist ? '助攻' : [v.chain > 1 ? v.chain + ' 连击' : '', v.head ? '爆头击杀' : '击杀'].filter(Boolean).join(' · ');
+      const result = assist ? '助攻'
+        : [grenade ? '高爆手雷击杀' : chain > 1 ? chain + ' 连击' : '',
+          grenade ? '' : v.head ? '爆头击杀' : '击杀'].filter(Boolean).join(' · ');
       caption.textContent = result + '　' + target.name;
       row.append(points, caption);
       rewards.append(row);
       if (rewards.children.length > 3) rewards.firstChild.remove();
       row.addEventListener('animationend', () => row.remove(), {once:true});
-      let headline = assist ? '助攻' : v.head ? '爆头击杀' : v.chain > 1 ? v.chain + ' 连杀' : '击杀';
-      let kind = assist ? 'assist' : v.head ? 'head' : v.chain > 1 ? 'streak' : 'kill';
-      if (!assist) {
-        const now = performance.now();
-        killWindow = killWindow.filter(time => now - time < 2200);
-        killWindow.push(now);
-        const count = killWindow.length;
-        if (count >= 2) { headline = count >= 4 ? '四杀' : count === 3 ? '三杀' : '双杀'; kind = 'multikill'; }
-      }
+      // The banner is driven by the actor's live kill chain, not a sliding time
+      // window. Once the chain passes four, 五杀/六杀/... continue instead of the
+      // old code repeatedly announcing 四杀 for every later kill.
+      let headline = assist ? '助攻' : grenade ? '高爆手雷 · 击杀'
+        : v.head ? '爆头击杀' : chain > 1 ? multiKillName(chain) : '击杀';
+      let kind = assist ? 'assist' : grenade ? 'grenade' : v.head ? 'head' : chain > 1 ? 'multikill' : 'kill';
       showBanner(headline, kind);
     },
     get viewRect(){return viewer.getBoundingClientRect();},
@@ -463,14 +490,30 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       return true;
     },
     clearLoadout,
-    showDeath() {
+    showDeath(clip = null) {
+      let line = '已失去行动能力 · 正在切换观察视角';
+      if (clip?.events) {
+        const death = clip.events.findLast(e => e.type === 'death' && e.actor === 0);
+        const killerId = death?.target;
+        const kill = clip.events.findLast(e => e.type === 'kill' && e.target === 0);
+        const killer = killerId === null || killerId === undefined
+          ? '' : clip.names?.[killerId] ?? callSign(killerId);
+        const zone = {head:'头部',body:'胸腹',leg:'腿部',arm:'手臂',shoulder:'肩部'}[kill?.value?.zone];
+        const weapon = kill?.weapon && weapons[kill.weapon]?.label;
+        const parts = [killer ? '被 ' + killer + ' 击倒' : '已失去行动能力'];
+        if (weapon) parts.push(weapon);
+        if (zone) parts.push(zone);
+        if (kill?.value?.distance) parts.push(kill.value.distance + ' m');
+        line = parts.join(' · ');
+      }
+      deathSub.textContent = line;
       deathFx.hidden=false;
-      // Restart even when a second death arrives before the first fade ends.
-      for(const animation of deathFx.getAnimations()) animation.currentTime=0;
+      // Restart the frame and every child animation when a second death arrives early.
+      for(const animation of deathFx.getAnimations({subtree:true})) animation.currentTime=0;
     },
     hideDeath() {
       deathFx.hidden=true;
-      for(const animation of deathFx.getAnimations()) animation.cancel();
+      for(const animation of deathFx.getAnimations({subtree:true})) animation.cancel();
     },
     close,
     get playing() {
@@ -492,7 +535,6 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       finalClip = null;
       rewards.replaceChildren();
       previousFeed = [];
-      killWindow = [];
       feed.replaceChildren();
       banner.classList.remove('show');
       banner.textContent = '';

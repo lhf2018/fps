@@ -196,18 +196,40 @@ function createRig(model, root) {
   };
 }
 
-function helmetShell() {
-  // Shape the lower edge around the ears; the shell is deeper at the nape.
-  const geometry = new THREE.SphereGeometry(1,40,18,0,Math.PI*2,0,Math.PI*.54);
-  const positions = geometry.attributes.position;
-  for (let i=0; i<positions.count; i++) {
-    const x=positions.getX(i), y=positions.getY(i), z=positions.getZ(i);
-    const edge = 1 - THREE.MathUtils.smoothstep(y,0,.65);
-    positions.setY(i,y + edge*(.20*x*x + .15*z));
+function helmetGeometry() {
+  // A dome with a high brow cut-out: the shell covers crown, ears and nape while
+  // the lower front edge rides above the eyes. Tuned in unit space so both teams
+  // and every clone share one geometry.
+  const geometry = new THREE.SphereGeometry(1, 48, 28, 0, Math.PI * 2, 0, Math.PI * .68);
+  const position = geometry.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    let x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const front = THREE.MathUtils.smoothstep(z, 0, .92);
+    if (y < 0) y += front * (-y) * .88;
+    y *= .96;
+    if (z < 0) z *= 1.04;
+    position.setXYZ(i, x, y, z);
   }
   geometry.computeVertexNormals();
   return geometry;
 }
+
+// Every team accessory is merged into one vertex-coloured mesh per bone, so a
+// full kit costs four extra draw calls rather than a dozen.
+const gearMaterial = new THREE.MeshStandardMaterial({
+  vertexColors: true, roughness: .82, metalness: .12,
+});
+const palettes = {
+  blue: {
+    suit: 0x5a76a8, gear: 0x33445c, plate: 0x2c3d54, helmet: 0x31445e,
+    pack: 0x263648, accent: 0x3cb8e6, trim: 0x151c24, lens: 0x2c8fae,
+  },
+  red: {
+    suit: 0xd0a878, gear: 0x6e4632, plate: 0x7a3a2c, cap: 0x6b1d19,
+    pack: 0x4c3627, accent: 0xc23a2c, trim: 0x2a1c15, lens: 0xe26a44,
+    scarf: 0x9e3128,
+  },
+};
 
 export async function loadDockSoldiers() {
   const { scene } = await new GLTFLoader().loadAsync('/characters/dock-soldier.glb');
@@ -222,124 +244,229 @@ export async function loadDockSoldiers() {
       if (map) map.anisotropy = 8;
     }
   }
-  const shell = helmetShell();
-  const edgePoints = [];
-  const shellPositions = shell.attributes.position;
-  for (let i = shellPositions.count - 41; i < shellPositions.count-1; i++) {
-    edgePoints.push(new THREE.Vector3().fromBufferAttribute(shellPositions,i));
-  }
-  const binding = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edgePoints,true),48,.027,6,true);
-  const bindingMaterial = new THREE.MeshStandardMaterial({color:0x464637,roughness:.81});
   const loader = new THREE.TextureLoader();
-  const [clothColor,clothNormal]=await Promise.all(['field-ripstop.webp','field-ripstop-normal.webp']
-    .map(name=>loader.loadAsync('/materials/'+name)));
-  const helmetCover = new THREE.MeshStandardMaterial({
-    map: clothColor, normalMap:clothNormal, normalScale:new THREE.Vector2(.42,.42),
-    color:0xc0baa2, roughness:.91, side:THREE.DoubleSide,
+  const clothNormal = await loader.loadAsync('/materials/field-ripstop-normal.webp');
+  const redCapMaterial = new THREE.MeshStandardMaterial({
+    color: palettes.red.cap, roughness: .93, metalness: .02,
+    normalMap: clothNormal, normalScale: new THREE.Vector2(.32, .32),
   });
-  helmetCover.map.colorSpace = THREE.SRGBColorSpace;
-  helmetCover.map.anisotropy = 8;
-  const bounds = new THREE.Box3().setFromObject(scene, true);
-  const center = bounds.getCenter(new THREE.Vector3());
-  const scale = world.height / (bounds.max.y - bounds.min.y);
-  // Shared geometry for the stitched band, clips and rectangular front mount.
-  const helmetTrim = new THREE.MeshStandardMaterial({color:0x373a32,roughness:.71,metalness:.22});
-  const mountShape=new RoundedBoxGeometry(.46,.32,.14,2,.035);
-  const railShape=new RoundedBoxGeometry(.11,.18,.79,2,.045);
   const shadowMaterial = new THREE.MeshBasicMaterial({ map: contactMap(), transparent: true, depthWrite: false });
-  const shadowPlane = new THREE.PlaneGeometry(.89, .68);
+  const shadowPlane = new THREE.PlaneGeometry(1.04, .78);
   const rifleTemplate = rifle();
-  for(const key of ['muzzle','flash','magazine']) rifleTemplate[key].name = 'rig-' + key;
-  const teamTint = {
-    blue: new THREE.Color(0.60, 0.76, 1.0),
-    red: new THREE.Color(1.0, 0.74, 0.56),
-  };
-  const teamCover = {
-    blue: new THREE.Color(0x67839c),
-    red: new THREE.Color(0xb08460),
-  };
+  for (const key of ['muzzle', 'flash', 'magazine']) rifleTemplate[key].name = 'rig-' + key;
+
+  // Scale from the meshes that actually render: the source scene also contains
+  // headphones and a cap that are hidden, and measuring them made every soldier
+  // stand barely 1.62 m tall. The head top now lands on world.height exactly.
+  scene.updateMatrixWorld(true);
+  const visibleBounds = new THREE.Box3();
+  scene.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const name = mesh.material?.name ?? '';
+    if (name === 'HeadphonesT' || name === 'GreenCap') return;
+    visibleBounds.expandByObject(mesh, true);
+  });
+  const center = visibleBounds.getCenter(new THREE.Vector3());
+  const scale = world.height / (visibleBounds.max.y - visibleBounds.min.y);
+  // A touch of vertical stretch and lateral narrowing keeps the gear from reading
+  // as a stocky toy next to the 2.68 m containers.
+  const lateral = scale * .97;
+  const baseHeight = -visibleBounds.min.y * scale;
+
+  function prepareModel(model, team) {
+    const pal = palettes[team] ?? palettes.blue;
+    model.traverse(mesh => {
+      if (!mesh.isMesh || !mesh.material) return;
+      const name = mesh.material.name ?? '';
+      if (name === 'HeadphonesT') { mesh.visible = false; return; }
+      if (name === 'GreenCap') {
+        mesh.userData.teamCap = true;
+        if (team === 'red') {
+          mesh.material = redCapMaterial;
+          mesh.visible = true;
+        } else mesh.visible = false;
+        return;
+      }
+      if (/Head|Eye/i.test(name)) return;
+      mesh.material = mesh.material.clone();
+      if (/Pads|Puches/i.test(name)) mesh.material.color.setHex(pal.gear);
+      else if (/Plate/i.test(name)) mesh.material.color.setHex(pal.plate);
+      else mesh.material.color.setHex(pal.suit);
+    });
+  }
+
+  function applyTransform(model) {
+    model.scale.set(lateral, scale, lateral);
+    model.position.set(-center.x * lateral, baseHeight, -center.z * lateral);
+    model.updateMatrixWorld(true);
+  }
+
+  function buildKit(model, team, cap) {
+    const pal = palettes[team] ?? palettes.blue;
+    const groups = new Map();
+    const find = name => model.getObjectsByProperty('isBone', true).find(bone => bone.name.includes(name));
+    const add = (bone, geometry, color, position, rotation = [0, 0, 0], size = [1, 1, 1]) => {
+      if (!bone) return;
+      const list = groups.get(bone) ?? [];
+      const geo = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+      geo.deleteAttribute('uv');
+      geo.deleteAttribute('uv1');
+      geo.deleteAttribute('tangent');
+      const turn = rotation.isQuaternion ? rotation
+        : new THREE.Quaternion().setFromEuler(new THREE.Euler(rotation[0], rotation[1], rotation[2]));
+      geo.applyMatrix4(new THREE.Matrix4().compose(
+        new THREE.Vector3(position[0], position[1], position[2]), turn,
+        new THREE.Vector3(size[0], size[1], size[2]),
+      ));
+      const count = geo.attributes.position.count;
+      const colors = new Float32Array(count * 3);
+      const tint = new THREE.Color(color);
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = tint.r;
+        colors[i * 3 + 1] = tint.g;
+        colors[i * 3 + 2] = tint.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      list.push(geo);
+      groups.set(bone, list);
+    };
+
+    const head = find('Head_');
+    const spine2 = find('Spine2_');
+    if (head && cap) {
+      const box = new THREE.Box3().setFromObject(cap, true);
+      const capCenter = box.getCenter(new THREE.Vector3());
+      const cy = box.max.y - .078;
+      if (team === 'blue') {
+        // Boarding helmet: full shell, rails, NVG mount and stowed goggles.
+        add(head, helmetGeometry(), pal.helmet, [capCenter.x, cy, capCenter.z], [0, 0, 0], [.132, .13, .15]);
+        add(head, new RoundedBoxGeometry(.016, .026, .10, 1, .008), pal.trim,
+          [capCenter.x - .128, cy + .01, capCenter.z], [0, 0, .06]);
+        add(head, new RoundedBoxGeometry(.016, .026, .10, 1, .008), pal.trim,
+          [capCenter.x + .128, cy + .01, capCenter.z], [0, 0, -.06]);
+        add(head, new RoundedBoxGeometry(.055, .052, .05, 2, .012), pal.trim,
+          [capCenter.x, cy + .078, capCenter.z + .135], [.12, 0, 0]);
+        add(head, new RoundedBoxGeometry(.235, .055, .035, 2, .014), pal.trim,
+          [capCenter.x, cy - .012, capCenter.z + .132], [.06, 0, 0]);
+        add(head, new RoundedBoxGeometry(.178, .034, .018, 2, .008), pal.lens,
+          [capCenter.x, cy - .012, capCenter.z + .153], [.06, 0, 0]);
+        add(head, new RoundedBoxGeometry(.12, .026, .012, 1, .005), pal.accent,
+          [capCenter.x, cy + .048, capCenter.z - .150]);
+        for (const side of [-1, 1]) {
+          add(head, new RoundedBoxGeometry(.016, .15, .012, 1, .005), pal.trim,
+            [capCenter.x + side * .112, cy - .085, capCenter.z + .028], [0, 0, -side * .10]);
+        }
+      }
+    }
+    if (team === 'blue' && spine2) {
+      // Armoured radio pack and antenna: the heavy silhouette reads at range.
+      add(spine2, new RoundedBoxGeometry(.32, .35, .15, 2, .04), pal.pack, [0, 1.33, -.25]);
+      add(spine2, new RoundedBoxGeometry(.26, .09, .155, 2, .025), pal.trim, [0, 1.51, -.25]);
+      add(spine2, new RoundedBoxGeometry(.10, .035, .012, 1, .005), pal.accent, [0, 1.43, -.332]);
+      add(spine2, new RoundedBoxGeometry(.07, .085, .012, 1, .006), pal.accent, [-.10, 1.44, .215], [0, 0, .05]);
+      add(spine2, new THREE.CylinderGeometry(.009, .007, .48, 6), pal.trim, [.13, 1.63, -.28], [0, 0, .03]);
+      add(spine2, new THREE.SphereGeometry(.022, 8, 6), pal.accent, [.13, 1.87, -.28]);
+    }
+    if (team === 'red') {
+      // Light mercenary: soft cap and scarf. No helmet or hard shell.
+      const neck = find('Neck_');
+      if (neck) {
+        const neckPoint = neck.getWorldPosition(new THREE.Vector3());
+        add(neck, new THREE.TorusGeometry(1, .22, 8, 28), pal.scarf,
+          [neckPoint.x, neckPoint.y + .015, neckPoint.z], [Math.PI / 2, 0, 0], [.086, .086, .086]);
+      }
+      if (spine2) {
+        add(spine2, new RoundedBoxGeometry(.07, .085, .014, 1, .006), pal.accent,
+          [-.10, 1.43, .215], [0, 0, .04]);
+      }
+    }
+    for (const side of ['Left', 'Right']) {
+      const upper = find(side + 'Arm_'), fore = find(side + 'ForeArm_');
+      if (!upper || !fore) continue;
+      const a = upper.getWorldPosition(new THREE.Vector3());
+      const b = fore.getWorldPosition(new THREE.Vector3());
+      const direction = b.clone().sub(a).normalize();
+      const middle = a.clone().lerp(b, .58);
+      const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+      add(upper, new THREE.CylinderGeometry(1, 1, 1, 18, 1, true), pal.accent,
+        [middle.x, middle.y, middle.z], turn, [.058, .08, .058]);
+    }
+
+    const kit = [];
+    for (const [bone, geometries] of groups) {
+      const geometry = mergeGeometries(geometries, false);
+      for (const geo of geometries) geo.dispose();
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(geometry, gearMaterial);
+      mesh.updateMatrixWorld(true);
+      bone.attach(mesh);
+      mesh.updateMatrix();
+      kit.push({ bone: bone.name, object: mesh });
+    }
+    return kit;
+  }
+
+  function buildModel(team) {
+    const model = clone(scene);
+    prepareModel(model, team);
+    applyTransform(model);
+    const cap = model.getObjectsByProperty('isMesh', true).find(mesh => mesh.userData.teamCap);
+    return { model, kit: buildKit(model, team, cap) };
+  }
+  // Build one reference kit per team, then share its merged geometry and local
+  // transforms across every actor. This keeps the countdown prewarm cheap.
+  const prototypes = { blue: buildModel('blue'), red: buildModel('red') };
+
   function createSoldier(shotgun = null, team = 'red') {
     const root = new THREE.Group();
     const model = clone(scene);
-    const tint = teamTint[team] ?? teamTint.blue;
-    // Clone fabrics per soldier so the two teams read differently at distance
-    // without tinting faces, hands or the weapon.
-    model.traverse(mesh => {
-      if (!mesh.isMesh || !mesh.material || /Head|Eye/i.test(mesh.material.name)) return;
-      mesh.material = mesh.material.clone();
-      if (/Pads|Puches|Plate|Mil_Suit_R5$|Mil_Suit_R5\./i.test(mesh.material.name)) {
-        mesh.material.color.multiply(tint);
-      }
-    });
-    model.scale.multiplyScalar(scale);
-    model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
-    const baseHeight = model.position.y;
+    prepareModel(model, team);
+    applyTransform(model);
+    const source = prototypes[team] ?? prototypes.blue;
+    for (const { bone, object } of source.kit) {
+      const target = model.getObjectsByProperty('isBone', true).find(item => item.name === bone);
+      if (target) target.add(object.clone());
+    }
     const body = new THREE.Group();
     body.add(model);
     const group = rifleTemplate.group.clone();
-    const weapon = {group,muzzle:group.getObjectByName('rig-muzzle'),flash:group.getObjectByName('rig-flash'),
-      magazine:group.getObjectByName('rig-magazine')};
-    if(shotgun){
-      for(const part of weapon.group.children) if(part!==weapon.muzzle) part.visible=false;
+    const weapon = {
+      group, muzzle: group.getObjectByName('rig-muzzle'), flash: group.getObjectByName('rig-flash'),
+      magazine: group.getObjectByName('rig-magazine'),
+    };
+    if (shotgun) {
+      for (const part of weapon.group.children) if (part !== weapon.muzzle) part.visible = false;
       weapon.group.add(shotgun);
-      weapon.group.userData.weapon=shotgun.userData.weapon;
+      weapon.group.userData.weapon = shotgun.userData.weapon;
       weapon.muzzle.position.fromArray(shotgun.userData.weapon?.muzzle ?? rifleAnchors.muzzle);
     }
     body.add(weapon.group);
     root.add(body);
     root.updateMatrixWorld(true);
-    const cap = model.getObjectsByProperty('isMesh',true).find(mesh => mesh.material.name === 'GreenCap');
-    const head = model.getObjectsByProperty('isBone',true).find(b => b.name.includes('Head_'));
-    if (cap && head) {
-      const bounds = new THREE.Box3().setFromObject(cap,true);
-      const center = bounds.getCenter(new THREE.Vector3());
-      const size = bounds.getSize(new THREE.Vector3());
-      const cover = helmetCover.clone();
-      cover.color.lerp(teamCover[team] ?? teamCover.blue, .82);
-      const helmet = new THREE.Mesh(shell,cover);
-      const band = bindingMaterial.clone();
-      band.color.set(team === 'red' ? 0xe06a4c : 0x4d9de0);
-      band.emissive?.set(team === 'red' ? 0x38130b : 0x08243d);
-      helmet.add(new THREE.Mesh(binding, band));
-      const mount=new THREE.Mesh(mountShape,helmetTrim);
-      mount.position.set(0,.35,.86);
-      mount.rotation.x=-.24;
-      helmet.add(mount);
-      for(const side of [-1,1]){
-        const rail=new THREE.Mesh(railShape,helmetTrim);
-        rail.position.set(side*.88,.06,-.03);
-        rail.rotation.z=side*.09;
-        helmet.add(rail);
-      }
-      helmet.scale.set(size.x*.59,.090,size.z*.45);
-      helmet.position.set(center.x,bounds.max.y-.066,center.z-size.z*.045);
-      root.add(helmet);
-      head.attach(helmet);
-      head.scale.multiplyScalar(.965);
-      cap.visible = false;
-    }
     const shadow = new THREE.Mesh(shadowPlane, shadowMaterial);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = -.009;
     root.add(shadow);
     const pose = createRig(model, root);
-    const fold = model.getObjectsByProperty('isBone',true)
-      .filter(b=>/Spine1_|Head_|(?:Right|Left)(?:Leg_|ForeArm_)/.test(b.name))
-      .map(b=>({bone:b,start:b.quaternion.clone(),
-        bend:b.name.includes('Leg_') ? .46 : b.name.includes('ForeArm_') ? -.30 : .20,
-        kind:b.name.includes('Leg_') ? 'leg' : b.name.includes('ForeArm_') ? 'arm' : b.name.includes('Head_') ? 'head' : 'spine'}));
-    const headBone = fold.find(joint=>joint.kind === 'head')?.bone;
+    const fold = model.getObjectsByProperty('isBone', true)
+      .filter(b => /Spine1_|Head_|(?:Right|Left)(?:Leg_|ForeArm_)/.test(b.name))
+      .map(b => ({
+        bone: b, start: b.quaternion.clone(),
+        bend: b.name.includes('Leg_') ? .46 : b.name.includes('ForeArm_') ? -.30 : .20,
+        kind: b.name.includes('Leg_') ? 'leg' : b.name.includes('ForeArm_') ? 'arm' : b.name.includes('Head_') ? 'head' : 'spine',
+      }));
+    const headBone = fold.find(joint => joint.kind === 'head')?.bone;
     const fallPoint = new THREE.Vector3();
-    let falling=false;
+    let falling = false;
     const fallClip = soldierFall.sampler(), fallFrame = [];
     return {
       root,
       muzzle: weapon.muzzle,
       showFlash(visible) { weapon.flash.visible = visible; },
       reset() {
-        if(falling) for(const {bone,start} of fold) bone.quaternion.copy(start);
-        falling=false;
-        model.position.x=-center.x*scale;
+        if (falling) for (const { bone, start } of fold) bone.quaternion.copy(start);
+        falling = false;
+        model.position.x = -center.x * lateral;
         body.position.set(0, 0, 0);
         body.rotation.set(0, 0, 0);
         model.position.y = baseHeight;
@@ -347,30 +474,23 @@ export async function loadDockSoldiers() {
       },
       get fallAngle() { return body.rotation.x; },
       fall(amount, sign, variant = 0) {
-        if(!falling) for(const joint of fold) joint.start.copy(joint.bone.quaternion);
-        falling=true;
+        if (!falling) for (const joint of fold) joint.start.copy(joint.bone.quaternion);
+        falling = true;
         const t = THREE.MathUtils.clamp(amount, 0, 1);
-        const [pitch,roll,twist,foldWeight,height] = fallClip(t, fallFrame);
-        // Shoulder contact runs a short damped bounce; the body then settles. The old
-        // pose reached the ground and froze, which read as an animation rather than a
-        // body running out of momentum.
+        const [pitch, roll, twist, foldWeight, height] = fallClip(t, fallFrame);
         const impact = THREE.MathUtils.smoothstep(t, .58, .74);
         const settle = Math.exp(-Math.max(0, t - .60) * 7.5);
         const bounce = Math.sin(Math.max(0, t - .60) * 25) * settle * .065;
-        // A shoulder-first hit slides less than the heavier forward slump.
         const slide = THREE.MathUtils.smoothstep(t, .58, .96) * (.14 + (variant === 2 ? .10 : 0));
         for (let i = 0; i < fold.length; i++) {
-          const {bone,start,bend,kind} = fold[i];
+          const { bone, start, bend, kind } = fold[i];
           bone.quaternion.copy(start);
-          // Limbs lag the torso and keep a little swing after it stops.
           const lag = Math.sin(Math.min(1, t * 2.2) * Math.PI) * (1 - t * .5);
           const flail = Math.sin(t * 9 + i * 1.7) * .07 * (1 - impact);
           bone.rotateX(bend * foldWeight + flail + lag * (kind === 'leg' ? .12 : .05));
           if (kind === 'arm') bone.rotateY(sign * t * .22 * (1 - impact * .5));
           if (kind === 'head') bone.rotateZ(-sign * t * .06);
         }
-        // Three crumple profiles keep repeated deaths from looking cloned:
-        // straight back, a shoulder-first twist, and a heavier forward slump.
         const pitchScale = variant === 1 ? .82 : variant === 2 ? 1.12 : 1;
         const twistScale = variant === 1 ? 1.35 : variant === 2 ? .78 : 1;
         const rollScale = variant === 1 ? 1.18 : variant === 2 ? .9 : 1;
@@ -378,43 +498,43 @@ export async function loadDockSoldiers() {
         body.position.set(-sign * slide * .16, height * (variant === 1 ? .94 : 1), -slide);
         model.position.y = baseHeight;
         weapon.flash.visible = false;
-        // Ground contact: the helmet must not sink through the deck when the bounce
-        // lands the body flat. Only a few actors are falling at once, so this is cheap.
         if (headBone) {
           root.updateMatrixWorld(true);
           headBone.getWorldPosition(fallPoint);
-          const lift = .12 - fallPoint.y;
+          const lift = .14 - fallPoint.y;
           if (lift > 0) body.position.y += lift;
         }
       },
-      pose(gait, moving, crouch, pitch, recoil, flinch = 0, side = 1, travelX=0, travelZ=1, cycleLength=1.28, ready=1, reload=0, zone='body', time=0) {
-        const breath=Math.sin(time*2.15 + gait*.13);
-        const idle=breath*(1-moving);
+      pose(gait, moving, crouch, pitch, recoil, flinch = 0, side = 1, travelX = 0, travelZ = 1, cycleLength = 1.28, ready = 1, reload = 0, zone = 'body', time = 0) {
+        const breath = Math.sin(time * 2.15 + gait * .13);
+        const idle = breath * (1 - moving);
         const armHit = zone === 'arm' || zone === 'shoulder';
         body.rotation.x = -(armHit ? .05 : .16) * flinch;
-        weapon.magazine.position.y = rifleAnchors.magazine[1] - .13*Math.sin(Math.PI*reload);
-        const lateral = moving * travelX;
-        body.rotation.z = side * .12 * flinch - lateral * .085;
-        body.rotation.y = -.18 * lateral + (armHit ? side*.22*flinch : 0);
+        weapon.magazine.position.y = rifleAnchors.magazine[1] - .13 * Math.sin(Math.PI * reload);
+        const lateralStep = moving * travelX;
+        body.rotation.z = side * .12 * flinch - lateralStep * .085;
+        body.rotation.y = -.18 * lateralStep + (armHit ? side * .22 * flinch : 0);
         body.rotation.x += .045 * moving - .045 * recoil;
-        // Riposte's procedural support-leg shift and bob, retargeted to the GLB's pelvis.
         const mid = gait - .52 * Math.PI;
         const rise = (Math.cos(2 * mid) * .022 * (1 - .4 * ready) - .02 - .035 * ready) * moving;
         body.rotation.z -= Math.cos(mid) * .045 * moving;
-        model.position.y = baseHeight - .021 - crouch * world.rigCrouch + rise + .006*idle;
-        const step = Math.sin(gait)*moving;
-        weapon.group.position.set(-.145+.021*step,world.shoulder-crouch*world.rigCrouch+rise*.75+.007*idle,
-          .135-recoil*.049+.014*Math.cos(2*gait)*moving);
+        model.position.y = baseHeight - .021 - crouch * world.rigCrouch + rise + .006 * idle;
+        const step = Math.sin(gait) * moving;
+        weapon.group.position.set(-.145 + .021 * step, world.shoulder - crouch * world.rigCrouch + rise * .75 + .007 * idle,
+          .145 - recoil * .049 + .014 * Math.cos(2 * gait) * moving);
         const low = 1 - ready;
         weapon.group.position.y -= low * .17;
-        weapon.group.rotation.set(pitch + low * .48 + recoil * .09 + .028*step + .009*idle, crouch * .05 + lateral * .18 - .046*step, -.07 - low * .12 + .036*step + (armHit ? side*.23*flinch : 0) + .28*Math.sin(Math.PI*reload));
-        model.position.x = -center.x * scale - Math.cos(mid) * .02 * moving * (1 - crouch * .5);
+        weapon.group.rotation.set(pitch + low * .48 + recoil * .09 + .028 * step + .009 * idle,
+          crouch * .05 + lateralStep * .18 - .046 * step,
+          -.07 - low * .12 + .036 * step + (armHit ? side * .23 * flinch : 0) + .28 * Math.sin(Math.PI * reload));
+        model.position.x = -center.x * lateral - Math.cos(mid) * .02 * moving * (1 - crouch * .5);
 
-        pose(weapon.group, gait, moving, crouch, pitch, travelX, travelZ, cycleLength, reload, zone === 'head' ? flinch : 0, ready, breath, recoil);
+        pose(weapon.group, gait, moving, crouch, pitch, travelX, travelZ, cycleLength, reload,
+          zone === 'head' ? flinch : 0, ready, breath, recoil);
       },
     };
   }
-  const soldiers = Array.from({length:3}, () => createSoldier());
+  const soldiers = Array.from({ length: 3 }, () => createSoldier());
   soldiers.createSoldier = createSoldier;
   return soldiers;
 }

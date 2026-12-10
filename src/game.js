@@ -46,6 +46,11 @@ const action = document.querySelector('#action');
 const settlement = document.querySelector('#settlement');
 const settlementTitle = document.querySelector('#settlement-title');
 const settlementReason = document.querySelector('#settlement-reason');
+const settlementKicker = document.querySelector('#settle-kicker');
+const settlementMark = document.querySelector('#settle-watermark');
+const settlementMode = document.querySelector('#settle-mode');
+const settlementClock = document.querySelector('#settle-clock');
+const settlementGrade = document.querySelector('#settle-grade');
 const nextRound = document.querySelector('#next-round');
 const settlementError = document.querySelector('#settlement-error');
 const finalStats = ['score', 'hits', 'shots', 'accuracy']
@@ -65,6 +70,9 @@ const armorValue = document.querySelector('#armor-value');
 const reloadHint = document.querySelector('#reload-hint');
 const ammoMode = document.querySelector('#ammo-mode');
 const leaveMission = document.querySelector('#leave-mission');
+const exitConfirm = document.querySelector('#exit-confirm');
+const exitCancel = document.querySelector('#exit-cancel');
+const exitAccept = document.querySelector('#exit-accept');
 const damageFx = document.querySelector('#damage');
 const reserveLabel = document.querySelector('#reserve');
 const ammoLabel = document.querySelector('#ammo');
@@ -191,7 +199,7 @@ export async function startGame(settings, progress) {
   const weaponView = new THREE.Group();
   weaponView.add(blaster);
   camera.add(weaponView);
-  const viewmodelLight = new THREE.PointLight(0xd7e6f1, quality.lighting ? .32 : 0, 1.25);
+  const viewmodelLight = new THREE.PointLight(0xd7e6f1, quality.lighting ? .18 : 0, 1.25);
   viewmodelLight.position.set(-0.20, 0.13, -0.32);
   // The mirror camera does not enable this layer, so reflections stay free of the
   // studio key that lights the first-person weapon.
@@ -202,15 +210,15 @@ export async function startGame(settings, progress) {
   // A dedicated three-point rig for the first-person weapon and hands. These lights
   // live on their own layer, so the mirror keeps its own daylight; the killer replay
   // camera enables the same layer so both cameras compile the same light configuration.
-  const weaponKey = new THREE.PointLight(0xfff2dd, quality.lighting ? .50 : 0, 1.20, 2);
+  const weaponKey = new THREE.PointLight(0xfff2dd, quality.lighting ? .30 : 0, 1.20, 2);
   weaponKey.position.set(-.27, .17, -.22);
   weaponKey.layers.set(weaponLightLayer);
   camera.add(weaponKey);
-  const weaponFill = new THREE.PointLight(0xb9d6ee, quality.lighting ? .24 : 0, 1.30, 2);
+  const weaponFill = new THREE.PointLight(0xb9d6ee, quality.lighting ? .14 : 0, 1.30, 2);
   weaponFill.position.set(.29, .015, -.34);
   weaponFill.layers.set(weaponLightLayer);
   camera.add(weaponFill);
-  const weaponRim = new THREE.PointLight(0xffd3a2, quality.lighting ? .30 : 0, 1.05, 2);
+  const weaponRim = new THREE.PointLight(0xffd3a2, quality.lighting ? .18 : 0, 1.05, 2);
   weaponRim.position.set(.02, .17, -.62);
   weaponRim.layers.set(weaponLightLayer);
   camera.add(weaponRim);
@@ -219,17 +227,17 @@ export async function startGame(settings, progress) {
   // as a light source reflected on the steel.
   // A soft front fill reads the flats of the receiver without bleaching the
   // blued steel to chrome.
-  const weaponFace = new THREE.PointLight(0xffe7cc, quality.lighting ? .12 : 0, 1.55, 2);
+  const weaponFace = new THREE.PointLight(0xffe7cc, quality.lighting ? .08 : 0, 1.55, 2);
   weaponFace.position.set(.055, .020, -.235);
   weaponFace.layers.set(weaponLightLayer);
   camera.add(weaponFace);
   RectAreaLightUniformsLib.init();
-  const weaponSoftbox = new THREE.RectAreaLight(0xfff1dc, 2.7, .55, .30);
+  const weaponSoftbox = new THREE.RectAreaLight(0xfff1dc, .55, .55, .30);
   weaponSoftbox.position.set(-.28, .30, -.28);
   weaponSoftbox.lookAt(0, 0, -.52);
   weaponSoftbox.layers.set(weaponLightLayer);
   camera.add(weaponSoftbox);
-  const weaponSoftboxCool = new THREE.RectAreaLight(0xc9e0ff, 1.1, .30, .20);
+  const weaponSoftboxCool = new THREE.RectAreaLight(0xc9e0ff, .25, .30, .20);
   weaponSoftboxCool.position.set(.44, .10, -.30);
   weaponSoftboxCool.lookAt(0, 0, -.52);
   weaponSoftboxCool.layers.set(weaponLightLayer);
@@ -315,7 +323,10 @@ export async function startGame(settings, progress) {
   const boxHit = { object: hitObject, point: impactRayPoint, normal: hitNormal, distance: 0 };
   const targetSphere = new THREE.Sphere(target.position, .52);
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -ground.position.y);
-  const shotBoxes = obstacles.map(bounds => ({ bounds, surface: bounds.surface ?? 'metal' }));
+  // Chain-link runs stay solid for movement but let bullets and grenades pass
+  // through their visible gaps; only true solid volumes occlude a shot.
+  const shotBoxes = obstacles.filter(bounds => bounds.shots !== false)
+    .map(bounds => ({ bounds, surface: bounds.surface ?? 'metal' }));
   const targetHitPoint = new THREE.Vector3();
   const baseObstacleCount = obstacles.length;
   const baseShotBoxCount = shotBoxes.length;
@@ -334,7 +345,6 @@ export async function startGame(settings, progress) {
   }, refillReserves, () => random(), soldiers, dock.concrete);
   const guide = createMissionGuide(mission, obstacles);
   const pelletRay = new THREE.Ray();
-  const aimPoint = new THREE.Vector3();
   const cameraRight = new THREE.Vector3(), cameraUp = new THREE.Vector3();
   const targetContact = { object: { userData: { surface: 'metal' } },
     point: targetHitPoint, normal: new THREE.Vector3() };
@@ -347,10 +357,14 @@ export async function startGame(settings, progress) {
   let renderKillerView;
   let nextMissionWeapon = '';
   let deathTransition = null;
+  // Incremented on every death and every skip, so a killcam scheduled for one
+  // death can never open after the player already skipped it.
+  let deathSequence = 0;
   const sampleFall = firstPersonFall.sampler();
   const fallFrame = [];
   function beginDeath(clip, side) {
     clearControls();
+    deathSequence++;
     throwAction = null;
     cancelThrow();
     resetThrowables();
@@ -365,13 +379,14 @@ export async function startGame(settings, progress) {
     flash.setStrength(0);
     flash.clearSmoke();
     range.classList.add('player-falling');
-    battleHud.showDeath();
+    battleHud.showDeath(clip);
     needsRender = true;
   }
 
   function updateDeath(now) {
     if (!deathTransition) return;
     const death = deathTransition;
+    const sequence = deathSequence;
     const age = (now - death.started) / 1000;
     if (age >= firstPersonFall.duration + .09) {
       deathTransition = null;
@@ -381,6 +396,9 @@ export async function startGame(settings, progress) {
       range.classList.remove('player-falling');
       if (death.outcome) finish(death.outcome);
       else requestAnimationFrame(() => {
+        // The player may have skipped during the fall; do not open the killcam
+        // after they already asked to move on.
+        if (sequence !== deathSequence) return;
         battleHud.startKillcam(typeof death.clip === 'function' ? death.clip() : death.clip);
         needsRender = true;
       });
@@ -394,6 +412,31 @@ export async function startGame(settings, progress) {
     blaster.rotation.x -= gunDrop * .65;
     blaster.rotation.z -= gunDrop * death.side * .38;
     poseReload(reloadProgress, aim, 0, elapsed / 1000);
+  }
+  // F / Space skips the whole death sequence, including the fall before the
+  // killcam exists. Previously those keys were ignored while falling, which
+  // read as the game hanging at the black/fallen camera.
+  function skipDeathSequence() {
+    if (deathTransition) {
+      const death = deathTransition;
+      deathTransition = null;
+      deathSequence++;
+      battleHud.hideDeath();
+      range.classList.remove('player-falling');
+      if (death.outcome) {
+        finish(death.outcome);
+      } else if (activeMode === 'battle' && battle) {
+        // Clear the respawn deferral immediately; the next simulation tick puts
+        // the player back on the deck with the normal spawn transition.
+        battle.player.reviveAt = Math.min(battle.player.reviveAt ?? 0, battle.match.time);
+      }
+      needsRender = true;
+      return;
+    }
+    if (battleHud.watchingKillcam) {
+      battleHud.close();
+      needsRender = true;
+    }
   }
   if (selectedMode !== 'training' || debugEnabled) {
     const replayGun = await createViewmodel(primary, true);
@@ -470,6 +513,21 @@ export async function startGame(settings, progress) {
         }
         if (e.type === 'kill') {
           const killer = battle.match.actors[e.actor];
+          if (e.value?.grenade) {
+            const victim = battle.match.actors[e.target];
+            if (victim) {
+              // A second, smaller detonation on the body reads as the charge
+              // finishing the target rather than a stray distant explosion.
+              explosions.burst(new THREE.Vector3(victim.x, .85, victim.z), .55);
+            }
+            if (e.actor === 0) {
+              hit.dataset.result = 'grenade-kill';
+              hitUntil = elapsed + 460;
+              hit.getAnimations().forEach(animation => animation.cancel());
+              hit.animate([{scale:1.9},{scale:1}],{duration:260,easing:'ease-out'});
+              battleHud.callout('高爆手雷 · 目标清除');
+            }
+          }
           if (killer && killer.id !== 0 && killer.team === battle.player.team) {
             battleHud.callout(killer.name + '：目标清除');
             if (killer.stats.streak > 1 && killer.stats.streak % 3 === 0) {
@@ -551,6 +609,7 @@ export async function startGame(settings, progress) {
   let grounded = true;
   let verticalSpeed = 0;
   let state = 'ready';
+  let exitConfirmPending = false;
   let activeMode = selectedMode;
   let activeDifficulty = selectedDifficulty;
   let elapsed = 0;
@@ -819,6 +878,17 @@ let shellsInserted = 0;
     rebuildHeldKeys();
     refreshKeybinds();
   });
+  function showExitConfirm() {
+    exitConfirm.hidden = false;
+    exitCancel.focus({ preventScroll: true });
+  }
+  function hideExitConfirm() {
+    exitConfirm.hidden = true;
+  }
+  leaveMission.addEventListener('click', showExitConfirm);
+  exitCancel.addEventListener('click', hideExitConfirm);
+  exitAccept.addEventListener('click', () => { window.location.assign('./'); });
+  exitConfirm.addEventListener('click', event => { if (event.target === exitConfirm) hideExitConfirm(); });
   pauseSettings.hidden = false;
 
   function updateAmmo() {
@@ -950,7 +1020,7 @@ let shellsInserted = 0;
       explosions.burst(new THREE.Vector3(x, y, z), .5);
       shakeTrauma = Math.min(1, shakeTrauma + .95 * Math.max(0, 1 - distance / 34));
       playSound('grenade-blast', 1.15 / (1 + distance * .08), pan, 1, false, { x, y, z });
-      if (activeMode === 'battle') battle?.explode(x, y, z, 6.4, 135, owner);
+      if (activeMode === 'battle') battle?.explode(x, y, z, 8.5, 210, owner);
     } else if (kind === 'smoke') {
       playSound('smoke-hiss', .75 / (1 + distance * .1), pan, 1, false, { x, y, z });
     }
@@ -1155,7 +1225,7 @@ let shellsInserted = 0;
   }
 
   function canStandAt(x, z, feet = 0, head = standingHeight + .08) {
-    return (activeMode !== 'battle' || !battle?.match.actors.some(a=>a.id && a.alive && feet < a.y+.1 && Math.hypot(x-a.x,z-a.z)<.52))
+    return (activeMode !== 'battle' || !battle?.match.actors.some(a=>a.id && a.alive && feet < a.y+.1 && Math.hypot(x-a.x,z-a.z)<.4))
       && (!mission.active || !mission.blocksPlayer(x, z, feet))
       && obstacles.every(({ min, max }) => head <= min.y || feet >= max.y ||
       x <= min.x - playerRadius || x >= max.x + playerRadius ||
@@ -1307,6 +1377,29 @@ let shellsInserted = 0;
     const ratio = shots ? confirmedHits / shots : 0;
     const accuracy = shots ? (100 * ratio).toFixed(1) + '%' : '—';
     settlement.dataset.outcome = outcome;
+    const battleResult = activeMode === 'battle' ? battle.match?.result : null;
+    const tone = activeMode === 'battle'
+      ? battleResult === 'blue' ? 'team-blue' : battleResult === 'draw' ? 'draw' : 'defeat'
+      : outcome === 'won' ? 'win' : outcome === 'dead' ? 'defeat' : outcome === 'timeout' ? 'warn' : 'win';
+    settlement.dataset.tone = tone;
+    settlementGrade.hidden = true;
+    const briefing = activeMode === 'battle'
+      ? { kicker: 'MATCH COMPLETE / 比赛结束', mark: 'MATCH' }
+      : activeMode === 'training'
+        ? { kicker: 'TRAINING COMPLETE / 训练结算', mark: 'SUMMARY' }
+        : outcome === 'won'
+          ? { kicker: 'OPERATION COMPLETE / 撤离成功', mark: 'EXFIL' }
+          : outcome === 'dead'
+            ? { kicker: 'OPERATIVE KIA / 行动终止', mark: 'KIA' }
+            : { kicker: 'OPERATION FAILED / 行动超时', mark: 'TIMEOUT' };
+    settlementKicker.textContent = briefing.kicker;
+    settlementMark.textContent = briefing.mark;
+    settlementMode.textContent = activeMode === 'battle'
+      ? (battle.match?.hardpoint ? '热点争夺 · 码头' : '团队竞技 · 码头')
+      : activeMode === 'mission' ? '码头撤离 · 单人行动' : '60 秒训练';
+    settlementClock.textContent = new Date().toLocaleTimeString('zh-CN', {
+      hour12: false, hour: '2-digit', minute: '2-digit',
+    });
     settlementReason.hidden = outcome !== 'timeout';
     if(activeMode === 'battle') {
       deathTransition = null;
@@ -1322,6 +1415,8 @@ let shellsInserted = 0;
       }
       const report = mission.record(ratio);
       const stats = mission.snapshot(player);
+      settlementGrade.querySelector('b').textContent = report.rank;
+      settlementGrade.hidden = !report.rank || report.rank === '—';
       settlementTitle.textContent = outcome === 'won' ? '撤离成功'
         : outcome === 'dead' ? '行动失败 · 阵亡' : '任务失败 · 超时';
       if (outcome === 'timeout') {
@@ -1392,14 +1487,11 @@ let shellsInserted = 0;
     // Resolve the shot before adding its recoil to the current aim.
     playSound(shotSound(weaponId),1,0,1,true);
     camera.updateMatrixWorld(true);
+    // Hit-scan from the eye, not the muzzle. Re-originating at the muzzle made
+    // the gun clip its own cover when peeking: the camera saw open air, but the
+    // corrected ray started behind the wall and the shot was eaten by geometry.
+    // The tracer still leaves the muzzle through impacts.launch().
     ray.setFromCamera(center, camera);
-    const sightLimit = staticHit(ray.ray)?.distance ?? 40;
-    const aimDistance = activeMode === 'battle' ? battle.aimDistance(battle.player,ray.ray,sightLimit)
-      : activeMode === 'training' && ray.ray.intersectSphere(targetSphere,targetHitPoint)
-        ? Math.min(sightLimit,ray.ray.origin.distanceTo(targetHitPoint)) : mission.active ? mission.aimDistance(ray.ray,sightLimit) : sightLimit;
-    ray.ray.at(aimDistance,aimPoint);
-    flash.muzzle.getWorldPosition(ray.ray.origin);
-    ray.ray.direction.subVectors(aimPoint,ray.ray.origin).normalize();
     if (activeMode === 'battle') {
       battle.player.weapon=weaponId;
       battle.beginShot(battle.player);
@@ -1522,6 +1614,13 @@ let shellsInserted = 0;
     battleHud?.board(false);
   }
   canvas.addEventListener('contextmenu', event => event.preventDefault());
+  // If pointer lock was dropped during death we keep the match running so the
+  // killcam cannot freeze behind the pause menu. One click on the canvas relocks.
+  canvas.addEventListener('click', () => {
+    if (state !== 'playing' || document.pointerLockElement === canvas
+        || deathTransition || battleHud?.watchingKillcam) return;
+    try { void canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* retry next click */ }
+  });
   window.addEventListener('mousedown', event => {
     if (deathTransition || battleHud?.watchingKillcam) return;
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
@@ -1640,6 +1739,8 @@ let shellsInserted = 0;
       accumulator = 0;
       overlay.hidden = true;
       leaveMission.hidden = true;
+      exitConfirmPending = false;
+      hideExitConfirm();
       if (audio) {
         if (audio.state === 'suspended') void audio.resume().catch(() => {});
         if (!sound) {
@@ -1652,12 +1753,27 @@ let shellsInserted = 0;
         sound.startMusic();
       }
     } else if (state === 'playing' && !simulatedInput) {
+      // Pointer lock can drop exactly when the death sequence opens (browser
+      // focus change, an early Esc, fullscreen transition). Opening the pause
+      // menu on top of the fall/killcam left the match stuck behind an overlay,
+      // so treat it as a skip and keep the match alive instead.
+      if (deathTransition || battleHud?.watchingKillcam
+          || (activeMode === 'battle' && battle && !battle.player.alive)) {
+        skipDeathSequence();
+        needsRender = true;
+        void syncKeyboardLock();
+        return;
+      }
       clearControls();
       state = 'paused';
       sound?.stopMusic();
       showMenu(activeMode === 'battle' ? '比赛暂停' : mission.active ? '行动暂停' : '训练暂停', '继续');
       overlay.hidden = false;
       leaveMission.hidden = false;
+      if (exitConfirmPending) {
+        exitConfirmPending = false;
+        showExitConfirm();
+      }
       needsRender = true;
     }
     void syncKeyboardLock();
@@ -1696,15 +1812,20 @@ let shellsInserted = 0;
   rebuildHeldKeys();
   window.addEventListener('keydown', event => {
     if (keybindListening) return;
+    if (event.code === 'Escape' && !exitConfirm.hidden) {
+      event.preventDefault();
+      hideExitConfirm();
+      return;
+    }
     if (!event.ctrlKey && !event.altKey && !event.metaKey && battleHud?.selectLoadoutKey(event.code)) {
       event.preventDefault();
       return;
     }
     if (deathTransition || battleHud?.watchingKillcam) {
       event.preventDefault();
-      if (!deathTransition && event.code === 'KeyF' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        battleHud.close();
-        needsRender = true;
+      if ((event.code === 'KeyF' || event.code === 'Space') && !event.repeat
+          && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        skipDeathSequence();
       }
       return;
     }
@@ -1712,6 +1833,10 @@ let shellsInserted = 0;
     // Consume key defaults even in windowed mode when the browser delivers the event.
     event.preventDefault();
     if (event.code === 'Escape') {
+      // Esc asks before leaving the match: closing pointer lock opens the pause
+      // surface, then the matching confirmation panel takes focus. The pause
+      // menu's exit button opens the same panel.
+      exitConfirmPending = true;
       document.exitPointerLock();
       return;
     }
@@ -2500,6 +2625,7 @@ let shellsInserted = 0;
       startBattle(difficulty=selectedDifficulty,seed=42){this.reset('battle',difficulty,seed);},
       spawnBot(team){return activeMode==='battle' && battle.spawnBot(team);},
       forceKill(id){return activeMode==='battle' && battle.forceKill(id);},
+      explode(x,y,z,radius=8.5,damage=210,by=0){return activeMode==='battle' && battle?.explode(x,y,z,radius,damage,by);},
       damageActor(id,by,amount,zone){return activeMode==='battle' && battle.damageActor(id,by,amount,zone);},
       getScoreboard(){return battle?.getScoreboard();},
       navigation(){return battle?.navigationDebug();},
@@ -2516,7 +2642,7 @@ let shellsInserted = 0;
         msaa:quality.msaa,effects:pipeline.effects,reflection:reflection.status};},
       getReplayState(){return {version:1,hz:30,frames:mission.active ? mission.history.replay.length : battle?.replay.length??0,falling:!!deathTransition,fallEye:deathTransition ? camera.position.y : null,playing:battleHud?.playing??false};},
       surfaceAt(x,z,feet=0){return footstepSurface(x,z,feet);},
-      getThrowables(){return {kind:throwableOrder[throwableIndex],index:throwableIndex,counts:{...throwableCounts},throwing:!!throwAction,projectiles:throwables.count,playerProjectiles:throwables.playerCount,smokes:throwables.smokes.length};},
+      getThrowables(){return {kind:throwableOrder[throwableIndex],index:throwableIndex,counts:{...throwableCounts},throwing:!!throwAction,projectiles:throwables.count,playerProjectiles:throwables.playerCount,smokes:throwables.smokes.length,positions:throwables.projectilePositions};},
       killcamRigs(){return renderKillerView?.rigs ?? -1;},
       playKillcam(){if(mission.active && mission.history.clip) battleHud.startKillcam(mission.history.clip); else if(activeMode==='battle' && battle)battleHud.startKillcam(battle.clip??battle.replay.clip(4.5));},
       reset(selected = selectedMode, difficulty = 'normal', seed = 42) {

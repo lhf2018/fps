@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 
 const TYPES = {
-  frag: { label: '破片手雷', fuse: 2.3, speed: 15, color: 0x3d4a34 },
+  // High-explosive frag: a heavier charge, a larger lethal radius and enough
+  // throw speed to reach the far side of a container lane.
+  frag: { label: '高爆手雷', fuse: 2.5, speed: 21, color: 0x303733, radius: 8.5, damage: 210 },
   smoke: { label: '烟雾弹', fuse: 1.4, speed: 12, color: 0x75827f },
   flash: { label: '闪光弹', fuse: 1.6, speed: 14, color: 0xb7b9b0 },
 };
@@ -151,56 +153,60 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
     Object.assign(item,{life,age:0,delay,scale0,scale1,opacity,gravity,drag});
   }
 
-  // A frag blast is layered like a real one: a short hot core, a dirty smoke
-  // column, dust pushed out along the deck, sparks, a ground shockwave and soot.
+  // A high-explosive blast is layered like a real one: a short white-hot core,
+  // a rolling fireball, a dirty smoke column, dust pushed out along the deck,
+  // shrapnel sparks, two ground shockwaves and a broad scorch mark.
   function fragBlast(position) {
     const x = position.x, z = position.z;
     const floor = groundBelow(x, z, position.y);
     const y = Math.max(floor + .15, position.y);
     const centre = new THREE.Vector3(x, y, z);
     const flash=getLight(),light=flash.light;
-    light.position.set(x,y+.55,z);
-    Object.assign(flash,{age:0,life:.52,power:190});
+    light.position.set(x,y+.62,z);
+    Object.assign(flash,{age:0,life:.62,power:280});
     // White-hot core: a very short, very bright flash.
-    particle(fireMap, 0xfff3d6, THREE.AdditiveBlending, centre.clone(),
-      new THREE.Vector3(0, .4, 0), .12, 1.1, 3.0, 1, 0, 0);
-    for (let i = 0; i < 8; i++) {
+    particle(fireMap, 0xfff8e7, THREE.AdditiveBlending, centre.clone(),
+      new THREE.Vector3(0, .5, 0), .14, 1.4, 4.2, 1, 0, 0);
+    for (let i = 0; i < 14; i++) {
       const point = centre.clone().add(new THREE.Vector3(
-        (Math.random() - .5) * .32, Math.random() * .26, (Math.random() - .5) * .32));
-      particle(fireMap, 0xffa04a, THREE.AdditiveBlending, point,
-        new THREE.Vector3((Math.random() - .5) * 2.6, 1.4 + Math.random() * 2.4, (Math.random() - .5) * 2.6),
-        .38 + Math.random() * .26, .8, 2.6 + Math.random() * 1.4, .92, -2.2, 2.4, i * .012);
+        (Math.random() - .5) * .5, Math.random() * .3, (Math.random() - .5) * .5));
+      particle(fireMap, i % 3 ? 0xffa04a : 0xff6a24, THREE.AdditiveBlending, point,
+        new THREE.Vector3((Math.random() - .5) * 3.4, 1.8 + Math.random() * 3.2, (Math.random() - .5) * 3.4),
+        .42 + Math.random() * .32, 1.0, 3.4 + Math.random() * 1.8, .94, -2.4, 2.2, i * .012);
+    }
+    for (let i = 0; i < 18; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = .14 + Math.random() * .55;
+      const point = new THREE.Vector3(x + Math.cos(angle) * radius, y + Math.random() * .65, z + Math.sin(angle) * radius);
+      particle(smokeMap, i % 2 ? 0x575c58 : 0x777b74, THREE.NormalBlending, point,
+        new THREE.Vector3(Math.cos(angle) * (.6 + Math.random() * 1.2), .7 + Math.random() * 1.0, Math.sin(angle) * (.6 + Math.random() * 1.2)),
+        2.5 + Math.random() * 1.8, 1.0, 4.0 + Math.random() * 2.0, .55, -.10, .72, .04 + i * .022);
     }
     for (let i = 0; i < 14; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const radius = .12 + Math.random() * .4;
-      const point = new THREE.Vector3(x + Math.cos(angle) * radius, y + Math.random() * .5, z + Math.sin(angle) * radius);
-      particle(smokeMap, 0x6f736e, THREE.NormalBlending, point,
-        new THREE.Vector3(Math.cos(angle) * (.4 + Math.random()), .55 + Math.random() * .8, Math.sin(angle) * (.4 + Math.random())),
-        2.2 + Math.random() * 1.6, .8, 3.4 + Math.random() * 1.6, .50, -.10, .75, .05 + i * .026);
+      const point = new THREE.Vector3(x + Math.cos(angle) * .28, floor + .12, z + Math.sin(angle) * .28);
+      particle(smokeMap, 0xc4b8a2, THREE.NormalBlending, point,
+        new THREE.Vector3(Math.cos(angle) * (3.4 + Math.random() * 3.2), .25 + Math.random() * .6, Math.sin(angle) * (3.4 + Math.random() * 3.2)),
+        1.0 + Math.random() * .6, .55, 3.6 + Math.random() * 1.2, .46, .08, 2.2);
     }
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 24; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const point = new THREE.Vector3(x + Math.cos(angle) * .25, floor + .12, z + Math.sin(angle) * .25);
-      particle(smokeMap, 0xc0b39d, THREE.NormalBlending, point,
-        new THREE.Vector3(Math.cos(angle) * (2.8 + Math.random() * 2.4), .2 + Math.random() * .5, Math.sin(angle) * (2.8 + Math.random() * 2.4)),
-        .9 + Math.random() * .5, .5, 2.9 + Math.random() * .9, .42, .08, 2.3);
-    }
-    for (let i = 0; i < 16; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 5 + Math.random() * 7;
-      particle(fireMap, 0xffd28a, THREE.AdditiveBlending,
+      const speed = 6 + Math.random() * 9;
+      particle(fireMap, i % 4 ? 0xffd28a : 0xff7d2e, THREE.AdditiveBlending,
         new THREE.Vector3(x, y + .1, z),
-        new THREE.Vector3(Math.cos(angle) * speed * .55, 2 + Math.random() * 6, Math.sin(angle) * speed * .55),
-        .35 + Math.random() * .45, .06, .015, 1, 9.8, .2);
+        new THREE.Vector3(Math.cos(angle) * speed * .62, 2.4 + Math.random() * 7.5, Math.sin(angle) * speed * .62),
+        .38 + Math.random() * .5, .07, .018, 1, 9.8, .2);
     }
-    const wave=getRing(),shockwave=wave.mesh;
-    shockwave.rotation.x=-Math.PI/2;shockwave.position.set(x,floor+.03,z);shockwave.scale.setScalar(1);
-    shockwave.material.opacity=.32;Object.assign(wave,{age:0,life:.5,opacity:.32});
+    for (let ringIndex = 0; ringIndex < 2; ringIndex++) {
+      const wave=getRing(),shockwave=wave.mesh;
+      shockwave.rotation.x=-Math.PI/2;shockwave.position.set(x,floor+.03+ringIndex*.02,z);shockwave.scale.setScalar(1);
+      shockwave.material.opacity=ringIndex ? .22 : .38;
+      Object.assign(wave,{age:0,life:.5+ringIndex*.16,opacity:ringIndex ? .22 : .38});
+    }
     const soot=getScorch(),scorch=soot.mesh;
     scorch.rotation.set(-Math.PI/2,0,Math.random()*Math.PI*2);
-    scorch.position.set(x,floor+.012,z);scorch.scale.setScalar(2.7+Math.random()*.7);
-    scorch.material.opacity=.75;Object.assign(soot,{age:0,life:24});
+    scorch.position.set(x,floor+.012,z);scorch.scale.setScalar(3.4+Math.random()*.9);
+    scorch.material.opacity=.8;Object.assign(soot,{age:0,life:26});
   }
 
   function makeMesh(kind) {
@@ -223,8 +229,13 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
     const projectile=projectilePools[kind](),mesh=projectile.mesh;
     mesh.position.copy(origin);mesh.rotation.set(0,0,0);
     projectile.velocity.copy(direction).normalize().multiplyScalar(TYPES[kind].speed);
-    projectile.velocity.y+=2.2;projectile.position.copy(origin);
-    Object.assign(projectile,{fuse:TYPES[kind].fuse,age:0,owner,exploded:false,bounceAt:-1});
+    // A stronger arc lets a high-explosive throw clear the first container row.
+    projectile.velocity.y+=2.8;projectile.position.copy(origin);
+    Object.assign(projectile,{
+      fuse:TYPES[kind].fuse,age:0,owner,exploded:false,bounceAt:-1,
+      radius:TYPES[kind].radius ?? 6, damage:TYPES[kind].damage ?? 120,
+      spin:new THREE.Vector3((Math.random()-.5)*14,(Math.random()-.5)*8,(Math.random()-.5)*14),
+    });
     return projectile;
   }
 
@@ -260,49 +271,118 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
     onExplode?.('frag', x, Math.max(.4, y), z, projectile.owner);
   }
 
+  const bouncePoint = new THREE.Vector3();
+  const bounceNormal = new THREE.Vector3();
+  const bounceTangent = new THREE.Vector3();
+  const bounceDelta = new THREE.Vector3();
+
+  // A small metal-on-steel spark and dust kick sells the ricochet without a
+  // full impact effect. The particle pool recycles these like every other FX.
+  function bounceFx(position, speed) {
+    const sparks = speed > 7 ? 6 : 3;
+    for (let i = 0; i < sparks; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const velocity = speed * .18 + .6 + Math.random() * 2.2;
+      particle(fireMap, i % 2 ? 0xffd28a : 0xff9a4a, THREE.AdditiveBlending,
+        position.clone().add(new THREE.Vector3((Math.random() - .5) * .07, (Math.random() - .5) * .07, (Math.random() - .5) * .07)),
+        new THREE.Vector3(Math.cos(angle) * velocity, .35 + Math.random() * 1.9, Math.sin(angle) * velocity),
+        .16 + Math.random() * .18, .028, .006, .95, 7.5, .55);
+    }
+    if (speed > 3.5) {
+      particle(smokeMap, 0x9e988b, THREE.NormalBlending, position.clone(),
+        new THREE.Vector3(0, .35, 0), .42, .10, .5, .30, 1.4, 1.1);
+    }
+  }
+
+  function collideProjectile(p, half, dt) {
+    let speedBefore = p.velocity.length();
+    if (p.position.y < half) {
+      p.position.y = half;
+      if (p.velocity.y < -2.4) {
+        bounceFx(p.position, speedBefore);
+        if (p.age - (p.bounceAt ?? -1) > .12) {
+          p.bounceAt = p.age;
+          onBounce?.(p.position.x, p.position.y, p.position.z, p.kind);
+        }
+      }
+      p.velocity.y = Math.abs(p.velocity.y) * .38;
+      p.velocity.x *= .72;
+      p.velocity.z *= .72;
+      p.spin.multiplyScalar(.62);
+      speedBefore = p.velocity.length();
+    }
+    // Sphere-vs-AABB so grenades ricochet off containers, rails and crates
+    // instead of exploding on contact. Thin chain-link runs opt out below so a
+    // visible gap in the fence is a real gap for a thrown grenade.
+    for (const box of obstacles) {
+      if (box.projectiles === false) continue;
+      bouncePoint.set(
+        THREE.MathUtils.clamp(p.position.x, box.min.x, box.max.x),
+        THREE.MathUtils.clamp(p.position.y, box.min.y, box.max.y),
+        THREE.MathUtils.clamp(p.position.z, box.min.z, box.max.z),
+      );
+      bounceDelta.subVectors(p.position, bouncePoint);
+      const distanceSq = bounceDelta.lengthSq();
+      if (distanceSq > half * half) continue;
+      let contact = true;
+      if (distanceSq > 1e-10) {
+        bounceNormal.copy(bounceDelta).multiplyScalar(1 / Math.sqrt(distanceSq));
+        p.position.copy(bouncePoint).addScaledVector(bounceNormal, half);
+      } else {
+        // The centre finished inside the box: push out through the nearest face.
+        const west = p.position.x - box.min.x, east = box.max.x - p.position.x;
+        const down = p.position.y - box.min.y, up = box.max.y - p.position.y;
+        const north = p.position.z - box.min.z, south = box.max.z - p.position.z;
+        const least = Math.min(west, east, down, up, north, south);
+        if (least === west) { p.position.x = box.min.x - half; bounceNormal.set(-1, 0, 0); }
+        else if (least === east) { p.position.x = box.max.x + half; bounceNormal.set(1, 0, 0); }
+        else if (least === down) { p.position.y = box.min.y - half; bounceNormal.set(0, -1, 0); }
+        else if (least === up) { p.position.y = box.max.y + half; bounceNormal.set(0, 1, 0); }
+        else if (least === north) { p.position.z = box.min.z - half; bounceNormal.set(0, 0, -1); }
+        else { p.position.z = box.max.z + half; bounceNormal.set(0, 0, 1); }
+      }
+      const normalSpeed = p.velocity.dot(bounceNormal);
+      if (normalSpeed < 0) {
+        p.velocity.addScaledVector(bounceNormal, -1.55 * normalSpeed);
+        const outSpeed = p.velocity.dot(bounceNormal);
+        bounceTangent.copy(p.velocity).addScaledVector(bounceNormal, -outSpeed).multiplyScalar(.78);
+        p.velocity.copy(bounceTangent).addScaledVector(bounceNormal, outSpeed);
+      }
+      const impactSpeed = Math.abs(normalSpeed);
+      if (impactSpeed > 2.2) {
+        bounceFx(p.position, impactSpeed);
+        if (p.age - (p.bounceAt ?? -1) > .12) {
+          p.bounceAt = p.age;
+          onBounce?.(p.position.x, p.position.y, p.position.z, p.kind);
+        }
+      }
+      p.spin.multiplyScalar(.55);
+      p.spin.x += (Math.random() - .5) * 2.5;
+      p.spin.z += (Math.random() - .5) * 2.5;
+      break;
+    }
+  }
+
   function update(dt, now = performance.now() / 1000) {
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const p = projectiles[i];
       p.age += dt;
       p.fuse -= dt;
-      p.velocity.y -= gravity * dt;
-      p.position.addScaledVector(p.velocity, dt);
       const half = .075;
-      if (p.position.y < half) {
-        if (p.velocity.y < -2 && p.age - (p.bounceAt ?? -1) > .12) {
-          p.bounceAt = p.age;
-          onBounce?.(p.position.x, p.position.y, p.position.z, p.kind);
-        }
-        p.position.y = half;
-        p.velocity.y = Math.abs(p.velocity.y) * .34;
-        p.velocity.x *= .70;
-        p.velocity.z *= .70;
-      }
-      // Real grenades ricochet off containers instead of detonating on contact.
-      let hitBox = null;
-      for (const box of obstacles) {
-        if (p.position.x > box.min.x - half && p.position.x < box.max.x + half
-          && p.position.z > box.min.z - half && p.position.z < box.max.z + half
-          && p.position.y > box.min.y && p.position.y < box.max.y + half) { hitBox = box; break; }
-      }
-      if (hitBox) {
-        const west = p.position.x - (hitBox.min.x - half);
-        const east = (hitBox.max.x + half) - p.position.x;
-        const north = p.position.z - (hitBox.min.z - half);
-        const south = (hitBox.max.z + half) - p.position.z;
-        const least = Math.min(west, east, north, south);
-        if (least === west) { p.position.x = hitBox.min.x - half; p.velocity.x = -Math.abs(p.velocity.x) * .46; }
-        else if (least === east) { p.position.x = hitBox.max.x + half; p.velocity.x = Math.abs(p.velocity.x) * .46; }
-        else if (least === north) { p.position.z = hitBox.min.z - half; p.velocity.z = -Math.abs(p.velocity.z) * .46; }
-        else { p.position.z = hitBox.max.z + half; p.velocity.z = Math.abs(p.velocity.z) * .46; }
-        if (p.velocity.length() > 2.6 && p.age - (p.bounceAt ?? -1) > .12) {
-          p.bounceAt = p.age;
-          onBounce?.(p.position.x, p.position.y, p.position.z, p.kind);
-        }
+      // Substep the flight so a 21 m/s throw cannot tunnel through a thin rail
+      // between two 60 Hz frames.
+      const steps = Math.min(8, Math.max(1, Math.ceil(p.velocity.length() * dt / .06)));
+      const stepDt = dt / steps;
+      for (let step = 0; step < steps; step++) {
+        p.velocity.y -= gravity * stepDt;
+        p.position.addScaledVector(p.velocity, stepDt);
+        collideProjectile(p, half, stepDt);
       }
       p.mesh.position.copy(p.position);
-      p.mesh.rotation.x += dt * 5;
-      p.mesh.rotation.z += dt * 7;
+      p.mesh.rotation.x += p.spin.x * dt;
+      p.mesh.rotation.y += p.spin.y * dt;
+      p.mesh.rotation.z += p.spin.z * dt;
+      p.spin.multiplyScalar(Math.max(0, 1 - 1.6 * dt));
       if (p.fuse <= 0) {
         detonate(p);
         projectiles.splice(i, 1);
@@ -419,6 +499,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
     limits:{particles:192,smokes:6,explosions:4,rings:6,scorches:8,projectiles:72},
     labels: Object.fromEntries(Object.entries(TYPES).map(([id, type]) => [id, type.label])),
     get smokes() { return smokes; },
+    get projectilePositions() { return projectiles.map(p => ({ kind: p.kind, x: p.position.x, y: p.position.y, z: p.position.z, fuse: p.fuse })); },
     get count() { return projectiles.length; },
     get playerCount() { return projectiles.filter(p=>p.owner===0).length; },
   };

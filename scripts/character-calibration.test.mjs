@@ -8,7 +8,7 @@ import {createActor, respawnActor} from '../src/battle-combat.js';
 
 test('standing, raised and crouched actors use the same deck-relative zones',()=>{
   const result = {point:new Vector3(),normal:new Vector3()};
-  for(const [x,y,zone] of [[0,world.head,'head'],[0,world.chest,'body'],[.21,1.4,'shoulder'],[.28,1.2,'arm'],[.14,.43,'leg']]) {
+  for(const [x,y,zone] of [[0,world.head,'head'],[0,world.chest,'body'],[.27,world.shoulder,'shoulder'],[.335,1.38,'arm'],[.18,.52,'leg']]) {
     for(const feet of [0,.42]) for(const lower of [0,world.rigCrouch]) {
       const ray = new Ray(new Vector3(x,feet+y-lower*Math.min(1,y/world.chest),3),new Vector3(0,0,-1));
       assert.ok(intersectSoldier(ray,4,0,feet,0,0,lower,result));

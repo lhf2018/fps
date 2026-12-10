@@ -230,7 +230,7 @@ export function createBattleMode({
     return (staticHit(sight)?.distance ?? Infinity) >= d - 0.1;
   }
   function recordCombatEvent(type, a, b, value) {
-    const e = { type, time: match.time, actor: a.id, target: b?.id, weapon: a.weapon, value };
+    const e = { type, time: match.time, actor: a.id, target: b?.id, weapon: value?.weapon ?? a.weapon, value };
     latestEvent = e;
     replay.record(e);
     if (type === 'kill') {
@@ -491,7 +491,7 @@ export function createBattleMode({
     recordFoley(name, gain) {
       recordCombatEvent('foley',match.actors[0],null,{name,gain});
     },
-    explode(x, y, z, radius = 6, damage = 120, attackerId = 0) {
+    explode(x, y, z, radius = 8.5, damage = 210, attackerId = 0) {
       const attacker = match.actors[attackerId];
       if (!attacker?.alive) return 0;
       let hits = 0;
@@ -500,8 +500,9 @@ export function createBattleMode({
         if (!target.alive || target.team === attacker.team) continue;
         const distance = origin.distanceTo(new THREE.Vector3(target.x, target.y - .6, target.z));
         if (distance > radius) continue;
-        const amount = damage * (1 - distance / radius) * .9;
-        if (damageActor(match, target, attacker, amount, 'body', recordCombatEvent)) hits++;
+        // A high-explosive charge keeps lethal energy across most of its radius.
+        const amount = damage * (1 - distance / radius) * .92;
+        if (damageActor(match, target, attacker, amount, 'body', recordCombatEvent, 'frag')) hits++;
       }
       return hits;
     },

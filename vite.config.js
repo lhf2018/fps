@@ -9,6 +9,7 @@ export default defineConfig({
         play: fileURLToPath(new URL('./play.html', import.meta.url)),
         audioDesk: fileURLToPath(new URL('./audio-desk.html', import.meta.url)),
         weaponViewer: fileURLToPath(new URL('./weapon-viewer.html', import.meta.url)),
+        soldierViewer: fileURLToPath(new URL('./soldier-viewer.html', import.meta.url)),
       },
     },
   },

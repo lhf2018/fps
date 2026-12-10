@@ -311,22 +311,30 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   const wear = wornFinish(false, THREE.NoColorSpace);
   const normal = proceduralNormal();
   for (const texture of [coating, normal, wear]) texture.anisotropy = 4;
+  // Blacked-out service finish. The receiver is a deep graphite with a soft
+  // clearcoat, the polymer furniture is matte black, and only the working
+  // steel (bolt, muzzle, pins) catches a cool highlight. Keeping metalness and
+  // envMapIntensity moderate stops the daylight IBL from turning the gun into
+  // the chrome silhouette it had before.
   const alloy = new THREE.MeshPhysicalMaterial({
-    color: '#545c62', map: coating, roughnessMap: wear, roughness: .73, metalness: .82,
+    color: '#141719', map: coating, roughnessMap: wear, roughness: .60, metalness: .52,
     normalMap: normal, normalScale: new THREE.Vector2(.17, .17), vertexColors: true,
-    clearcoat: .12, clearcoatRoughness: .46,
+    clearcoat: .08, clearcoatRoughness: .55, envMapIntensity: .22,
   });
   const dark = new THREE.MeshStandardMaterial({
-    color: '#444947', map: coating, roughness: .78, roughnessMap: wear, metalness: .48,
+    color: '#0a0c0d', map: coating, roughness: .76, roughnessMap: wear, metalness: .38,
     normalMap: normal, normalScale: new THREE.Vector2(.12, .12), vertexColors: true,
+    envMapIntensity: .16,
   });
-  const contact = new THREE.MeshStandardMaterial({ color: '#707981', roughness: 0.33, metalness: 0.76 });
+  const contact = new THREE.MeshStandardMaterial({
+    color: '#3f4649', roughness: .38, metalness: .70, envMapIntensity: .32,
+  });
   const polymer = new THREE.MeshStandardMaterial({
-    color: '#444337', roughness: .89, roughnessMap: surfaceGrain(),
-    bumpMap: surfaceGrain(), bumpScale: .00020,
+    color: '#131512', roughness: .90, roughnessMap: surfaceGrain(),
+    bumpMap: surfaceGrain(), bumpScale: .00020, envMapIntensity: .14,
   });
-  const rubber = new THREE.MeshStandardMaterial({ color: '#232526', roughness: .92,
-    bumpMap: surfaceGrain(), bumpScale: .00028 });
+  const rubber = new THREE.MeshStandardMaterial({ color: '#0b0d0d', roughness: .94,
+    bumpMap: surfaceGrain(), bumpScale: .00028, envMapIntensity: .12 });
   const fabric = await sleeveMaterial();
   const wood = woodFinish();
 
@@ -440,8 +448,15 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   glass.position.copy(sightCenter);
   glass.position.z -= 0.012;
   model.add(glass);
-  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0017, 20),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff4932).multiplyScalar(3.2) }));
+  // A crisp emissive red dot. depthTest is off because the reticle is a HUD-like
+  // overlay on the lens: the optic frame must never swallow it at certain eye
+  // reliefs or camera angles.
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0024, 24),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff2b1c), toneMapped: false,
+      depthTest: false, depthWrite: false,
+    }));
+  dot.renderOrder = 20;
   dot.position.copy(sightCenter);
   model.add(dot);
   // Continuous outer casings support the raised surface detail.
@@ -455,8 +470,8 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     }
   }
   // Cosmetic relief and surface markings, baked into material batches.
-  const inset=new THREE.MeshStandardMaterial({color:0x161b1b,roughness:.67});
-  const edge=new THREE.MeshStandardMaterial({color:0x717875,roughness:.51,metalness:.74});
+  const inset=new THREE.MeshStandardMaterial({color:0x090b0b,roughness:.62,metalness:.24});
+  const edge=new THREE.MeshStandardMaterial({color:0x596266,roughness:.34,metalness:.88,envMapIntensity:.55});
   // The rear cover is the closest painted metal face in the hip view.
   shell(inset,0,-.015,.172,.098,.081,.005,.006);
   shell(alloy,0,-.015,.174,.092,.076,.004,.005);
@@ -917,7 +932,11 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     if (!meleeRig) applyGrip(id);
     // Keep the shared reticle on the actual sight of every weapon; the SMG has
     // its own emissive dot inside the lens.
-    dot.position.copy(sightCenter);
+    // The shared reticle lives inside the housing (and therefore inherits its
+    // .51/.65/.90 scale), while sightCenter is expressed in weapon-model space.
+    // Convert before assigning, otherwise the dot sits low and 5 cm forward of
+    // the lens and is hidden by the optic shell.
+    dot.position.copy(sightCenter).sub(housing.position).divide(housing.scale);
     dot.scale.setScalar(id === 'smg' ? .45 : 1);
     suppressSightDot = id === 'smg';
     boltCarrier.visible = id === 'carbine';

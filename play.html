@@ -21,7 +21,7 @@
           <div id="reload-hint" hidden></div>
         </div>
         <div class="throwables" id="throwables" hidden>
-          <span id="throwable-key">Q</span><b id="throwable-name">破片手雷</b><small id="throwable-count">×1</small><i id="throwable-cycle">4 切换</i>
+          <span id="throwable-key">Q</span><b id="throwable-name">高爆手雷</b><small id="throwable-count">×1</small><i id="throwable-cycle">4 切换</i>
         </div>
         <div id="mission-hud" hidden>
           <section id="objective-card" aria-label="当前任务">
@@ -122,26 +122,68 @@
           </details>
           <div class="menu-actions">
             <button id="action" disabled>进入游戏</button>
-            <a id="leave-mission" class="menu-link" href="./">返回设置</a>
+            <button id="leave-mission" class="menu-link" type="button">退出游戏</button>
+          </div>
+        </div>
+        <div id="exit-confirm" class="exit-confirm" hidden>
+          <div class="panel confirm-panel" role="dialog" aria-modal="true" aria-labelledby="exit-confirm-title">
+            <h1 id="exit-confirm-title">退出游戏？</h1>
+            <p>当前对局进度将不会保留，确定返回作战准备界面吗？</p>
+            <div class="menu-actions">
+              <button id="exit-cancel" type="button">取消</button>
+              <button id="exit-accept" type="button">退出游戏</button>
+            </div>
           </div>
         </div>
       </section>
       <section id="settlement" aria-labelledby="settlement-title" hidden>
-        <div class="panel">
-          <h1 id="settlement-title">本局结算</h1>
-          <p id="settlement-reason" role="status" hidden></p>
-          <dl>
-            <div><dt>最终得分</dt><dd id="final-score"></dd></div>
-            <div><dt>命中数</dt><dd id="final-hits"></dd></div>
-            <div><dt>开火数</dt><dd id="final-shots"></dd></div>
-            <div><dt>命中率</dt><dd id="final-accuracy"></dd></div>
-          </dl>
-          <p class="record">个人最佳 <strong id="best-score"></strong><span id="record-change"></span></p>
-          <p class="settlement-hint">本局成绩已记录。</p>
-          <p id="settlement-error" role="status" hidden></p>
-          <button id="mission-replay" hidden>回看阵亡</button>
-          <button id="next-round">开始下一局</button>
-          <a id="return-menu" class="menu-link" href="./">返回菜单</a>
+        <div class="settle-scrim" aria-hidden="true">
+          <span class="settle-watermark" id="settle-watermark">VICTORY</span>
+        </div>
+        <div class="settle-shell">
+          <header class="settle-top">
+            <div class="settle-brand">
+              <span class="settle-emblem" aria-hidden="true"><i></i></span>
+              <div>
+                <b>RANGE 60</b>
+                <small>AFTER ACTION · 行动结算</small>
+              </div>
+            </div>
+            <div class="settle-topmeta">
+              <span id="settle-mode">行动模式</span>
+              <time id="settle-clock">--:--</time>
+            </div>
+          </header>
+          <article class="panel settle-card">
+            <p class="settle-kicker"><i></i><span id="settle-kicker">OPERATION COMPLETE / 行动完成</span></p>
+            <div class="settle-headline">
+              <h1 id="settlement-title">本局结算</h1>
+              <span class="settle-grade" id="settle-grade" hidden><small>评级</small><b>A</b></span>
+            </div>
+            <p id="settlement-reason" role="status" hidden></p>
+            <dl class="settle-metrics">
+              <div><dt>最终得分</dt><dd id="final-score"></dd></div>
+              <div><dt>命中数</dt><dd id="final-hits"></dd></div>
+              <div><dt>开火数</dt><dd id="final-shots"></dd></div>
+              <div><dt>命中率</dt><dd id="final-accuracy"></dd></div>
+            </dl>
+            <div class="settle-report-slot"></div>
+            <div class="settle-loadout-slot"></div>
+            <div class="settle-summary">
+              <p class="record">个人最佳 <strong id="best-score"></strong><span id="record-change"></span></p>
+              <p class="settlement-hint">本局成绩已记录。</p>
+            </div>
+            <p id="settlement-error" role="status" hidden></p>
+            <div class="settle-actions">
+              <button id="mission-replay" hidden>回看阵亡</button>
+              <button id="next-round">开始下一局</button>
+              <a id="return-menu" class="menu-link" href="./">返回菜单</a>
+            </div>
+          </article>
+          <footer class="settle-foot">
+            <span>RANGE 60 / TACTICAL OPS</span>
+            <span>AFTER ACTION REPORT · 战绩归档</span>
+          </footer>
         </div>
       </section>
     </main>

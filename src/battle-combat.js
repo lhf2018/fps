@@ -92,7 +92,7 @@ export function respawnActor(actor, point, time, initial = false) {
   if (!initial) actor.stats.respawns++;
 }
 
-export function killActor(match, victim, killer, emit, zone = 'body') {
+export function killActor(match, victim, killer, emit, zone = 'body', weapon = killer?.weapon ?? 'carbine') {
   if (match.result || !victim.alive || !killer || killer.team === victim.team) return false;
   victim.alive = false;
   victim.hp = victim.armor = 0;
@@ -101,7 +101,9 @@ export function killActor(match, victim, killer, emit, zone = 'body') {
   victim.stats.deaths++;
   victim.stats.streak = 0;
   killer.stats.kills++;
-  killer.stats.weapons[killer.weapon].kills++;
+  // Thrown explosives are not entries in the firearm table, so credit only
+  // real weapons there while the kill event still carries the frag identity.
+  if (killer.stats.weapons[weapon]) killer.stats.weapons[weapon].kills++;
   killer.chain = match.time - killer.lastKill < 4 ? killer.chain + 1 : 1;
   killer.lastKill = match.time;
   const head = zone === 'head';
@@ -116,13 +118,17 @@ export function killActor(match, victim, killer, emit, zone = 'body') {
     other.stats.score += 40;
     emit('assist', other, victim);
   }
-  emit('kill', killer, victim, {points, head, zone, chain: killer.chain, distance: Math.round(Math.hypot(killer.x - victim.x, killer.z - victim.z))});
+  emit('kill', killer, victim, {
+    points, head, zone, chain: killer.chain,
+    weapon, grenade: weapon === 'frag',
+    distance: Math.round(Math.hypot(killer.x - victim.x, killer.z - victim.z)),
+  });
   emit('death', victim, killer);
   if (!match.hardpoint) match.result = decideResult(match);
   return true;
 }
 
-export function damageActor(match, victim, attacker, amount, zone, emit) {
+export function damageActor(match, victim, attacker, amount, zone, emit, weapon = attacker?.weapon) {
   if (match.result || !attacker?.alive || !victim?.alive || victim.team === attacker.team || !(amount > 0))
     return false;
   attacker.protectedUntil = 0;
@@ -138,7 +144,7 @@ export function damageActor(match, victim, attacker, amount, zone, emit) {
   if (zone === 'head') attacker.stats.headshots++;
   emit('hit', attacker, victim, zone);
   emit('damage', attacker, victim, applied);
-  if (victim.hp <= 0.000001) killActor(match, victim, attacker, emit, zone);
+  if (victim.hp <= 0.000001) killActor(match, victim, attacker, emit, zone, weapon);
   return true;
 }
 

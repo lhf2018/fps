@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>士兵模型对比</title>
+<style>
+:root{color-scheme:dark;font:13px/1.45 Inter,"Microsoft YaHei",system-ui,sans-serif;color:#e8eeea;background:#0b0f11}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}
+body{background:radial-gradient(circle at 50% 40%,#2b3439,#141a1d 55%,#080a0c)}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+header{position:fixed;inset:0 0 auto;z-index:3;display:flex;justify-content:space-between;padding:20px 26px;pointer-events:none}
+h1{font:700 18px/1.2 Inter,sans-serif;margin:0}header p{margin:4px 0 0;color:#8fa0a8;font:11px ui-monospace,monospace;letter-spacing:.14em}
+#stats{color:#7f929b;font:11px ui-monospace,monospace;text-align:right;white-space:pre}
+aside{position:fixed;z-index:4;right:20px;top:50%;transform:translateY(-50%);width:250px;padding:14px;border:1px solid #ffffff1f;border-radius:8px;background:#0d1316e0;backdrop-filter:blur(16px);box-shadow:0 20px 60px #0009}
+aside h2{font:600 11px/1 ui-monospace,monospace;letter-spacing:.16em;color:#9fb3bd;margin:0 0 10px}
+.row{display:flex;gap:6px;margin-bottom:7px;flex-wrap:wrap}
+button{flex:1 1 auto;min-width:58px;padding:7px 5px;border:1px solid #ffffff22;border-radius:5px;background:#182024;color:#dbe6ea;font:inherit;font-size:11px;cursor:pointer}
+button:hover{border-color:#8fd7bd;color:#f2fff8}button[aria-pressed=true]{background:#cfe9d8;color:#101815;border-color:#cfe9d8}
+input[type=range]{width:100%;accent-color:#8fd7bd}
+label{display:block;color:#8496a0;font:10px ui-monospace,monospace;letter-spacing:.1em;margin:9px 0 3px}
+#labels{position:fixed;inset:auto 0 24px;display:flex;justify-content:center;gap:132px;z-index:3;pointer-events:none;font:600 13px ui-monospace,monospace;letter-spacing:.2em}
+#labels b{color:#9ed8ff}#labels i{color:#ff9a86;font-style:normal}
+</style></head>
+<body>
+<header><div><h1>士兵模型对比</h1><p>TEAM SILHOUETTE / UNIFORM INSPECTION</p></div><div id="stats">-</div></header>
+<aside>
+  <h2>视角</h2>
+  <div class="row"><button data-view="front" aria-pressed="true">正面</button><button data-view="side">侧面</button><button data-view="back">背面</button><button data-view="top">俯视</button></div>
+  <div class="row"><button data-view="close">半身</button><button id="spin">自动旋转</button></div>
+  <label>姿态 <span id="poseLabel">站立</span></label>
+  <input id="pose" type="range" min="0" max="1" step="0.01" value="0">
+  <label>朝向 <span id="angleLabel">0°</span></label>
+  <input id="angle" type="range" min="-180" max="180" step="1" value="0">
+  <div class="row" style="margin-top:12px"><button id="grid" aria-pressed="true">测量标尺</button><button id="rifle" aria-pressed="true">显示武器</button></div>
+</aside>
+<div id="labels"><b>蓝队 BLUE</b><i>红队 RED</i></div>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { loadDockSoldiers } from '/src/dock-soldiers.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.append(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+scene.environmentIntensity = .75;
+const camera = new THREE.PerspectiveCamera(32, innerWidth/innerHeight, .02, 60);
+
+const key = new THREE.DirectionalLight(0xfff2df, 3.1);
+key.position.set(-2.6,3.6,3.2); key.castShadow = true;
+key.shadow.mapSize.set(2048,2048); key.shadow.radius = 3; key.shadow.bias = -.0003;
+Object.assign(key.shadow.camera, {left:-3,right:3,top:3.2,bottom:-1,near:.2,far:12});
+key.shadow.camera.updateProjectionMatrix(); scene.add(key);
+const fill = new THREE.DirectionalLight(0xbcd7e6, 1.15); fill.position.set(3.2,1.8,-1.2); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffc79a, 1.7); rim.position.set(-1.4,1.6,-3.2); scene.add(rim);
+scene.add(new THREE.AmbientLight(0x445055, .55));
+const ground = new THREE.Mesh(new THREE.CircleGeometry(6,64), new THREE.MeshStandardMaterial({color:0x2a3033,roughness:.94,metalness:.05}));
+ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground);
+
+// 1.82 m grid: every 0.5 m a tick, 1.82 marked at eye/boot heights.
+const ruler = new THREE.Group(); scene.add(ruler);
+const rulerMat = new THREE.LineBasicMaterial({color:0x7fa9bd,transparent:true,opacity:.5});
+for (const h of [0,.5,1,1.5,1.82]) {
+  const width = h===1.82?1.5:.5;
+  const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-2.4,h, -1.28), new THREE.Vector3(-2.4+width,h,-1.28)]);
+  const line = new THREE.Line(geo, rulerMat); ruler.add(line);
+}
+ruler.position.x = 1.2;
+
+const soldiers = await loadDockSoldiers();
+const teamModel = {};
+for (const [team, x] of [['blue', -.8], ['red', .8]]) {
+  const m = soldiers.createSoldier(null, team);
+  m.root.position.set(x, 0, 0);
+  m.root.rotation.y = 0;
+  m.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  scene.add(m.root);
+  teamModel[team] = m;
+}
+
+const state = { view:'front', pose:0, angle:0, spin:false, grid:true, rifle:true };
+const poses = [[0,0,0],[0,1,0],[0,0,.55],[0,.65,.18]];
+function applyPose() {
+  const [gait, moving, crouch] = poses[Math.round(state.pose*(poses.length-1))];
+  for (const m of Object.values(teamModel)) {
+    m.pose(gait, moving, crouch, -.06, 0, 0, 1, 0, 1, 1.28, .92, 0, 'body', 0.8);
+    m.root.rotation.y = THREE.MathUtils.degToRad(state.angle);
+  }
+  document.querySelector('#poseLabel').textContent = ['站立','行走','蹲伏','瞄准'][Math.round(state.pose*3)];
+  document.querySelector('#angleLabel').textContent = state.angle + '°';
+}
+applyPose();
+for (const m of Object.values(teamModel)) m.root.getObjectByProperty('isMesh', true);
+function setWeapons(visible) { for (const m of Object.values(teamModel)) m.root.traverse(o=>{ if(o.userData?.isWeapon) o.visible = visible; }); }
+
+function frameView() {
+  const front = state.view==='front' || state.view==='close';
+  const close = state.view==='close';
+  const top = state.view==='top';
+  const target = new THREE.Vector3(0, top?1.06:close?1.28:1.0, 0);
+  const dist = close ? 2.15 : 4.15;
+  const az = state.view==='side' ? Math.PI/2 : state.view==='back' ? Math.PI : 0;
+  camera.position.set(Math.sin(az)*dist, top?4.6:close?1.5:1.18, Math.cos(az)*dist);
+  camera.lookAt(target);
+}
+frameView();
+window.__soldierDebug = { teamModel, THREE, soldiers, scene };
+const stats = document.querySelector('#stats');
+stats.textContent = '身体标定 1.88 m\n蓝队头盔顶 ≈ 1.92 m\n红队软帽顶 ≈ 1.87 m';
+
+let spinT = 0;
+const clock = new THREE.Clock();
+function animate() {
+  const dt = Math.min(clock.getDelta(), .05);
+  if (state.spin) { spinT += dt*.6; for (const m of Object.values(teamModel)) m.root.rotation.y = spinT; }
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+animate();
+
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
+  state.view=b.dataset.view;
+  document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed', String(x===b)));
+  frameView();
+});
+document.querySelector('#pose').oninput = e => { state.pose=+e.target.value; applyPose(); };
+document.querySelector('#angle').oninput = e => { state.angle=+e.target.value; applyPose(); };
+document.querySelector('#spin').onclick = e => { state.spin=!state.spin; e.currentTarget.setAttribute('aria-pressed',String(state.spin)); };
+document.querySelector('#grid').onclick = e => { state.grid=!state.grid; ruler.visible=state.grid; e.currentTarget.setAttribute('aria-pressed',String(state.grid)); };
+document.querySelector('#rifle').onclick = e => { state.rifle=!state.rifle; setWeapons(state.rifle); e.currentTarget.setAttribute('aria-pressed',String(state.rifle)); };
+addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight,false); frameView(); });
+</script>
+</body></html>

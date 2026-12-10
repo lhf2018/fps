@@ -190,10 +190,13 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     return object;
   }
 
-  function block(object,surface='metal') {
+  function block(object,surface='metal',options={}) {
     object.updateWorldMatrix(true, true);
     const bounds=new THREE.Box3().setFromObject(object);
     bounds.surface=surface;
+    // Thin open fencing still stops a player but should not read as an
+    // invisible concrete wall to bullets or thrown grenades.
+    Object.assign(bounds, options);
     obstacles.push(bounds);
   }
 
@@ -404,7 +407,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     mesh.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
     const chain = new THREE.LineSegments(mesh, new THREE.LineBasicMaterial({ color: '#506167' }));
     run.add(chain);
-    block(run);
+    block(run, 'metal', { shots: false, projectiles: false });
   }
   fence(floorCenterX, back, right - left, 0);
   fence(floorCenterX, front, right - left, Math.PI);
