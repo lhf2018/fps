@@ -13,7 +13,7 @@ export function createWarmRegistry() {
       const saved=new Map();
       for(const root of entries.values()) root.traverse(object=>{
         if(saved.has(object))return;
-        saved.set(object,{visible:object.visible,frustumCulled:object.frustumCulled});
+        saved.set(object,{visible:object.visible,frustumCulled:object.frustumCulled,layerMask:object.layers?.mask});
       });
       for(const [object] of saved) {
         let visible=true;
@@ -24,7 +24,7 @@ export function createWarmRegistry() {
         if(object.isMesh || object.isSprite || object.isLine) object.frustumCulled=false;
       }
       try {await draw();}
-      finally {for(const [object,flags] of saved)Object.assign(object,flags);}
+      finally {for(const [object,{layerMask,...flags}] of saved){Object.assign(object,flags);if(object.layers)object.layers.mask=layerMask;}}
     },
     get names(){return [...entries.keys(),...stages.keys()];},
   };

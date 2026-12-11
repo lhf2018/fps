@@ -47,7 +47,7 @@ export function createDockReflection(renderer, scene, ground, quality) {
   // player walks past a puddle. Reflections stay world-only: the puddles are small,
   // the sample is heavily mip-blurred, and a soldier standing in one is barely legible.
   const mirrorHidden = new Set();
-  let backoff = 0;
+  let backoff = 0,burst=0,burstStarted=0,cooldownUntil=0;
 
   ground.material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {
@@ -126,6 +126,8 @@ export function createDockReflection(renderer, scene, ground, quality) {
       ].join('\n'));
   };
 
+  ground.material.needsUpdate=true;
+
   function resize(width, height) {
     const scale = Math.min(.5, quality.mirror / Math.max(width, height, 1));
     target.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
@@ -139,7 +141,7 @@ export function createDockReflection(renderer, scene, ground, quality) {
 
   function render(camera, now, force = false, frameMs = 0) {
     time.value = now / 1000;
-    if (!quality.reflection) return;
+    if (!quality.reflection || quality.renderBlocked?.() || quality.renderDegraded?.() || renderer.getContext().isContextLost()) return;
     if (!force && frameMs > 0) {
       // The mirror is optional detail and must never be the draw that pushes a frame
       // past vsync. If the frame it lands on is already late, stretch the gap before
@@ -169,6 +171,11 @@ export function createDockReflection(renderer, scene, ground, quality) {
       reflect.value = 1;
       status = 'cached';
       return;
+    }
+    if(!force) {
+      if(now<cooldownUntil)return;
+      if(now-burstStarted>1500){burst=0;burstStarted=now;}
+      if(++burst>3){cooldownUntil=now+500;burst=0;return;}
     }
     status = 'updated';
     lastRender = now;

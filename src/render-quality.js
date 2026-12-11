@@ -79,13 +79,14 @@ export function selectQuality(renderer, options) {
   return {
     name, ...profile, samples: msaa, msaa, gpu, radius:.24,
     samplesForPixels(pixels) {
-      if(forcedMsaa || options.get('aa')==='0') return msaa;
+      if(options.get('aa')==='0') return msaa;
       return pixels>8200000 ? 0 : pixels>5000000 ? Math.min(nominalSamples,2) : nominalSamples;
     },
     // scale is already capped for the current window; nominalScale is what the tier would
     // use on a small panel. capScale()/floorScale() are the runtime bounds the adaptive
     // resolution controller uses after a resize or a fullscreen switch.
     scale, nominalScale, budget: profile.budget, capScale, floorScale, software: weak,
+    dynamicResolution: options.get('dynamicResolution') === '1',
     grade: graded,
     look: vivid ? 'vivid' : realistic ? 'realistic' : 'off',
     tonemap,
@@ -274,8 +275,9 @@ class EmitterBloomPass extends UnrealBloomPass {
   setSize(width, height) {
     // The glow is blurry by definition, so the whole high pass and mip chain runs at half
     // resolution and gets upscaled by the composite. That is most of the bloom cost back.
-    super.setSize(Math.max(1, Math.round(width * .5)), Math.max(1, Math.round(height * .5)));
-    const w = Math.max(1, Math.round(width * .5)), h = Math.max(1, Math.round(height * .5));
+    const scale=Math.min(.5,Math.sqrt(1048576/Math.max(1,width*height)));
+    const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+    super.setSize(w,h);
     this.mask.setSize(w, h);
     this.maskSize.set(w, h);
   }
@@ -497,6 +499,16 @@ export function createPipeline(renderer, scene, camera, q) {
   if (fxaa) composer.addPass(fxaa);
   const optional = { bloom, ao, grade, fxaa };
   return {
+    validate() {
+      const gl=renderer.getContext(),prior=renderer.getRenderTarget();
+      try {
+        composer.render();
+        for(const target of [composer.renderTarget1,composer.renderTarget2]) {
+          renderer.setRenderTarget(target);
+          if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete restored framebuffer');
+        }
+      } finally {renderer.setRenderTarget(prior);}
+    },
     resize(w, h, dpr) {
       const pixels=Math.round(w*dpr)*Math.round(h*dpr);
       const nextSamples=Math.min(renderer.capabilities.maxSamples,q.samplesForPixels(pixels));
@@ -509,9 +521,13 @@ export function createPipeline(renderer, scene, camera, q) {
       composer.setSize(w, h);
       if (fxaa) fxaa.uniforms.resolution.value.set(1 / composer.renderTarget1.width, 1 / composer.renderTarget1.height);
     },
-    render() { composer.render(); },
+    render() {
+      if(renderer.getContext().isContextLost() || q.renderBlocked?.())return;
+      if(q.renderDegraded?.()){renderer.setRenderTarget(null);renderer.render(scene,camera);}
+      else composer.render();
+    },
     warmFallback() {
-      if(!fxaa)return;
+      if(q.renderBlocked?.() || q.renderDegraded?.() || renderer.getContext().isContextLost() || !fxaa)return;
       const prior=fxaa.enabled;fxaa.enabled=true;
       try {composer.render();}finally{fxaa.enabled=prior;}
     },

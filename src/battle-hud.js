@@ -440,13 +440,15 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     nextUpdate = 0;
   }
   return {
+    suspendReplay(){paused=true;cancelAnimationFrame(raf);},
+    resumeReplay(){if(clip){paused=false;last=0;raf=requestAnimationFrame(draw);}},
     board,
     toggleHelp() { help.lastElementChild.hidden = !help.lastElementChild.hidden; },
     callout: showCallout,
     award(e, target) {
       const row = document.createElement('div');
       const points = document.createElement('b'), caption = document.createElement('span');
-      const assist = e.type === 'assist', v = e.value;
+      const assist = e.type === 'assist', v = e.value ?? {};
       const chain = Math.max(1, v.chain ?? 1);
       const grenade = !assist && Boolean(v.grenade);
       points.textContent = '+' + (assist ? 40 : v.points);

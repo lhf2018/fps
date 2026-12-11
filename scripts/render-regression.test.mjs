@@ -85,16 +85,16 @@ test('effect budget sheds before scale changes, skips absent passes and recovers
   const changes=[],budget=createEffectBudget({bloom:true,reflection:true,ao:true},(name,enabled)=>changes.push([name,enabled]));
   const slow={p95:28,cpuMs:20,gpuMs:18},fast={p95:16.7,cpuMs:8,gpuMs:7};
   assert.equal(budget.update(0,slow),null);
-  assert.deepEqual(budget.update(1000,slow),{name:'bloom',enabled:false});
+  assert.deepEqual(budget.update(1000,slow),{name:'reflection',enabled:false});
   assert.equal(budget.update(2000,slow),null);
-  assert.deepEqual(budget.update(3000,slow),{name:'reflection',enabled:false});
+  assert.deepEqual(budget.update(3000,slow),{name:'bloom',enabled:false});
   budget.update(4000,slow);
   assert.deepEqual(budget.update(5000,slow),{name:'ao',enabled:false});
   for(let t=6000;t<25000;t+=1000)assert.equal(budget.update(t,fast),null);
   assert.deepEqual(budget.update(25000,fast),{name:'ao',enabled:true});
   for(let t=26000;t<45000;t+=1000)assert.equal(budget.update(t,fast),null);
-  assert.deepEqual(budget.update(45000,fast),{name:'reflection',enabled:true});
-  assert.deepEqual(changes.slice(0,3),[['bloom',false],['reflection',false],['ao',false]]);
+  assert.deepEqual(budget.update(45000,fast),{name:'bloom',enabled:true});
+  assert.deepEqual(changes.slice(0,3),[['reflection',false],['bloom',false],['ao',false]]);
   const noBloom=createEffectBudget({bloom:false,reflection:true,ao:true},()=>true);
   noBloom.update(0,slow);assert.equal(noBloom.update(1000,slow).name,'reflection');
   // A frame that is late because of draw submission sheds the mirror first: it is the
@@ -105,4 +105,21 @@ test('effect budget sheds before scale changes, skips absent passes and recovers
   assert.deepEqual(cpuBound.update(1000,cpuSlow),{name:'reflection',enabled:false});
   cpuBound.update(2000,cpuSlow);
   assert.deepEqual(cpuBound.update(3000,cpuSlow),{name:'bloom',enabled:false});
+});
+
+test('late presentation without sustained CPU/GPU pressure keeps effects',()=>{
+ const changes=[];const budget=createEffectBudget({reflection:true,bloom:true,ao:true,grade:true},(name,enabled)=>changes.push({name,enabled}));
+ for(let t=0;t<30000;t+=1000)budget.update(t,{p95:45,cpuMs:8,gpuMs:7});
+ assert.equal(changes.length,0);
+ budget.update(31000,{p95:30,cpuMs:22,gpuMs:19});
+ assert.deepEqual(budget.update(32000,{p95:30,cpuMs:22,gpuMs:19}),{name:'reflection',enabled:false});
+});
+
+
+test('effects recover with sustained realistic gameplay headroom',()=>{
+ const changes=[];const budget=createEffectBudget({reflection:true},(name,enabled)=>changes.push({name,enabled}));
+ budget.update(0,{p95:30,cpuMs:22,gpuMs:20});budget.update(1000,{p95:30,cpuMs:22,gpuMs:20});
+ assert.deepEqual(changes,[{name:'reflection',enabled:false}]);
+ for(let t=2000;t<=21000;t+=1000)budget.update(t,{p95:20,cpuMs:14,gpuMs:13});
+ assert.deepEqual(changes.at(-1),{name:'reflection',enabled:true});
 });

@@ -52,3 +52,11 @@ test('a high-DPI 4K desktop keeps its multiplier because the CSS buffer is small
   assert.equal(q.scale, 1.5);
   assert.ok(q.msaa === 4);
 });
+
+
+test('tier clarity is stable by default; dynamic resolution requires explicit opt-in',()=>{
+  Object.assign(globalThis,{innerWidth:1920,innerHeight:1080,devicePixelRatio:1});
+  const renderer={getContext:()=>({getExtension:()=>({}),getParameter:()=> 'RTX 3080'})};
+  assert.equal(selectQuality(renderer,new URLSearchParams('quality=high')).dynamicResolution,false);
+  assert.equal(selectQuality(renderer,new URLSearchParams('quality=high&dynamicResolution=1')).dynamicResolution,true);
+});

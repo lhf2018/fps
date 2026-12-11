@@ -1,7 +1,7 @@
 export function renderHeadroom({p95,cpuMs,gpuMs}) {
   // A 60Hz display cannot report <15ms animation intervals. Use measured work
   // as well as pacing so recovery also works on vsync-limited displays.
-  return p95<17.5 && cpuMs<12 && (gpuMs == null || gpuMs<12);
+  return p95<22 && cpuMs<15 && (gpuMs == null || gpuMs<15);
 }
 
 export function createEffectBudget(initial, setEffect) {
@@ -9,13 +9,13 @@ export function createEffectBudget(initial, setEffect) {
   // When the CPU is the limit the frame is dominated by draw submission, and the
   // puddle mirror is the only pass that doubles it - shed that before bloom, which
   // saves fill rate the CPU-bound frame never waits for.
-  const gpuOrder=['bloom','reflection','ao','grade'];
+  const gpuOrder=['reflection','bloom','ao','grade'];
   const cpuOrder=['reflection','bloom','ao','grade'];
   const disabled=[];
   let slow=0,fast=0,lastChange=-Infinity;
   return {
     update(now, sample) {
-      slow=sample.p95>24 ? slow+1 : 0;
+      slow=((sample.p95>24 && (sample.cpuMs>14 || sample.gpuMs>14)) || sample.cpuMs>20 || sample.gpuMs>20) ? slow+1 : 0;
       fast=renderHeadroom(sample) ? fast+1 : 0;
       if(slow>=2 && now-lastChange>=2000) {
         const cpuBound=sample.gpuMs!=null && sample.cpuMs>12 && sample.gpuMs<sample.cpuMs-3;

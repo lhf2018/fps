@@ -1,10 +1,15 @@
 // Poll asynchronous GPU timers from older frames. Disjoint samples are discarded.
 export function createFrameProfiler(gl) {
-  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  let ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const available = [], pending = [];
   let active, start, cpuMs=0, gpuMs=null;
   if(ext) for(let i=0;i<4;i++) available.push(gl.createQuery());
   return {
+    restore(){
+      available.length=pending.length=0;active=null;gpuMs=null;
+      ext=gl.getExtension('EXT_disjoint_timer_query_webgl2');
+      if(ext)for(let i=0;i<4;i++)available.push(gl.createQuery());
+    },
     begin(){
       start=performance.now();
       if(!ext) return;

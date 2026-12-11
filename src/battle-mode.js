@@ -1,3 +1,5 @@
+import {shotRange} from './world-scale.js';
+import {createLatestQueue} from './gpu-lifecycle.js';
 import {navLinkClear} from './riposte/navigation.js';
 import {updateHardpoint} from './hardpoint.js';
 import {createSectorBeacons} from './hardpoint-visuals.js';
@@ -38,6 +40,7 @@ export function createBattleMode({
   onBotGrenade,
   random,
 }) {
+  const clipQueue=createLatestQueue();
   const root = new THREE.Group();
   scene.add(root);
   root.visible = false;
@@ -255,7 +258,7 @@ export function createBattleMode({
           let built = null;
           const build = () => { built ??= replay.clip(5.2); return built; };
           lastClip = build;
-          setTimeout(build, 0);
+          clipQueue.submit(build);
         }
       }
     }
@@ -399,7 +402,7 @@ export function createBattleMode({
       pellet.direction.x += (random() - 0.5) * w.spread * 2;
       pellet.direction.y += (random() - 0.5) * w.spread * 2;
       pellet.direction.normalize();
-      const limit = staticHit(pellet)?.distance ?? 40;
+      const limit = staticHit(pellet)?.distance ?? shotRange;
       const impact = shootPellet(a, pellet, limit);
       if (impact) hit = true;
       if (i === 0) {

@@ -280,3 +280,19 @@ test('hardpoint scores exclusive time, pauses in a contest and changes sector on
   assert.deepEqual(match.scores,{blue:38,red:1});
   assert.equal(match.hardpoint.control,'red');
 });
+
+test('visible actors beyond 40m still receive attenuated hits and nearer cover wins',async()=>{
+ const {Ray,Vector3}=await import('three');
+ const {intersectSoldier}=await import('../src/character-calibration.js');
+ const {shotRange}=await import('../src/world-scale.js');
+ const ray=new Ray(new Vector3(0,1.4,0),new Vector3(0,0,-1));
+ const impact={point:new Vector3(),normal:new Vector3()};
+ assert.ok(intersectSoldier(ray,shotRange,0,0,-65,0,0,impact));
+ assert.ok(impact.distance>40);
+ const blue=createActor(0,'blue','rifle'),red=createActor(1,'red','rifle');
+ const match=createMatch();match.actors=[blue,red];match.time=10;respawnActor(blue,{x:0,z:0},0);respawnActor(red,{x:0,z:-65},0);red.protectedUntil=0;
+ const hp=red.hp,armor=red.armor;
+ assert.ok(damageActor(match,red,blue,battleDamage(weapons.carbine,impact.distance,impact.zone),impact.zone,()=>{}));
+ assert.ok(red.hp+red.armor<hp+armor);
+ assert.equal(intersectSoldier(ray,50,0,0,-65,0,0,impact),false,'wall closer than enemy blocks the shot');
+});

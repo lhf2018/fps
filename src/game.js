@@ -1,3 +1,5 @@
+import {shotRange} from './world-scale.js';
+import {waitForGpuFence} from './gpu-lifecycle.js';
 import {createEffectBudget,renderHeadroom} from './effect-budget.js';
 import {createWarmRegistry} from './warm-registry.js';
 import {createRenderDiagnostics} from './render-diagnostics.js';
@@ -247,8 +249,8 @@ export async function startGame(settings, progress) {
   const weaponLightRig = [viewmodelLight, weaponKey, weaponFill, weaponRim, weaponFace, weaponSoftbox, weaponSoftboxCool];
   const weaponLightBase = weaponLightRig.map(light => light.intensity);
   camera.layers.enable(directViewLayer);
-  const reflection = createDockReflection(renderer, scene, ground, quality);
-  const pipeline = createPipeline(renderer, scene, camera, quality);
+  let reflection = createDockReflection(renderer, scene, ground, quality);
+  let pipeline = createPipeline(renderer, scene, camera, quality);
   const debug = document.createElement('output');
   debug.className = 'render-stats';
   debug.hidden = true;
@@ -270,10 +272,70 @@ export async function startGame(settings, progress) {
     effects:{...pipeline.effects,reflection:reflection.enabled},reflection:reflection.status,
   }), new URLSearchParams(location.search).get('diagnostics') === '1');
   window.rangeDiagnostics = diagnostics;
+  diagnostics.start('loading/warmup');
+  let rendererContextLost=false,warmupDegraded=false,resizePending=false;
+  let resizeInFlight=false;
+  quality.renderBlocked=()=>rendererContextLost || resizePending || resizeInFlight;
+  quality.renderDegraded=()=>warmupDegraded;
+  let lastFrame=performance.now();
+  let animationLoop=null,previousState='ready',lossAt=-Infinity,recoveryGeneration=0;
+  const recovery=document.createElement('div');
+  recovery.style.cssText='position:fixed;inset:0;z-index:10000;background:#121822;color:white;display:none;place-content:center;text-align:center';
+  const recoveryText=document.createElement('p'),retry=document.createElement('button');
+  retry.textContent='降低特效重试';retry.hidden=true;
+  recovery.append(recoveryText,retry);document.body.append(recovery);
+  retry.onclick=()=>{const url=new URL(location.href);for(const [k,v] of Object.entries({quality:'PERFORMANCE',reflection:'0',bloom:'0',ssao:'0',grade:'0'}))url.searchParams.set(k,v);location.replace(url.href);};
+  function degrade(reason) {
+    warmupDegraded=true;reflection.enabled=false;
+    for(const name of ['bloom','ao','grade'])pipeline.setEffect(name,false);
+    diagnostics.record({type:'degraded',reason});
+  }
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();const repeated=performance.now()-lossAt<30000;lossAt=performance.now();
+    recoveryGeneration++;rendererContextLost=true;renderer.setAnimationLoop(null);
+    // Retire old-context handles before Three installs the restored GL caches.
+    pipeline.dispose();reflection.dispose();
+    scene.traverse(node=>{if(node.shadow){node.shadow.map?.dispose();node.shadow.mapPass?.dispose();node.shadow.map=null;node.shadow.mapPass=null;}});
+    previousState=state;state='paused';clearControls();battleHud?.suspendReplay();document.exitPointerLock?.();
+    void audio?.suspend().catch(()=>{});
+    recovery.style.display='grid';recoveryText.textContent='正在恢复图形设备';
+    if(repeated){degrade('repeated-context-loss');Object.assign(quality,selectQuality(renderer,new URLSearchParams('quality=PERFORMANCE&reflection=0&bloom=0&ssao=0&grade=0')));scale=quality.scale;retry.hidden=false;}
+    const generation=recoveryGeneration;
+    setTimeout(()=>{if(rendererContextLost && generation===recoveryGeneration){
+      degrade('restore-event-timeout');Object.assign(quality,selectQuality(renderer,new URLSearchParams('quality=PERFORMANCE&reflection=0&bloom=0&ssao=0&grade=0')));scale=quality.scale;
+      recoveryText.textContent='图形设备未能自动恢复';retry.hidden=false;
+    }},5000);
+  });
+  canvas.addEventListener('webglcontextrestored',()=>{void restoreGraphics();});
+  async function restoreGraphics() {
+    const generation=recoveryGeneration;
+    try {
+      degrade('context-restored');profiler.restore();
+      pipeline=createPipeline(renderer,scene,camera,{...quality,msaa:0,samplesForPixels:()=>0});
+      degrade('recovery-warmup');
+      reflection=createDockReflection(renderer,scene,ground,quality);
+      scene.traverse(node=>{if(node.shadow){node.shadow.map?.dispose();node.shadow.map=null;node.shadow.needsUpdate=true;}});
+      rendererContextLost=false;resize();renderer.shadowMap.needsUpdate=true;pipeline.validate();
+      const gl=renderer.getContext(),sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
+      const result=await waitForGpuFence(gl,sync,{record:diagnostics.record});
+      if(generation!==recoveryGeneration)return;
+      if(result.degraded || result.error!==gl.NO_ERROR)throw Error('Recovery pipeline did not complete');
+      diagnostics.record({type:'resources-rebuilt',reason:'context-restored'});
+      state=previousState==='playing' && !simulatedInput?'paused':previousState;needsRender=true;
+      if(state==='paused')overlay.hidden=false;
+      retry.hidden=true;
+      battleHud?.resumeReplay();
+      lastFrame=performance.now();accumulator=0;recovery.style.display='none';
+      if(animationLoop)renderer.setAnimationLoop(animationLoop);
+    } catch(error) {
+      rendererContextLost=true;renderer.setAnimationLoop(null);degrade('restore-failed');quality.name='PERFORMANCE';
+      recoveryText.textContent='图形设备恢复失败';retry.hidden=false;diagnostics.record({type:'fatal',message:String(error)});
+    }
+  }
   let sampledAt = 0;
   let scale = quality.scale;
   let stats = {};
-  const frameSamples = [];
+  const frameSamples = [],cpuSamples=[],gpuSamples=[];
   function draw(now, frameMs = 0) {
     if (battleHud?.killerFrame) {
       try { renderKillerView(activeMode === 'battle' ? battle : null,battleHud.killerFrame,battleHud.viewRect); }
@@ -285,10 +347,15 @@ export async function startGame(settings, progress) {
     // then take a dozen fast samples to climb back, which is what read as "sometimes the
     // resolution looks low".
     const unstable = !!deathTransition || !!battleHud?.watchingKillcam || document.hidden;
-    if (unstable) frameSamples.length = 0;
-    else if (frameMs > 0) frameSamples.push(frameMs);
+    if (unstable) {frameSamples.length=cpuSamples.length=gpuSamples.length=0;}
+    else if(frameMs>0) {
+      frameSamples.push(frameMs);cpuSamples.push(profiler.cpuMs);
+      if(Number.isFinite(profiler.gpuMs))gpuSamples.push(profiler.gpuMs);
+    }
     if (now - sampledAt < 1000 || frameSamples.length < 2) return;
     const samples = frameSamples.splice(0).sort((a, b) => a - b);
+    const median=list=>{const values=list.splice(0).sort((a,b)=>a-b);return values.length?values[Math.floor(values.length*.5)]:null;};
+    const cpuBudgetMs=median(cpuSamples) ?? 0,gpuBudgetMs=median(gpuSamples);
     const { calls, triangles } = renderer.info.render;
     const p50 = samples[Math.floor((samples.length - 1) * .5)];
     const p95 = samples[Math.floor((samples.length - 1) * .95)];
@@ -307,7 +374,7 @@ export async function startGame(settings, progress) {
       'audio ' + (sound?.diagnostics().version ?? 'off'),
     ].join('  |  ');
     sampledAt = now;
-    if (state === 'playing' && !unstable) adjustResolution(p50, p95);
+    if (state === 'playing' && !unstable) adjustResolution(p50, p95,cpuBudgetMs,gpuBudgetMs);
   }
 
   const positions = [[0, 2, -8], [-3.7, 2.5, -11], [4.3, 1.4, -10],
@@ -570,7 +637,7 @@ export async function startGame(settings, progress) {
       }});
   }
   function staticHit(shotRay) {
-    let distance = 40;
+    let distance = shotRange;
     let found = false;
     if (shotRay.intersectPlane(groundPlane, candidate) && shotRay.origin.distanceToSquared(candidate) < distance ** 2) {
       distance = shotRay.origin.distanceTo(candidate);
@@ -1507,7 +1574,7 @@ let shellsInserted = 0;
     const wall = staticHit(ray.ray);
     const contact = ray.ray.intersectSphere(targetSphere, targetHitPoint);
     const targetDistance = contact ? ray.ray.origin.distanceTo(contact) : Infinity;
-    const targetHit = targetDistance < (wall?.distance ?? 40);
+    const targetHit = targetDistance < (wall?.distance ?? shotRange);
     const impact = targetHit ? targetContact : wall;
     if (targetHit) targetContact.normal.subVectors(targetHitPoint, target.position).normalize();
     impacts.launch(blaster, flash.muzzle, ray.ray, targetHit ? targetDistance : wall?.distance ?? 25,
@@ -1557,8 +1624,8 @@ let shellsInserted = 0;
       pelletRay.direction.addScaledVector(cameraRight, Math.cos(angle) * radius)
         .addScaledVector(cameraUp, Math.sin(angle) * radius).normalize();
       const wall = staticHit(pelletRay);
-      const target = activeMode === 'battle' ? battle.shootPellet(battle.player,pelletRay,wall?.distance ?? 40) : mission.shoot(pelletRay, wall?.distance ?? 40, weapon);
-      if(mission.active) mission.history.event('ray',0,null,[...pelletRay.origin.toArray(),...pelletRay.direction.toArray(),target?.distance ?? wall?.distance ?? 40],weaponId);
+      const target = activeMode === 'battle' ? battle.shootPellet(battle.player,pelletRay,wall?.distance ?? shotRange) : mission.shoot(pelletRay, wall?.distance ?? 40, weapon);
+      if(mission.active) mission.history.event('ray',0,null,[...pelletRay.origin.toArray(),...pelletRay.direction.toArray(),target?.distance ?? wall?.distance ?? shotRange],weaponId);
       if (i === 0) {
         impacts.launch(blaster, flash.muzzle, pelletRay, target?.distance ?? wall?.distance ?? 25, !weapon.boltCycle);
         if (!target && wall) {
@@ -1694,7 +1761,7 @@ let shellsInserted = 0;
 
   async function requestLock(event) {
     const button = event.currentTarget;
-    if (!event.isTrusted || lockRequest || deathTransition || state === 'playing' ||
+    if (rendererContextLost || !event.isTrusted || lockRequest || deathTransition || state === 'playing' ||
         (button === nextRound) !== (state === 'finished')) return;
     const request = { button, state };
     if (window.AudioContext) {
@@ -1902,7 +1969,9 @@ let shellsInserted = 0;
     const { clientWidth, clientHeight } = range;
     // A windowed start that later goes fullscreen must still obey the tier's pixel
     // budget, so the cap is recomputed for the actual canvas size on every resize.
-    scale = Math.min(scale, quality.capScale(clientWidth, clientHeight));
+    scale = quality.dynamicResolution
+      ? Math.min(scale, quality.capScale(clientWidth, clientHeight))
+      : quality.capScale(clientWidth, clientHeight);
     camera.aspect = clientWidth / clientHeight;
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1) * scale);
@@ -1910,15 +1979,17 @@ let shellsInserted = 0;
     pipeline.resize(clientWidth, clientHeight, renderer.getPixelRatio());
     reflection.resize(clientWidth, clientHeight);
   }
+  let resolutionChangedAt=-Infinity;
   let slowSamples = 0;
   let fastSamples = 0;
   // Shed optional passes before resolution reaches its floor. Restore in reverse
   // order only after sustained headroom and a long cooldown.
   const effectBudget=createEffectBudget({...pipeline.effects,reflection:reflection.enabled},(name,enabled)=>{
+    if(warmupDegraded && enabled)return false;
     if(name==='reflection') {reflection.enabled=enabled;return true;}
     return pipeline.setEffect(name,enabled);
   });
-  function adjustResolution(p50, p95) {
+  function adjustResolution(p50, p95,cpuMs,gpuMs) {
     const { clientWidth: width, clientHeight: height } = range;
     const cap = quality.capScale(width, height);
     const floor = quality.floorScale(width, height);
@@ -1927,7 +1998,7 @@ let shellsInserted = 0;
     // about a million pixels, which keeps a 4K panel readable instead of a 0.55 smear.
     const severe = p50 > 32 || p95 > 60;
     slowSamples = severe ? slowSamples + 2 : p95 > 24 ? slowSamples + 1 : 0;
-    const sample={p95,cpuMs:profiler.cpuMs,gpuMs:profiler.gpuMs};
+    const sample={p95,cpuMs,gpuMs};
     fastSamples=renderHeadroom(sample) ? fastSamples+1 : 0;
     const effectChange=effectBudget.update(performance.now(),sample);
     if(effectChange) {
@@ -1935,16 +2006,20 @@ let shellsInserted = 0;
       console.info('[range60] frame budget: '+effectChange.name+' '+(effectChange.enabled?'restored':'disabled'));
       return;
     }
-    if (slowSamples >= (severe ? 2 : 3) && scale > floor + 1e-6) {
-      scale = Math.max(floor, scale - (severe ? .14 : .07));
+    if(!quality.dynamicResolution)return;
+    const now=performance.now();
+    if(now-resolutionChangedAt<4000)return;
+    if (![pipeline.effects.bloom,pipeline.effects.ao,pipeline.effects.grade,reflection.enabled].some(Boolean) && slowSamples >= (severe ? 2 : 3) && scale > floor + 1e-6) {
+      scale = Math.max(floor, scale - .04);
 
     } else if (fastSamples >= 5 && scale < cap) {
-      scale = Math.min(cap, scale + .05);
+      scale = Math.min(cap, scale + .03);
     } else return;
     slowSamples = fastSamples = 0;
-    resize();
+    resolutionChangedAt=now;
+    resizePending=true;
   }
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', ()=>{resizePending=true;needsRender=true;});
   window.addEventListener('pagehide', event => {
     if (event.persisted) return;
     renderer.setAnimationLoop(null);
@@ -2506,22 +2581,26 @@ let shellsInserted = 0;
   pipeline.render();
   const gl=renderer.getContext(),fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
   gl.flush();
-  if(fence) {
-    try {
-      while(true) {
-        const status=gl.clientWaitSync(fence,0,0);
-        if(status===gl.ALREADY_SIGNALED || status===gl.CONDITION_SATISFIED)break;
-        if(status===gl.WAIT_FAILED || gl.isContextLost())throw Error('GPU warm-up failed');
-        await letBrowserPaint();
-      }
-    } finally {gl.deleteSync(fence);}
-  }
+  const fenceResult=await waitForGpuFence(gl,fence,{record:diagnostics.record});
+  if(fenceResult.degraded)degrade(fenceResult.reason);
   const warmPrograms=renderer.info.programs.length;
-  if(new URLSearchParams(location.search).get('diagnostics')==='1')diagnostics.start('gameplay');
+  diagnostics.mark('gameplay');
   const reflectionPose=new THREE.Quaternion();
   let reflectionSceneAt=0,reflectionSceneHash=0;
-  let lastFrame = performance.now();
-  renderer.setAnimationLoop(now => {
+  lastFrame = performance.now();
+  animationLoop=now => {
+    if(rendererContextLost)return;
+    if(resizeInFlight)return;
+    if(resizePending){
+      resizePending=false;resizeInFlight=true;
+      const gl=renderer.getContext(),sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
+      void waitForGpuFence(gl,sync,{record:diagnostics.record}).then(result=>{
+        if(rendererContextLost)return;
+        if(result.degraded){degrade('resize-fence');recovery.style.display='grid';recoveryText.textContent='图形设备响应超时';retry.hidden=false;renderer.setAnimationLoop(null);return;}
+        resize();lastFrame=performance.now();needsRender=true;
+      }).finally(()=>{resizeInFlight=false;});
+      return;
+    }
     const frameMs = Math.max(0, now - lastFrame);
     const dt = Math.min(frameMs / 1000, .10);
     lastFrame = now;
@@ -2605,21 +2684,22 @@ let shellsInserted = 0;
     }
     profiler.end();
     diagnostics.frame(frameMs);
-  });
+  };
+  if(!rendererContextLost)renderer.setAnimationLoop(animationLoop);
 
   if (debugEnabled) {
     window.rangeDebug = {
-      stageEncounter() {
+      stageEncounter(distance=3) {
         if(!simulatedInput || activeMode !== 'battle') return null;
         const enemy=battle.match.actors.find(a=>a.team==='red');
         const p=battle.player;
         p.protectedUntil=Infinity;
-        for(const [dx,dz] of [[0,-3],[3,0],[0,3],[-3,0]]) {
+        for(const [dx,dz] of [[0,-distance],[distance,0],[0,distance],[-distance,0]]) {
           const x=player.x+dx,z=player.z+dz;
           if(!canStandAt(x,z)) continue;
           const direction=new THREE.Vector3(dx,0,dz).normalize();
           const obstruction=staticHit(new THREE.Ray(player.clone(),direction));
-          if(obstruction && obstruction.distance<3) continue;
+          if(obstruction && obstruction.distance<distance) continue;
           if(!enemy.alive) {enemy.alive=true;enemy.hp=100;enemy.armor=0;enemy.model.reset();}
           enemy.protectedUntil=0;enemy.x=x;enemy.z=z;enemy.y=standingHeight;
           enemy.model.root.visible=true;enemy.model.root.position.set(x,0,z);

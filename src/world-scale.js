@@ -17,3 +17,6 @@ export const firstPerson = Object.freeze({x:.108, y:-.128, z:-.222, size:.72});
 // cameras all enable it, so they see the same light count and share one set of shader
 // programs instead of each compiling its own variant per material.
 export const weaponLightLayer = 5;
+
+// Hitscan and occlusion share a limit covering the entire playable dock.
+export const shotRange = 450;
