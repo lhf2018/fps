@@ -5,7 +5,12 @@ export function renderHeadroom({p95,cpuMs,gpuMs}) {
 }
 
 export function createEffectBudget(initial, setEffect) {
-  const order=['bloom','reflection','ao','grade'];
+  // When the GPU is the limit, dropping the most expensive fill pass helps first.
+  // When the CPU is the limit the frame is dominated by draw submission, and the
+  // puddle mirror is the only pass that doubles it - shed that before bloom, which
+  // saves fill rate the CPU-bound frame never waits for.
+  const gpuOrder=['bloom','reflection','ao','grade'];
+  const cpuOrder=['reflection','bloom','ao','grade'];
   const disabled=[];
   let slow=0,fast=0,lastChange=-Infinity;
   return {
@@ -13,6 +18,8 @@ export function createEffectBudget(initial, setEffect) {
       slow=sample.p95>24 ? slow+1 : 0;
       fast=renderHeadroom(sample) ? fast+1 : 0;
       if(slow>=2 && now-lastChange>=2000) {
+        const cpuBound=sample.gpuMs!=null && sample.cpuMs>12 && sample.gpuMs<sample.cpuMs-3;
+        const order=cpuBound ? cpuOrder : gpuOrder;
         const name=order.find(name=>initial[name] && !disabled.includes(name));
         if(name && setEffect(name,false)!==false) {
           disabled.push(name);lastChange=now;slow=fast=0;

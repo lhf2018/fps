@@ -1339,6 +1339,12 @@ let shellsInserted = 0;
     battleSpec.countdown = simulatedInput ? 0 : 3.0;
     battle?.resetBattle(mode === 'battle',difficulty,battleSpec,teamSize);
     if (battle?.match) battle.match.smokes = throwables.smokes;
+    // Soldier and corpse rigs are deliberately left out of the puddle mirror; a 6v6
+    // line-up would otherwise double the draw calls of any frame that refreshes it.
+    reflection.setMirrorHidden(mode === 'battle' && battle?.match?.actors
+      ? [...battle.match.actors.filter(actor => actor?.model?.root).map(actor => actor.model.root),
+        battle.bodies].filter(Boolean)
+      : []);
     updateThrowables();
     document.querySelector('#mission-replay').hidden=true;
     if(mode === 'battle') battleHud.update(battle);
@@ -2584,7 +2590,7 @@ let shellsInserted = 0;
       // Compare the stable aim pose, excluding muzzle recoil and camera shake.
       reflectionPose.copy(camera.quaternion);
       camera.rotation.set(lookPitch,lookYaw,0);
-      reflection.render(camera, now);
+      reflection.render(camera, now, false, frameMs);
       camera.quaternion.copy(reflectionPose);
     }
     const nextShadowTick = activeMode === 'training' ? Math.floor(elapsed / 150) : 0;

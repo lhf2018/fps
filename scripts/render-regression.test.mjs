@@ -97,4 +97,12 @@ test('effect budget sheds before scale changes, skips absent passes and recovers
   assert.deepEqual(changes.slice(0,3),[['bloom',false],['reflection',false],['ao',false]]);
   const noBloom=createEffectBudget({bloom:false,reflection:true,ao:true},()=>true);
   noBloom.update(0,slow);assert.equal(noBloom.update(1000,slow).name,'reflection');
+  // A frame that is late because of draw submission sheds the mirror first: it is the
+  // only pass that doubles the draw calls, while bloom only costs fill rate.
+  const cpuChanges=[],cpuBound=createEffectBudget({bloom:true,reflection:true,ao:true},(name,enabled)=>cpuChanges.push([name,enabled]));
+  const cpuSlow={p95:28,cpuMs:19,gpuMs:4};
+  cpuBound.update(0,cpuSlow);
+  assert.deepEqual(cpuBound.update(1000,cpuSlow),{name:'reflection',enabled:false});
+  cpuBound.update(2000,cpuSlow);
+  assert.deepEqual(cpuBound.update(3000,cpuSlow),{name:'bloom',enabled:false});
 });

@@ -42,6 +42,12 @@ export function createDockReflection(renderer, scene, ground, quality) {
     new THREE.Vector3(x + w, height + .1, z + h),
   ));
   let lastFov = 0;
+  // Actor rigs are excluded from the mirror pass. A soldier is a hundred separate
+  // meshes, so reflecting a full 6v6 line-up doubles the draw calls of the frame the
+  // player walks past a puddle. Reflections stay world-only: the puddles are small,
+  // the sample is heavily mip-blurred, and a soldier standing in one is barely legible.
+  const mirrorHidden = new Set();
+  let backoff = 0;
 
   ground.material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {
@@ -131,9 +137,16 @@ export function createDockReflection(renderer, scene, ground, quality) {
     // Coalesce dirty notifications; never bypass the minimum update interval.
   }
 
-  function render(camera, now, force = false) {
+  function render(camera, now, force = false, frameMs = 0) {
     time.value = now / 1000;
     if (!quality.reflection) return;
+    if (!force && frameMs > 0) {
+      // The mirror is optional detail and must never be the draw that pushes a frame
+      // past vsync. If the frame it lands on is already late, stretch the gap before
+      // the next refresh (up to ~2.5x); recover slowly once frames are smooth again.
+      if (frameMs > 26) backoff = Math.min(1.5, backoff + .35);
+      else if (frameMs < 17.5) backoff = Math.max(0, backoff - .03);
+    }
     camera.updateMatrixWorld();
     cameraFrustum.setFromProjectionMatrix(cameraProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     if (!force && !visibilityBounds.some(bounds => cameraFrustum.intersectsBox(bounds))) {
@@ -145,7 +158,7 @@ export function createDockReflection(renderer, scene, ground, quality) {
     const rotation = lastRotation.angleTo(camera.quaternion);
     const zoom = Math.abs(lastFov - camera.fov);
     const moved = translation > .12 || rotation > .045 || zoom > .8;
-    if (!force && now - lastRender < Math.max(120, 1000 / quality.mirrorHz)) {
+    if (!force && now - lastRender < Math.max(120, 1000 / quality.mirrorHz) * (1 + backoff)) {
       // A cached sample still describes the last camera pose. Attenuate it during quick turns.
       reflect.value = 1 - Math.max(THREE.MathUtils.smoothstep(rotation, .016, .096),
         THREE.MathUtils.smoothstep(translation, .065, .28), THREE.MathUtils.smoothstep(zoom, .35, 4));
@@ -184,9 +197,12 @@ export function createDockReflection(renderer, scene, ground, quality) {
     renderer.clippingPlanes = [clip];
     renderer.shadowMap.needsUpdate = false;
     renderer.setRenderTarget(target);
+    const restore = [];
+    for (const root of mirrorHidden) { restore.push(root, root.visible); root.visible = false; }
     try {
       renderer.render(scene, mirror);
     } finally {
+      for (let i = 0; i < restore.length; i += 2) restore[i].visible = restore[i + 1];
       renderer.setRenderTarget(priorTarget);
       renderer.clippingPlanes = priorClip;
       renderer.shadowMap.needsUpdate = priorShadowUpdate;
@@ -204,8 +220,14 @@ export function createDockReflection(renderer, scene, ground, quality) {
     finally { renderer.clippingPlanes = prior; }
   }
 
+  // Roots that should not be rendered into the puddle mirror (battle actors, corpses).
+  function setMirrorHidden(roots) {
+    mirrorHidden.clear();
+    for (const root of roots) if (root) mirrorHidden.add(root);
+  }
+
   return {
-    resize, render, compile, invalidate,
+    resize, render, compile, invalidate, setMirrorHidden,
     get status() { return status; },
     get enabled() { return !!quality.reflection; },
     // Turning the mirror off mid-match must clear the ground's reflection weight too,
