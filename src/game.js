@@ -540,14 +540,6 @@ export async function startGame(settings, progress) {
       staticHit, makeSoldier:(weapon, team)=>soldiers.createSoldier(
         weapon === 'shotgun' ? viewmodel.worldWeapon(weapon) : null, team,
       ), worldWeapon: viewmodel.worldWeapon, random:()=>random(),
-      onBotStep(bot) {
-        const dx = bot.x - player.x, dz = bot.z - player.z;
-        const d = Math.hypot(dx, dz);
-        if (d > 22) return;
-        const pan = THREE.MathUtils.clamp((dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / Math.max(1, d), -1, 1);
-        const surface = 'step-' + footstepSurface(bot.x, bot.z, bot.groundY ?? 0);
-        playSound(surface, .42 / (1 + d * .14), pan, 1, false, { x: bot.x, y: (bot.groundY ?? 0) + 1.0, z: bot.z });
-      },
       onBotGrenade(bot, x, z) {
         const origin = new THREE.Vector3(bot.x, 1.3, bot.z);
         const direction = new THREE.Vector3(x - bot.x, 1.4, z - bot.z).normalize();
@@ -649,14 +641,21 @@ export async function startGame(settings, progress) {
           if (e.type === 'kill') {
             const value = e.value ?? {};
             const chain = Math.max(1, value.chain ?? 1);
-            const pitch = 1 + Math.min(4, chain - 1) * .09;
+            const pitch = 1 + Math.min(.5, (chain - 1) * .09);
             playSound('frontline-kill', .70, 0, pitch);
-            // Layered signature stingers give each kill class its own read:
-            // clean kill, skull-snap headshot, rising multikill, frag blast.
-            const sting = value.grenade ? 'kill-grenade'
+            // 每一档连杀拥有独立音色：2 连动机、3 连升调、4 杀重击、5 杀以上
+            // 全频段终结音；手雷与爆头只在单杀时占据主音。
+            const sting = chain >= 5 ? 'kill-overkill'
+              : chain === 4 ? 'kill-quad'
               : chain > 1 ? 'kill-multikill'
+              : value.grenade ? 'kill-grenade'
               : value.head ? 'kill-head' : 'kill-normal';
-            playSound(sting, sting === 'kill-head' ? .5 : .62, 0, chain > 1 ? 1 + Math.min(.24, (chain - 2) * .05) : 1);
+            playSound(sting, sting === 'kill-head' ? .5 : sting === 'kill-overkill' ? .78 : .62, 0,
+              chain > 1 ? 1 + Math.min(.24, (chain - 2) * .05) : 1);
+            if (chain > 1) {
+              // 连杀越高，镜头冲击越明显，但只做短促震动，不打断瞄准。
+              shakeTrauma = Math.min(1, shakeTrauma + .08 + Math.min(.3, (chain - 1) * .065));
+            }
           }
         }
         if (e.type === 'shot' && e.actor !== 0 && !battleHud.watchingKillcam) {
@@ -811,7 +810,7 @@ export async function startGame(settings, progress) {
   let footstepDistance = 0;
   let reloadSoundsPlayed = 0;
 let shellsInserted = 0;
-  const battleFoley = new Set(['reload-out', 'reload-in', 'reload-bolt', 'shotgun-in', 'shotgun-pump', 'weapon-ready', 'weapon-stow', 'step-concrete', 'step-concrete-wet', 'step-metal', 'step-wood', 'step-water', 'jump', 'land', 'hurt', 'battle-death', 'ui-tab', 'aim-in']);
+  const battleFoley = new Set(['reload-out', 'reload-in', 'reload-bolt', 'shotgun-in', 'shotgun-pump', 'weapon-ready', 'weapon-stow', 'jump', 'land', 'hurt', 'battle-death', 'ui-tab', 'aim-in']);
 
   // The material under the feet is read from the same solid boxes the player stands on:
   // wooden pallets report wood, the rail and the east platform report metal, and the
@@ -845,8 +844,7 @@ let shellsInserted = 0;
     if (activeMode === 'battle') {
       battle.recordFoley(name, gain);
       if (battle.player?.alive) {
-        if (name.startsWith('step-')) battle.noise(player.x, player.z, name === 'step-water' ? 9 : 12);
-        else if (name === 'jump' || name === 'land') battle.noise(player.x, player.z, name === 'land' ? 16 : 9);
+        if (name === 'jump' || name === 'land') battle.noise(player.x, player.z, name === 'land' ? 16 : 9);
         else if (/^(reload|shotgun-|weapon-)/.test(name)) battle.noise(player.x, player.z, 7);
       }
     }
@@ -2350,7 +2348,11 @@ let shellsInserted = 0;
         const stepLength = crouching ? .94 : .68;
         if (footstepDistance >= stepLength) {
           footstepDistance %= stepLength;
-          playerFoley('step-' + footstepSurface(camera.position.x, camera.position.z, jumpHeight));
+          // 脚步声不再播放；落点只作为 AI 听觉判定，水面比硬地更轻。
+          if (activeMode === 'battle' && battle?.player?.alive) {
+            const surface = footstepSurface(camera.position.x, camera.position.z, jumpHeight);
+            battle.noise(player.x, player.z, surface === 'water' ? 9 : 12);
+          }
         }
       } else {
         footstepDistance = 0;
