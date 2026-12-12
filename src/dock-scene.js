@@ -71,6 +71,8 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   else panorama.colorSpace = THREE.SRGBColorSpace;
   panorama.wrapS = THREE.RepeatWrapping;
   await onMaterials();
+  const existingNodes = new Set();
+  scene.traverse(node => existingNodes.add(node));
   const daylight = { value: Number(isDay) };
   // The vivid look pulls the sky out of the desaturating top of the tone curve: a touch
   // darker and biased blue, so ACES/Neutral still have chroma to work with up there.
@@ -868,6 +870,15 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   }));
   rain.frustumCulled=false;
   rain.layers.set(1);scene.add(rain);
+  // Dock transforms are immutable; waves/rain animate in shaders. Only freeze
+  // nodes owned by this builder, never actors loaded concurrently into the scene.
+  scene.updateMatrixWorld(true);
+  scene.traverse(node => {
+    if (existingNodes.has(node) || node === scene) return;
+    node.updateMatrix();
+    node.matrixAutoUpdate = false;
+    node.matrixWorldAutoUpdate = false;
+  });
   return { ground, obstacles, lamps: lampPositions, concrete: materials.castConcrete, targetMaterial: steel, rainTime, updateHarbor,
     disposeEnvironment() { environment.dispose(); } };
 }

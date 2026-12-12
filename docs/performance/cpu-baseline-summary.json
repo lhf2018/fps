@@ -1,0 +1,19 @@
+{
+  "revision": "9324805",
+  "source": "Console capture from pre-optimization headful Chromium run",
+  "viewport": [
+    1440,
+    900
+  ],
+  "quality": "HIGH",
+  "seconds": 6,
+  "metrics": {
+    "LayoutCount": 63,
+    "RecalcStyleCount": 421,
+    "ScriptDuration": 4.595339,
+    "TaskDuration": 4.790886
+  },
+  "fps": 60,
+  "calls": 633,
+  "triangles": 713053
+}

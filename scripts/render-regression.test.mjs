@@ -123,3 +123,48 @@ test('effects recover with sustained realistic gameplay headroom',()=>{
  for(let t=2000;t<=21000;t+=1000)budget.update(t,{p95:20,cpuMs:14,gpuMs:13});
  assert.deepEqual(changes.at(-1),{name:'reflection',enabled:true});
 });
+
+
+test('sleeve normals preserve Three area weighting through repeated deformation and degenerate triangles', async () => {
+  const {updateSurfaceNormals} = await import('../src/surface-normals.js');
+  const geometry = new THREE.PlaneGeometry(2, 3, 36, 80);
+  const positions = geometry.attributes.position, normals = geometry.attributes.normal;
+  for (let pose = 0; pose < 4; pose++) {
+    for (let i = 0; i < positions.count; i++) {
+      const x = positions.getX(i), y = positions.getY(i);
+      positions.setZ(i, Math.sin(x * 3 + pose) * Math.cos(y * 2) * .2);
+    }
+    positions.setXYZ(0, 0, 0, 0); positions.setXYZ(1, 0, 0, 0);
+    geometry.computeVertexNormals();
+    const expected = normals.array.slice();
+    updateSurfaceNormals({geometry, positions, normals});
+    for (let i = 0; i < expected.length; i++) {
+      assert.ok(Number.isFinite(normals.array[i]));
+      assert.ok(Math.abs(normals.array[i] - expected[i]) < 1e-6);
+    }
+  }
+  geometry.dispose();
+});
+
+
+test('frame pacing caps high refresh displays without accumulating drift', async () => {
+  const {createFramePacer} = await import('../src/frame-pacing.js');
+  for (const hz of [60, 120, 144, 165, 240]) for (const limit of [0, 30, 60, 120]) {
+    const render = createFramePacer();
+    let count = 0;
+    for (let i = 0; i < hz * 10; i++) if (render(i * 1000 / hz, limit)) count++;
+    const expected = Math.min(limit || hz, hz) * 10;
+    assert.ok(Math.abs(count - expected) <= 2, `${hz}Hz/${limit}: ${count} vs ${expected}`);
+  }
+});
+test('frame pacing responds immediately to a changed limit, forced redraw and long stall', async () => {
+  const {createFramePacer} = await import('../src/frame-pacing.js');
+  const render = createFramePacer();
+  assert.equal(render(0, 30), true);
+  assert.equal(render(5, 30), false);
+  assert.equal(render(6, 120), true);
+  assert.equal(render(7, 120, true), true);
+  assert.equal(render(10000, 120), true);
+  assert.equal(render(10001, 120), false);
+  assert.equal(render(10002, 0), true);
+});

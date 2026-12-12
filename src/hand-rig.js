@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { updateSurfaceNormals } from './surface-normals.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createFieldWatch } from './field-watch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -382,7 +383,7 @@ export function createSleeve(root, fabric, wearsWatch = false) {
       }
     }
     invalidate(surface);
-    surface.geometry.computeVertexNormals();
+    updateSurfaceNormals(surface);
   }
   pose.setVisible = visible => {
     surface.mesh.visible = visible;
