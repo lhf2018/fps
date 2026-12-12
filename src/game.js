@@ -52,7 +52,6 @@ const settlement = document.querySelector('#settlement');
 const settlementTitle = document.querySelector('#settlement-title');
 const settlementReason = document.querySelector('#settlement-reason');
 const settlementKicker = document.querySelector('#settle-kicker');
-const settlementMark = document.querySelector('#settle-watermark');
 const settlementMode = document.querySelector('#settle-mode');
 const settlementClock = document.querySelector('#settle-clock');
 const settlementGrade = document.querySelector('#settle-grade');
@@ -1557,17 +1556,16 @@ let shellsInserted = 0;
       : outcome === 'won' ? 'win' : outcome === 'dead' ? 'defeat' : outcome === 'timeout' ? 'warn' : 'win';
     settlement.dataset.tone = tone;
     settlementGrade.hidden = true;
-    const briefing = activeMode === 'battle'
-      ? { kicker: 'MATCH COMPLETE / 比赛结束', mark: 'MATCH' }
+    const kicker = activeMode === 'battle'
+      ? '比赛结束'
       : activeMode === 'training'
-        ? { kicker: 'TRAINING COMPLETE / 训练结算', mark: 'SUMMARY' }
+        ? '训练结算'
         : outcome === 'won'
-          ? { kicker: 'OPERATION COMPLETE / 撤离成功', mark: 'EXFIL' }
+          ? '撤离成功'
           : outcome === 'dead'
-            ? { kicker: 'OPERATIVE KIA / 行动终止', mark: 'KIA' }
-            : { kicker: 'OPERATION FAILED / 行动超时', mark: 'TIMEOUT' };
-    settlementKicker.textContent = briefing.kicker;
-    settlementMark.textContent = briefing.mark;
+            ? '行动终止'
+            : '行动超时';
+    settlementKicker.textContent = kicker;
     settlementMode.textContent = activeMode === 'battle'
       ? (battle.match?.hardpoint ? '热点争夺 · 码头' : '团队竞技 · 码头')
       : activeMode === 'mission' ? '码头撤离 · 单人行动' : '60 秒训练';

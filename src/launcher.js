@@ -66,44 +66,40 @@ const PRIMARY = {
 
 const MISSIONS = [
   {
-    id: 'extraction', index: '01', name: '码头撤离', en: 'Dock Extraction',
+    id: 'extraction', name: '码头撤离',
     mode: 'mission', battleType: 'tdm',
     fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'time'],
     defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'storm', light: 'night', team: '6', time: '8' },
     tag: '终端 · 警报 · 守点',
     brief: '潜入北码头集装箱区，夺取终端数据并守住撤离点。',
-    briefLine: '终端、警报、守撤离点。',
-    deployLabel: '开始行动', deploySub: 'DEPLOY',
+    deployLabel: '开始行动',
   },
   {
-    id: 'hardpoint', index: '02', name: '热点争夺', en: 'Hardpoint',
+    id: 'hardpoint', name: '热点争夺',
     mode: 'battle', battleType: 'hardpoint',
     fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'time', 'goal'],
     defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '90' },
     tag: '4 个据点轮换',
     brief: '在港区据点之间轮换推进，控制热点区域并压制敌方增援。',
-    briefLine: '据点轮换，守住 B 点控制权。',
-    deployLabel: '进入码头热点', deploySub: 'DEPLOY',
+    deployLabel: '进入码头热点',
   },
   {
-    id: 'tdm', index: '03', name: '团队竞技', en: 'Team Deathmatch',
+    id: 'tdm', name: '团队竞技',
     mode: 'battle', battleType: 'tdm',
     fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'time', 'goal'],
     defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '100' },
     tag: '6 v 6 · 100 击杀',
     brief: '以小队为单位正面交火，率先达到目标击杀数的队伍获胜。',
-    briefLine: '正面交火，率先达到目标击杀数。',
-    deployLabel: '开始团队竞技', deploySub: 'DEPLOY',
+    deployLabel: '开始团队竞技',
   },
   {
-    id: 'livefire', index: '04', name: '60 秒训练', en: 'Live Fire',
+    id: 'livefire', name: '60 秒训练',
     mode: 'training', battleType: 'tdm',
     fields: ['difficulty', 'cheat', 'weather', 'light'],
     defaults: { difficulty: 'normal', cheat: '0', weather: 'clear', light: 'day' },
     tag: '悬浮靶 · 枪法',
     brief: '在 60 秒内尽可能命中悬浮靶，保持枪法与节奏。',
-    briefLine: '悬浮靶训练，保持枪法与节奏。',
-    deployLabel: '开始训练', deploySub: 'START TRAINING',
+    deployLabel: '开始训练',
   },
 ];
 
@@ -125,16 +121,16 @@ function goalOptions(mission) {
 }
 function fieldDefinition(field, mission) {
   switch (field) {
-    case 'difficulty': return { cn: '难度', label: '难度 / Difficulty', options: DIFFICULTY };
-    case 'rules': return { cn: '规则', label: '规则 / Rules', options: RULES };
-    case 'cheat': return { cn: '作弊', label: '作弊模式 / Cheat', options: cheatMasterOptions };
-    case 'weather': return { cn: '天气', label: '天气 / Weather', options: WEATHER };
-    case 'light': return { cn: '光线', label: '光线 / Lighting', options: LIGHT };
-    case 'team': return { cn: '队伍', label: '队伍 / Squad', options: TEAM };
-    case 'time': return { cn: '时长', label: '时长 / Duration', options: TIME };
+    case 'difficulty': return { cn: '难度', label: '难度', options: DIFFICULTY };
+    case 'rules': return { cn: '规则', label: '规则', options: RULES };
+    case 'cheat': return { cn: '作弊', label: '作弊模式', options: cheatMasterOptions };
+    case 'weather': return { cn: '天气', label: '天气', options: WEATHER };
+    case 'light': return { cn: '光线', label: '光线', options: LIGHT };
+    case 'team': return { cn: '队伍', label: '队伍', options: TEAM };
+    case 'time': return { cn: '时长', label: '时长', options: TIME };
     case 'goal': return {
       cn: mission.id === 'hardpoint' ? '目标得分' : '目标击杀',
-      label: mission.id === 'hardpoint' ? '目标得分 / Score' : '目标击杀 / Kill Target',
+      label: mission.id === 'hardpoint' ? '目标得分' : '目标击杀',
       options: goalOptions(mission),
     };
     default: return { cn: field, label: field, options: [] };
@@ -236,8 +232,7 @@ function renderMissions() {
   if (!missionList) return;
   missionList.innerHTML = MISSIONS.map(mission =>
     '<button type="button" class="mission" data-mission="' + mission.id + '" aria-pressed="false">' +
-      '<span class="m-idx">' + mission.index + '</span>' +
-      '<span><span class="m-title">' + mission.name + '</span><span class="m-sub">' + mission.en + '</span></span>' +
+      '<span class="m-title">' + mission.name + '</span>' +
       '<span class="m-meta">' + mission.tag + '</span>' +
       '<span class="m-arrow">›</span>' +
     '</button>'
@@ -257,11 +252,13 @@ function renderDockMeta() {
   const mission = currentMission;
   const meta = document.querySelector('#dockMeta');
   if (!meta) return;
-  const pieces = mission.fields.map(field => {
-    const value = configs[mission.id][field];
-    return '<button type="button" class="meta-item" data-config aria-haspopup="dialog" aria-controls="deployConfig" aria-expanded="false">' +
-      fieldDefinition(field, mission).cn + ' <b>' + labelFor(field, value, mission) + '</b></button>';
-  });
+  const pieces = mission.fields
+    .filter(field => field !== 'cheat' || configs[mission.id].cheat === '1')
+    .map(field => {
+      const value = configs[mission.id][field];
+      return '<button type="button" class="meta-item" data-config aria-haspopup="dialog" aria-controls="deployConfig" aria-expanded="false">' +
+        fieldDefinition(field, mission).cn + ' <b>' + labelFor(field, value, mission) + '</b></button>';
+    });
   pieces.push('<button type="button" class="meta-item" data-nav="loadout">主武器 <b id="dockPrimary">' + primaryName() + '</b></button>');
   meta.innerHTML = pieces.join('');
 }
@@ -342,23 +339,21 @@ function syncConfigPanel() {
     else if (field === 'team') summary.push(value);
     else if (field === 'time') summary.push(value);
     else if (field === 'difficulty' || field === 'rules') summary.push(value);
-    else if (field === 'cheat') summary.push('作弊 ' + (cfg.cheat === '1' ? '开启' : '关闭'));
+    else if (field === 'cheat') {
+      if (cfg.cheat === '1') summary.push('作弊');
+    }
     else if (field === 'light') summary.push(value + (mission.fields.includes('weather') ? ' / ' + labelFor('weather', cfg.weather, mission) : ''));
     else if (field === 'weather') continue;
     else summary.push(value);
   }
-  if (mission.id === 'livefire') summary.push('60 秒');
   document.querySelector('#dcSummary').textContent = summary.join(' · ');
 }
 function renderHome() {
   const mission = currentMission;
-  document.querySelector('#dockIndex').textContent = mission.index;
   document.querySelector('#dockTitle').textContent = mission.name;
-  document.querySelector('#dockEn').textContent = mission.en;
   document.querySelector('#briefLead').textContent = mission.brief;
-  document.querySelector('#briefLine').textContent = mission.briefLine + weatherLine();
+  document.querySelector('#briefLine').textContent = weatherLine();
   document.querySelector('#deployLabel').textContent = mission.deployLabel;
-  document.querySelector('#deploySub').textContent = mission.deploySub;
   renderDockMeta();
   syncConfigPanel();
   updateScene();

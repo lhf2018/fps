@@ -1302,7 +1302,6 @@
 #range #settlement .settle-kicker { letter-spacing: .28em; }
 #range #settlement #settlement-title { letter-spacing: -.005em; }
 #range #settlement .settle-grade { background: linear-gradient(160deg, var(--st-accent-soft), transparent 80%); }
-#range #settlement .settle-foot { border-top: 1px solid var(--st-line-soft); padding-top: 10px; }
 
 /* ==========================================================================
    PREMIUM PASS · 更贴近启动页的 HUD 质感 + 命中 / 击杀反馈
@@ -1895,7 +1894,6 @@
   #range #settlement .settle-xp-head b { font-size: 21px; }
   #range #settlement .settle-xp-row { grid-template-columns: 46px minmax(0, 1fr) 46px; gap: 8px; }
   #range #settlement .settle-xp-badge { top: 6px; }
-  #range #settlement .settle-foot { display: none; }
 }
 
 @media (max-height: 820px) and (min-width: 761px) {

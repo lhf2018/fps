@@ -10,7 +10,7 @@ export function initHudIdentity() {
   const chip = document.createElement('aside');
   chip.className = 'hud-identity';
   chip.setAttribute('aria-hidden', 'true');
-  chip.innerHTML = '<span class="hud-identity-role">OPERATOR / 干员</span>'
+  chip.innerHTML = '<span class="hud-identity-role">干员</span>'
     + '<span class="hud-identity-name"><b>ROOK-07</b><em>LV 1</em></span>'
     + '<span class="hud-identity-bar"><i></i></span>';
   range.append(chip);

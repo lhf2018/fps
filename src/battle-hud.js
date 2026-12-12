@@ -13,8 +13,6 @@ const multiKillNames = ['', '', '双杀', '三杀', '四杀', '五杀', '六杀'
 const multiKillName = chain => multiKillNames[chain] ?? '超神';
 // 连杀只保留三档视觉：双杀交叉刀刃、三杀冲击波、四杀及以上刃环齐发。
 const chainKind = chain => chain >= 4 ? 'quad' : chain === 3 ? 'triple' : chain === 2 ? 'double' : '';
-const chainTag = chain => chain >= 5 ? 'MULTI KILL' : chain === 4 ? 'QUAD KILL'
-  : chain === 3 ? 'TRIPLE KILL' : 'DOUBLE KILL';
 
 export function createBattleHud(obstacles, playSound, clearInput) {
   const range = document.querySelector('#range');
@@ -51,8 +49,8 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     objective.dataset.control = point.control;
     sectorCode.textContent = sector.code;
     sectorName.textContent = sector.name;
-    sectorStatus.textContent = controlLabels[point.control]+' · '+(distance<=radius?'据点内':Math.round(distance)+' m');
-    sectorTimer.textContent = Math.ceil(left)+'s';
+    sectorStatus.textContent = controlLabels[point.control]+' · '+(distance<=radius?'据点内':Math.round(distance)+' 米');
+    sectorTimer.textContent = Math.ceil(left)+' 秒';
     sectorTimer.title = '距下次热点轮换';
     sectorProgress.style.transform = 'scaleX('+left/rotationSeconds+')';
   }
@@ -67,7 +65,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   range.append(hud);
   const radar = document.createElement('figure');
   radar.className = 'battle-radar';
-  radar.innerHTML = '<canvas width="200" height="200" aria-label="战术雷达"></canvas><i class="battle-radar-sweep" aria-hidden="true"></i><figcaption>战术雷达</figcaption>';
+  radar.innerHTML = '<canvas width="200" height="200" aria-label="战术雷达"></canvas><i class="battle-radar-sweep" aria-hidden="true"></i>';
   const squad = document.createElement('div');
   squad.className = 'battle-squad';
   const rewards = document.createElement('div');
@@ -142,7 +140,9 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       delete bannerShell.dataset.chain;
     }
     banner.querySelector('.battle-banner-copy b').textContent = text;
-    banner.querySelector('.battle-banner-copy small').textContent = detail;
+    const detailEl = banner.querySelector('.battle-banner-copy small');
+    detailEl.textContent = detail;
+    detailEl.hidden = !detail;
     banner.classList.remove('show');
     void banner.offsetWidth;
     banner.classList.add('show');
@@ -324,10 +324,9 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   deathFx.className='battle-death-fx';
   deathFx.hidden=true;
   deathFx.innerHTML='<div class="death-inner">'
-    +'<span class="death-kicker">KILLED IN ACTION</span>'
     +'<strong class="death-word">阵亡</strong>'
     +'<span class="death-rule"></span>'
-    +'<span class="death-sub">已失去行动能力 · 正在切换观察视角</span>'
+    +'<span class="death-sub">正在切换观察视角</span>'
     +'</div>';
   const deathSub=deathFx.querySelector('.death-sub');
   range.append(deathFx);
@@ -485,7 +484,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     viewer.hidden = false;
     viewer.classList.toggle('full', !killcam);
     viewer.querySelector('header').textContent = killcam
-      ? (final ? '制胜击杀　 /　 击杀者视角' : '阵亡回放　 /　 击杀者视角')
+      ? (final ? '制胜击杀 · 击杀者视角' : '阵亡回放 · 击杀者视角')
       : '最近一分钟 · 战术回放';
     viewer.querySelector('footer').hidden = killcam;
     buttons[0].textContent = '暂停';
@@ -554,10 +553,9 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       const headline = assist ? '助攻'
         : chain > 1 ? multiKillName(chain)
         : grenade ? '高爆手雷 · 击杀' : head ? '爆头击杀' : '击杀';
-      const detail = assist ? 'ASSIST · 助攻'
-        : chain > 1 ? chainTag(chain) + (head ? ' · 爆头' : '') + (grenade ? ' · 手雷' : '')
-        : grenade ? 'FRAG OUT · 高爆手雷'
-        : head ? 'HEADSHOT · 爆头' : 'TARGET NEUTRALIZED · 击杀';
+      const detail = chain > 1
+        ? [head ? '爆头' : '', grenade ? '手雷' : ''].filter(Boolean).join(' · ')
+        : '';
       showBanner(headline, kind, detail, chain);
     },
     get viewRect(){return viewer.getBoundingClientRect();},

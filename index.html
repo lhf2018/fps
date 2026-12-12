@@ -20,14 +20,14 @@
             <div class="emblem"><i></i></div>
             <div>
               <div class="brand-name">RANGE 60</div>
-              <div class="brand-sub">港口作战区 / Tactical Ops</div>
+              <div class="brand-sub">港口作战区</div>
             </div>
           </div>
           <nav class="tabs" aria-label="启动页导航">
-            <button type="button" class="tab is-active" data-nav="home"><i>01</i>作战</button>
-            <button type="button" class="tab" data-nav="loadout"><i>02</i>军械库</button>
-            <button type="button" class="tab" data-nav="records"><i>03</i>档案</button>
-            <button type="button" class="tab" data-nav="graphics"><i>04</i>设置</button>
+            <button type="button" class="tab is-active" data-nav="home">作战</button>
+            <button type="button" class="tab" data-nav="loadout">军械库</button>
+            <button type="button" class="tab" data-nav="records">档案</button>
+            <button type="button" class="tab" data-nav="graphics">设置</button>
           </nav>
           <div class="player">
             <div class="player-meta">
@@ -45,16 +45,16 @@
 
           <section class="launcher-view is-active" data-page="home">
             <div class="nav">
-              <div class="sec-label">01 / 行动选择</div>
+              <div class="sec-label">行动选择</div>
               <div id="missionList"></div>
               <div class="brief">
                 <div class="brief-rule"></div>
-                <p><b>行动简报</b> — <span id="briefLead"></span><br><span id="briefLine"></span></p>
+                <p><span id="briefLead"></span><br><span id="briefLine"></span></p>
               </div>
             </div>
 
             <aside class="dossier">
-              <div class="d-head"><span>干员档案</span><b>Operator</b></div>
+              <div class="d-head"><span>干员档案</span></div>
               <div class="d-name"><h3>ROOK-07</h3><span class="d-lv" id="profile-level">LV 1</span></div>
               <div class="d-xp"><i id="profile-xp-bar"></i></div>
               <div class="d-xp-label"><span id="profile-xp-label">0 / 90 XP</span><span id="profile-xp-pct">0%</span></div>
@@ -68,19 +68,19 @@
 
             <div class="dock">
               <div class="dock-left">
-                <div class="dock-label">当前行动 · <span id="dockIndex">01</span></div>
-                <div class="dock-title"><h2 id="dockTitle">码头撤离</h2><span id="dockEn">Dock Extraction</span></div>
+                <div class="dock-label">当前行动</div>
+                <div class="dock-title"><h2 id="dockTitle">码头撤离</h2></div>
                 <div class="dock-meta" id="dockMeta"></div>
               </div>
               <div class="dock-right">
-                <button class="deploy" id="deploy" type="submit"><span id="deployLabel">开始行动</span><small id="deploySub">DEPLOY</small></button>
+                <button class="deploy" id="deploy" type="submit"><span id="deployLabel">开始行动</span></button>
                 <div class="dock-hint"><kbd>SPACE</kbd> 确认部署</div>
               </div>
             </div>
 
             <div class="deploy-config" id="deployConfig" role="dialog" aria-label="行动配置" aria-hidden="true">
               <div class="dc-head">
-                <span>行动配置</span><b>Deployment</b>
+                <span>行动配置</span>
                 <button type="button" id="dcClose" aria-label="关闭">×</button>
               </div>
               <div class="dc-body"></div>
@@ -95,9 +95,8 @@
           <section class="launcher-view subview" data-page="loadout" hidden>
             <div class="subview-head">
               <div>
-                <div class="sec-label">02 / 军械库</div>
+                <div class="sec-label">军械库</div>
                 <h2>选择武器</h2>
-                <p>主武器、副武器与近战装备；部署后进入真实对局。</p>
               </div>
               <button type="button" class="ghost-btn" data-nav="home">返回作战</button>
             </div>
@@ -105,7 +104,7 @@
             <div class="loadout-layout">
               <div class="loadout-weapons">
                 <fieldset class="weapon-picker primary">
-                  <legend>主武器 / Primary</legend>
+                  <legend>主武器</legend>
                   <div class="weapon-grid primary-grid">
                     <label>
                       <input type="radio" name="primary" value="carbine">
@@ -192,7 +191,7 @@
 
                 <div class="loadout-pair">
                   <fieldset class="weapon-picker secondary">
-                    <legend>副武器 · 手枪</legend>
+                    <legend>副武器</legend>
                     <div class="weapon-grid secondary-grid">
                       <label>
                         <input type="radio" name="pistol" value="standard">
@@ -214,7 +213,7 @@
                   </fieldset>
 
                   <fieldset class="weapon-picker melee">
-                    <legend>近战 · 匕首 / 短刀</legend>
+                    <legend>近战</legend>
                     <div class="weapon-grid melee-grid">
                       <label>
                         <input type="radio" name="melee" value="knife">
@@ -247,14 +246,14 @@
 
               <aside class="loadout-side">
                 <div class="loadout-card">
-                  <div class="panel-h"><span>当前主武器</span><b>Primary</b></div>
+                  <div class="panel-h"><span>当前主武器</span></div>
                   <h3 id="armoryName">AX 卡宾枪</h3>
                   <p id="armoryMeta">30 发 · 自动 · 5.56 × 45 MM</p>
                   <div class="option-field" id="stock-picker">
                     <span class="option-label">枪托</span>
                     <div class="segmented" role="radiogroup" aria-label="枪托">
-                      <label class="seg"><input type="radio" name="rifle" value="classic"><span>AX–01</span></label>
-                      <label class="seg"><input type="radio" name="rifle" value="sand"><span>AX–02</span></label>
+                      <label class="seg"><input type="radio" name="rifle" value="classic"><span>经典</span></label>
+                      <label class="seg"><input type="radio" name="rifle" value="sand"><span>沙色</span></label>
                     </div>
                   </div>
                   <a class="model-link" id="modelLink" href="./weapon-viewer.html?weapon=carbine" target="_blank" rel="noopener">在 3D 检视器中查看枪模</a>
@@ -278,9 +277,8 @@
           <section class="launcher-view subview records-view" data-page="records" hidden>
             <div class="subview-head">
               <div>
-                <div class="sec-label">03 / 档案</div>
+                <div class="sec-label">档案</div>
                 <h2>战绩与档案</h2>
-                <p>等级、合同、最近对局与撤离记录保存在本机。</p>
               </div>
               <button type="button" class="ghost-btn" data-nav="home">返回作战</button>
             </div>
@@ -290,22 +288,20 @@
               <div class="records-list" id="recent-battles"></div>
               <div class="records-list" id="mission-records"></div>
             </div>
-            <p class="records-note">最近 32 局团队竞技保存在本机；撤离记录按难度累计。</p>
           </section>
 
           <section class="launcher-view subview settings-view" data-page="graphics" hidden>
             <div class="subview-head">
               <div>
-                <div class="sec-label">04 / 设置</div>
+                <div class="sec-label">设置</div>
                 <h2>画面与操控</h2>
-                <p>设置会立即保存，并随部署带入真实对局。</p>
               </div>
               <button type="button" class="ghost-btn" data-nav="home">返回作战</button>
             </div>
 
             <div class="settings-grid">
               <section class="settings-card">
-                <div class="panel-h"><span>场景</span><b>Scene</b></div>
+                <div class="panel-h"><span>场景</span></div>
                 <div class="graphics-options">
                   <label>画质 <select name="quality"><option value="">自动</option><option value="performance">性能</option><option value="medium">中</option><option value="high">高</option><option value="ultra">超高</option></select></label>
                   <label>抗锯齿 <select name="aa"><option value="1">开</option><option value="0">关</option></select></label>
@@ -318,7 +314,7 @@
               </section>
 
               <section class="settings-card" id="gameplay-settings">
-                <div class="panel-h"><span>操控与界面</span><b>Controls</b></div>
+                <div class="panel-h"><span>操控与界面</span></div>
                 <div class="setting-grid">
                   <label class="setting-row"><span>帧率上限（0 为不限）</span><input type="range" name="maxFps" min="0" max="240" step="30" value="120"><output>120 FPS</output></label>
                   <label class="setting-row"><span>视野</span><input type="range" name="fov" min="60" max="110" step="1" value="78"><output>78°</output></label>

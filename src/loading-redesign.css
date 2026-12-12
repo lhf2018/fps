@@ -48,21 +48,6 @@
   opacity: .68;
   mix-blend-mode: overlay;
 }
-.load-watermark {
-  position: absolute;
-  right: -2vw;
-  bottom: -6vh;
-  z-index: 0;
-  font-family: var(--ld-display);
-  font-size: clamp(170px, 24vw, 360px);
-  font-weight: 800;
-  line-height: .8;
-  letter-spacing: .02em;
-  color: transparent;
-  -webkit-text-stroke: 1px rgba(190,215,215,.07);
-  pointer-events: none;
-  user-select: none;
-}
 .load-top {
   position: absolute;
   top: 0;
@@ -102,8 +87,6 @@
   z-index: 2;
   width: min(720px, calc(100vw - 92px));
 }
-.load-kicker { display: flex; align-items: center; gap: 12px; font-family: var(--ld-mono); font-size: 9px; letter-spacing: .26em; color: var(--ld-amber); text-transform: uppercase; }
-.load-kicker i { width: 28px; height: 1px; background: var(--ld-amber); flex: none; }
 #loading #loading-title {
   margin: 18px 0 12px;
   font-family: var(--ld-cn);
@@ -114,7 +97,6 @@
   color: var(--ld-ink);
   text-shadow: 0 4px 30px rgba(0,0,0,.55);
 }
-.load-sub { max-width: 510px; margin: 0; font-family: var(--ld-cn); font-size: 11.5px; line-height: 1.95; color: var(--ld-ink2); letter-spacing: .02em; }
 #loading-progress { max-width: 640px; margin-top: 32px; }
 .load-readout { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 10px; }
 #load-stage { font-family: var(--ld-cn); font-size: 11px; letter-spacing: .06em; color: var(--ld-ink2); }
@@ -190,23 +172,6 @@
   transition: border-color .18s var(--ld-ease), color .18s var(--ld-ease);
 }
 #loading .menu-link:hover { border-color: var(--ld-amber); color: var(--ld-amber); background: transparent; }
-.load-foot {
-  position: absolute;
-  left: 46px;
-  right: 46px;
-  bottom: 30px;
-  z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  padding-top: 10px;
-  border-top: 1px solid var(--ld-line2);
-  font-family: var(--ld-mono);
-  font-size: 8px;
-  letter-spacing: .2em;
-  color: var(--ld-ink3);
-  text-transform: uppercase;
-}
 
 /* ---------- ready / pause overlay ---------- */
 #overlay {
@@ -240,16 +205,6 @@
   pointer-events: none;
 }
 #overlay .panel::after { content: none; }
-#overlay #title::before {
-  content: "MATCH READY / 部署确认";
-  display: block;
-  margin-bottom: 10px;
-  font-family: var(--ld-mono);
-  font-size: 8px;
-  font-weight: 400;
-  letter-spacing: .26em;
-  color: var(--ld-amber);
-}
 #overlay #title {
   margin: 0 0 10px;
   font-family: var(--ld-cn);
@@ -336,8 +291,6 @@
   .load-top-meta { display: none; }
   .load-main { left: 22px; width: calc(100vw - 44px); top: 48%; }
   #loading #loading-title { font-size: clamp(38px, 10vw, 56px); }
-  .load-foot { left: 22px; right: 22px; bottom: 20px; }
-  .load-foot span:last-child { display: none; }
   #overlay .panel { padding: 20px 18px 18px; }
   #overlay #title { font-size: 30px; }
   #overlay .menu-actions { flex-direction: column; align-items: stretch; }
@@ -348,8 +301,6 @@
   .load-main { top: 50%; transform: translateY(-44%); }
   #loading #loading-title { font-size: clamp(40px, 4.8vw, 58px); margin-top: 14px; }
   #loading-progress { margin-top: 22px; }
-  .load-sub { font-size: 10.5px; }
   .load-telemetry { margin-top: 14px; }
   .load-actions { margin-top: 20px; }
-  .load-foot { bottom: 20px; }
 }
