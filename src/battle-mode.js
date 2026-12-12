@@ -35,7 +35,6 @@ export function createBattleMode({
   worldWeapon,
   onEvent,
   onSpawn,
-  onBotStep,
   onNearMiss,
   onBotGrenade,
   random,
@@ -423,8 +422,8 @@ export function createBattleMode({
     random,
     shoot,
     footstep: (bot) => {
+      // 只维护 AI 听觉，不触发任何脚步声音频。
       markNoise(bot, bot.x, bot.z, bot.phase === 'engage' ? 8 : 13, 1.1);
-      onBotStep?.(bot);
     },
     botGrenade: (bot, x, z) => onBotGrenade?.(bot, x, z),
     coverPoints: map.covers.flatMap(({ bounds: b }) =>
