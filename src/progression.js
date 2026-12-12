@@ -60,7 +60,7 @@ export function profileSummary(storage) {
   };
 }
 
-export function recentBattles(storage, count = 8) {
+export function recentBattles(count = 8, storage) {
   return battleRecords(storage).slice(-count).reverse();
 }
 

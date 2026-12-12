@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { battleDamage, createMatch } from '../src/battle-combat.js';
 import { assignKeybind, keybindDefaults } from '../src/keybinds.js';
-import { levelFromXp, levelProgress } from '../src/progression.js';
+import { levelFromXp, levelProgress, recentBattles } from '../src/progression.js';
+import { saveBattleRecord } from '../src/local-records.js';
 import { weapons } from '../src/weapons.js';
 import { createAcoustics } from '../src/acoustics.js';
 
@@ -44,6 +45,28 @@ test('sound is low-passed by walls and by distance, and low props do not block',
   assert.equal(clear.gain, 1);
   const pallet = { min: { x: -1, y: 0, z: -.1 }, max: { x: 1, y: .22, z: .1 } };
   assert.equal(createAcoustics([pallet])(from, to).walls, 0);
+});
+
+test('recent battle history is read by count instead of treating count as storage', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = storage;
+  try {
+    for (let i = 0; i < 3; i++) {
+      saveBattleRecord({
+        version: 1, mode: 'battle', at: i, duration: 60 + i,
+        scores: { blue: i, red: 0 }, kills: i, deaths: 0,
+      });
+    }
+    const recent = recentBattles(2);
+    assert.equal(recent.length, 2);
+    assert.equal(recent[0].duration, 62);
+    assert.equal(recent[1].duration, 61);
+    assert.equal(recentBattles(8).length, 3);
+  } finally {
+    globalThis.localStorage = previous;
+  }
 });
 
 test('profile levels advance smoothly and normalize progress', () => {
