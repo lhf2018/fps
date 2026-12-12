@@ -58,6 +58,10 @@ const PRIMARY = {
   shotgun: { name: '霰弹枪', meta: '6 发 · 8 弹丸 · 12 Gauge' },
   smg: { name: '冲锋枪', meta: '30 发 · 高射速 · 9 × 19 MM' },
   gatling: { name: 'M134 加特林', meta: '200 发 · 六管 · 7.62 × 51 MM' },
+  dmr: { name: 'Mk14 EBR', meta: '20 发 · 半自动 · 7.62 × 51 MM' },
+  doublebarrel: { name: '双管霰弹枪', meta: '2 发 · 12 弹丸 · 12 Gauge' },
+  lmg: { name: 'M249 SAW', meta: '100 发 · 弹链 · 5.56 × 45 MM' },
+  rpg: { name: 'RPG-7 火箭筒', meta: '1 发 · 火箭推进 · 40 MM' },
 };
 
 const MISSIONS = [

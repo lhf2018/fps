@@ -113,6 +113,10 @@ const firearms = [
   ['shotgun', 'shotgun', 'webp'],
   ['smg', 'smg', 'webp'],
   ['gatling', 'gatling', 'webp'],
+  ['dmr', 'dmr', 'webp'],
+  ['doublebarrel', 'doublebarrel', 'webp'],
+  ['lmg', 'lmg', 'webp'],
+  ['rpg', 'rpg', 'webp'],
 ];
 for (const [id, file, type, variant] of firearms) {
   const url = await page.evaluate(({id, type, variant}) => {

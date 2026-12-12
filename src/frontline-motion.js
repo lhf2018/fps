@@ -4,7 +4,7 @@ const directionSelection={};
 // Riposte: Frontline (BenDBSS, MIT), vmKick and poseSoldier, adapted to the dock rigs.
 // The initial displacement and velocity are sampled at shot age so replay uses the same impulse.
 export function shotMotion(out, weapon, age, aim, shotTime) {
-  const heavy = weapon === 'shotgun';
+  const heavy = weapon === 'shotgun' || weapon === 'doublebarrel' || weapon === 'rpg';
   const kick = heavy ? .115 : .065, rot = heavy ? .22 : .13;
   const ads = 1 - .45 * aim;
   const phase = (heavy ? 21 : 28) * age;

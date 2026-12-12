@@ -190,6 +190,9 @@ export async function startGame(settings, progress) {
   const throwables = createThrowables(scene, obstacles, {
     onExplode(kind, x, y, z, owner) { throwableExploded(kind, x, y, z, owner); },
     onFlash(x, y, z) { flashbangBurst(x, y, z); },
+    onRocketProximity(x, y, z, owner) {
+      return activeMode === 'battle' && battle ? battle.rocketProximity(x, y, z, owner) : false;
+    },
     onBounce(x, y, z, kind) {
       const dx = x - player.x, dz = z - player.z;
       const distance = Math.hypot(dx, dz);
@@ -1048,6 +1051,7 @@ let shellsInserted = 0;
     writeText(ammoMode, mode);
     const low = Boolean(weaponId) && !weapon.melee && ammo <= Math.ceil(weapon.capacity * .25);
     ammoLabel.closest('.ammo')?.classList.toggle('low-ammo', low);
+    if (weaponId) viewmodel.setAmmo?.(weaponId, ammo);
     if (!weaponId || weapon.melee) {
       writeText(ammoLabel, '—');
       writeText(reserveLabel, '');
@@ -1173,6 +1177,12 @@ let shellsInserted = 0;
       shakeTrauma = Math.min(1, shakeTrauma + .95 * Math.max(0, 1 - distance / 34));
       playSound('grenade-blast', 1.15 / (1 + distance * .08), pan, 1, false, { x, y, z });
       if (activeMode === 'battle') battle?.explode(x, y, z, 8.5, 210, owner);
+    } else if (kind === 'rocket') {
+      explosions.burst(new THREE.Vector3(x, y, z), 1.15);
+      shakeTrauma = Math.min(1, shakeTrauma + 1.25 * Math.max(0, 1 - distance / 42));
+      playSound('rocket-blast', 1.35 / (1 + distance * .07), pan, 1, false, { x, y, z });
+      if (activeMode === 'battle') battle?.explode(x, y, z, weapons.rpg.rocketRadius, weapons.rpg.rocketDamage, owner, 'rpg');
+      if (mission.active) mission.explode(x, y, z, weapons.rpg.rocketRadius, weapons.rpg.rocketDamage);
     } else if (kind === 'smoke') {
       playSound('smoke-hiss', .75 / (1 + distance * .1), pan, 1, false, { x, y, z });
     }
@@ -1573,7 +1583,7 @@ let shellsInserted = 0;
     else if (mission.active) {
       if (outcome === 'dead') {
         nextMissionWeapon = weaponId;
-        battleHud.openLoadout(weaponId, ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling'].includes(weaponId));
+        battleHud.openLoadout(weaponId, ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling', 'dmr', 'doublebarrel', 'lmg', 'rpg'].includes(weaponId));
         document.querySelector('#mission-replay').hidden = !mission.history.clip;
         beginDeath(mission.history.clip, 1);
       }
@@ -1670,6 +1680,7 @@ let shellsInserted = 0;
       battle.beginShot(battle.player);
     }
     if (mission.active) mission.history.event('shot',0,null,null,weaponId);
+    if (weapon.rocket) return fireRocket(time);
     if (activeMode !== 'training') return fireMission(time);
     const wall = staticHit(ray.ray);
     const contact = ray.ray.intersectSphere(targetSphere, targetHitPoint);
@@ -1693,6 +1704,22 @@ let shellsInserted = 0;
     } else if (impact) {
       impactSound(impact);
     }
+    if (!ammo && !cheat.infiniteAmmo) reload(time);
+    return true;
+  }
+
+  function fireRocket(time) {
+    const direction = new THREE.Vector3();
+    camera.getWorldDirection(direction);
+    const origin = new THREE.Vector3();
+    flash.muzzle.updateMatrixWorld(true);
+    flash.muzzle.getWorldPosition(origin);
+    if (!Number.isFinite(origin.x) || origin.distanceToSquared(camera.position) > 4) {
+      origin.copy(camera.position).addScaledVector(direction, .70);
+    }
+    origin.addScaledVector(direction, .16);
+    if (!throwables.throwable('rocket', origin, direction, 0, { speed: weapon.rocketSpeed })) return false;
+    if (activeMode === 'battle') battle.player.lastShot = battle.match.time;
     if (!ammo && !cheat.infiniteAmmo) reload(time);
     return true;
   }
@@ -2419,7 +2446,7 @@ let shellsInserted = 0;
     const effectiveZoom = 1 + (scopeZoom - 1) * aim;
     const fov = weaponId === 'l96'
       ? sniperFov(baseFov, effectiveZoom)
-      : baseFov - (weaponId === 'gatling' ? 16 : 24) * aim;
+      : baseFov - (weaponId === 'gatling' ? 16 : weaponId === 'lmg' ? 20 : weaponId === 'rpg' ? 14 : weaponId === 'dmr' ? 30 : 24) * aim;
     if (camera.fov !== fov) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -2496,7 +2523,7 @@ let shellsInserted = 0;
   function pose(renderReload = reloadProgress, time = elapsed) {
     // Keep the reference's 78-degree weapon projection as the world zooms in.
     const projectionScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(baseFov/2));
-    const framingSize = firstPerson.size * (weaponId === 'gatling' ? 1.22 : 1);
+    const framingSize = firstPerson.size * (weaponId === 'gatling' ? 1.22 : weaponId === 'lmg' ? 1.14 : weaponId === 'rpg' ? 1.10 : 1);
     weaponView.scale.set(projectionScale * framingSize, projectionScale * framingSize, 1);
     const switchAge = time - switchStarted;
     const lowered = THREE.MathUtils.smoothstep(switchAge, 0, stowDuration)
@@ -2520,9 +2547,12 @@ let shellsInserted = 0;
     // The shotgun is a metre of steel and walnut: at the hip it sits further
     // out from the eye, and its bead sight needs more eye relief than the
     // carbine's optic so the comb does not swallow the sight picture.
-    const shotgunFraming = weaponId === 'shotgun';
+    const shotgunFraming = weaponId === 'shotgun' || weaponId === 'doublebarrel';
     const smgFraming = weaponId === 'smg';
     const gatlingFraming = weaponId === 'gatling';
+    const dmrFraming = weaponId === 'dmr';
+    const lmgFraming = weaponId === 'lmg';
+    const rpgFraming = weaponId === 'rpg';
     const hipBias = 1 - sightWeight;
     if (shotgunFraming) {
       blaster.position.x += .046 * hipBias;
@@ -2531,6 +2561,14 @@ let shellsInserted = 0;
       blaster.rotation.x -= .038 * hipBias;
       blaster.rotation.y += .052 * hipBias;
       blaster.rotation.z += .022 * hipBias;
+      if (weaponId === 'doublebarrel') {
+        // The straight-hand stock sits further behind the grip than the pump
+        // gun's, so push the whole gun forward before it can fill the screen.
+        blaster.position.x += .028 * hipBias;
+        blaster.position.y -= .028 * hipBias;
+        blaster.position.z -= .165 * hipBias;
+        blaster.rotation.y += .045 * hipBias;
+      }
     } else if (smgFraming) {
       // The VX-9C is a compact 9 mm: hold it further from the eye than the
       // AX carbine so its optic and stock do not crowd the camera.
@@ -2559,10 +2597,38 @@ let shellsInserted = 0;
       blaster.position.y += Math.cos(breath * .91) * .0038 * hipBias - turnLag.y * .004;
       blaster.rotation.z += Math.sin(breath * .72) * .009 * hipBias;
       blaster.rotation.y += turnLag.x * .055 * hipBias;
+    } else if (lmgFraming) {
+      // The M249 is muzzle-heavy but shoulder-fired: tuck it lower and further
+      // out than the carbine, with a slower sway than the rotary gun.
+      blaster.position.x += .085 * hipBias;
+      blaster.position.y -= .078 * hipBias;
+      blaster.position.z -= .035 * hipBias;
+      blaster.rotation.x -= .024 * hipBias;
+      blaster.rotation.y += .190 * hipBias;
+      blaster.rotation.z -= .048 * hipBias;
+      blaster.position.y += Math.cos(breath * .84) * .0026 * hipBias;
+      blaster.rotation.z += Math.sin(breath * .66) * .007 * hipBias;
+    } else if (rpgFraming) {
+      // The loaded RPG carries its mass well forward of the grip, so the tube
+      // sits low across the body at the hip and squares up on the sights at aim.
+      blaster.position.x += .125 * hipBias;
+      blaster.position.y -= .120 * hipBias;
+      blaster.position.z += .010 * hipBias;
+      blaster.rotation.x -= .030 * hipBias;
+      blaster.rotation.y += .260 * hipBias;
+      blaster.rotation.z -= .060 * hipBias;
+      blaster.position.x += Math.sin(breath * .70) * .0022 * hipBias;
+      blaster.position.y += Math.cos(breath * .88) * .0030 * hipBias;
+    } else if (dmrFraming) {
+      // The long Mk14 balances just ahead of the magazine well.
+      blaster.position.x += .018 * hipBias;
+      blaster.position.y -= .024 * hipBias;
+      blaster.position.z -= .055 * hipBias;
+      blaster.rotation.y += .030 * hipBias;
     }
     // Rotate around the optic center so the dot stays on the camera's hit ray.
     aimedPosition.copy(sightCenter).applyQuaternion(blaster.quaternion).negate();
-    const eyeRelief = smgFraming ? .300 : gatlingFraming ? .405 : .235;
+    const eyeRelief = smgFraming ? .300 : gatlingFraming ? .405 : lmgFraming ? .330 : rpgFraming ? .360 : dmrFraming ? .255 : .235;
     aimedPosition.z -= (shotgunFraming ? adsReliefValue : eyeRelief) - kick * 0.058;
     blaster.position.lerp(aimedPosition, sightWeight);
     // Brace the heavy rotary gun below the sight line, including while firing.

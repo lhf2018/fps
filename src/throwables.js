@@ -6,6 +6,8 @@ const TYPES = {
   frag: { label: '高爆手雷', fuse: 2.5, speed: 21, color: 0x303733, radius: 8.5, damage: 210 },
   smoke: { label: '烟雾弹', fuse: 1.4, speed: 12, color: 0x75827f },
   flash: { label: '闪光弹', fuse: 1.6, speed: 14, color: 0xb7b9b0 },
+  // RPG-7 PG-7V rocket: a straight, fast flight that detonates on contact.
+  rocket: { label: 'RPG-7 火箭弹', fuse: 4, speed: 58, color: 0x4d583e, radius: 9.5, damage: 320, rocket: true },
 };
 
 function smokeTexture() {
@@ -66,7 +68,7 @@ function scorchTexture() {
   return texture;
 }
 
-export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounce } = {}) {
+export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounce, onRocketProximity } = {}) {
   const root = new THREE.Group();
   scene.add(root);
   const idle = new THREE.SphereGeometry(.075, 12, 8);
@@ -211,6 +213,30 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
 
   function makeMesh(kind) {
     const group = new THREE.Group();
+    if (kind === 'rocket') {
+      const motor = new THREE.Mesh(new THREE.CylinderGeometry(.026, .026, .30, 14), materials.rocket);
+      motor.rotation.x = Math.PI / 2;
+      motor.position.z = .12;
+      group.add(motor);
+      const warhead = new THREE.Mesh(new THREE.ConeGeometry(.060, .18, 16), materials.rocket);
+      warhead.rotation.x = -Math.PI / 2;
+      warhead.position.z = -.12;
+      group.add(warhead);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(.058, .004, 6, 16), new THREE.MeshStandardMaterial({
+        color: 0xd8d4c4, roughness: .5, metalness: .3,
+      }));
+      band.position.z = -.035;
+      group.add(band);
+      for (let i = 0; i < 4; i++) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(.006, .050, .060), materials.rocket);
+        const angle = i * Math.PI / 2;
+        fin.position.set(Math.cos(angle) * .030, Math.sin(angle) * .030, .245);
+        fin.rotation.z = angle;
+        group.add(fin);
+      }
+      group.traverse(part => { if (part.isMesh) part.castShadow = true; });
+      return group;
+    }
     const body = new THREE.Mesh(idle, materials[kind]);
     group.add(body);
     if (kind === 'frag') {
@@ -224,18 +250,26 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
     return group;
   }
 
-  function throwable(kind, origin, direction, owner = 0) {
+  function throwable(kind, origin, direction, owner = 0, options = {}) {
     if (!TYPES[kind]) return null;
+    const rocket = kind === 'rocket';
     const projectile=projectilePools[kind](),mesh=projectile.mesh;
     mesh.position.copy(origin);mesh.rotation.set(0,0,0);
-    projectile.velocity.copy(direction).normalize().multiplyScalar(TYPES[kind].speed);
+    projectile.velocity.copy(direction).normalize().multiplyScalar(options.speed ?? TYPES[kind].speed);
     // A stronger arc lets a high-explosive throw clear the first container row.
-    projectile.velocity.y+=2.8;projectile.position.copy(origin);
+    // The rocket leaves the tube already on its sight line.
+    if (!rocket) projectile.velocity.y+=2.8;
+    projectile.position.copy(origin);
     Object.assign(projectile,{
-      fuse:TYPES[kind].fuse,age:0,owner,exploded:false,bounceAt:-1,
+      fuse:options.fuse ?? TYPES[kind].fuse,age:0,owner,exploded:false,bounceAt:-1,
       radius:TYPES[kind].radius ?? 6, damage:TYPES[kind].damage ?? 120,
-      spin:new THREE.Vector3((Math.random()-.5)*14,(Math.random()-.5)*8,(Math.random()-.5)*14),
+      rocket,
+      spin:rocket ? new THREE.Vector3() : new THREE.Vector3((Math.random()-.5)*14,(Math.random()-.5)*8,(Math.random()-.5)*14),
     });
+    if (rocket) {
+      // Point the projectile mesh down the flight path.
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), projectile.velocity.clone().normalize());
+    }
     return projectile;
   }
 
@@ -255,6 +289,11 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
     projectile.exploded = true;
     projectile.mesh.visible=false;
     const { x, y, z } = projectile.position;
+    if (projectile.kind === 'rocket') {
+      fragBlast(projectile.position);
+      onExplode?.('rocket', x, Math.max(.4, y), z, projectile.owner);
+      return;
+    }
     if (projectile.kind === 'smoke') {
       spawnSmoke(projectile.position);
       onExplode?.('smoke', x, y, z, projectile.owner);
@@ -295,6 +334,23 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
   }
 
   function collideProjectile(p, half, dt) {
+    if (p.rocket) {
+      // Contact fuse: the first solid surface or the deck ends the flight.
+      if (p.position.y < half) { p.position.y = half; detonate(p); return; }
+      for (const box of obstacles) {
+        if (box.projectiles === false) continue;
+        bouncePoint.set(
+          THREE.MathUtils.clamp(p.position.x, box.min.x, box.max.x),
+          THREE.MathUtils.clamp(p.position.y, box.min.y, box.max.y),
+          THREE.MathUtils.clamp(p.position.z, box.min.z, box.max.z),
+        );
+        if (p.position.distanceToSquared(bouncePoint) <= half * half) {
+          detonate(p);
+          return;
+        }
+      }
+      return;
+    }
     let speedBefore = p.velocity.length();
     if (p.position.y < half) {
       p.position.y = half;
@@ -377,6 +433,15 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
         p.velocity.y -= gravity * stepDt;
         p.position.addScaledVector(p.velocity, stepDt);
         collideProjectile(p, half, stepDt);
+        if (p.exploded) break;
+        if (p.rocket && onRocketProximity?.(p.position.x, p.position.y, p.position.z, p.owner)) {
+          detonate(p);
+          break;
+        }
+      }
+      if (p.exploded) {
+        projectiles.splice(i, 1);
+        continue;
       }
       p.mesh.position.copy(p.position);
       p.mesh.rotation.x += p.spin.x * dt;

@@ -296,7 +296,8 @@ export function createBattleMode({
     const a = createActor(id, team, callSign(id));
     const roll = id % 12;
     a.weapon = roll === 0 ? 'l96' : roll === 1 || roll === 7 ? 'm4a1'
-      : roll === 4 ? 'shotgun' : roll === 9 ? 'smg' : 'carbine';
+      : roll === 2 ? 'dmr' : roll === 3 ? 'lmg' : roll === 4 ? 'shotgun'
+      : roll === 5 ? 'doublebarrel' : roll === 9 ? 'smg' : 'carbine';
     if (!models[id]) {
       const m = makeSoldier(a.weapon, team),
         mark = new THREE.Mesh(team === 'red' ? enemyMarker : teamMarker, teamMaterials[team]);
@@ -357,7 +358,7 @@ export function createBattleMode({
     a.lastShot = match.time;
     a.shotX = a.x;
     a.shotZ = a.z;
-    markNoise(a, a.x, a.z, a.weapon === 'shotgun' ? 52 : 44, 2.2);
+    markNoise(a, a.x, a.z, a.weapon === 'shotgun' || a.weapon === 'doublebarrel' ? 52 : a.weapon === 'rpg' ? 64 : 44, 2.2);
     a.stats.weapons[a.weapon].shots++;
     recordCombatEvent('shot', a);
   }
@@ -502,7 +503,7 @@ export function createBattleMode({
     recordFoley(name, gain) {
       recordCombatEvent('foley',match.actors[0],null,{name,gain});
     },
-    explode(x, y, z, radius = 8.5, damage = 210, attackerId = 0) {
+    explode(x, y, z, radius = 8.5, damage = 210, attackerId = 0, weapon = 'frag') {
       const attacker = match.actors[attackerId];
       if (!attacker?.alive) return 0;
       let hits = 0;
@@ -513,9 +514,16 @@ export function createBattleMode({
         if (distance > radius) continue;
         // A high-explosive charge keeps lethal energy across most of its radius.
         const amount = damage * (1 - distance / radius) * .92 * playerScale(attacker);
-        if (applyDamage(target, attacker, amount, 'body', 'frag')) hits++;
+        if (applyDamage(target, attacker, amount, 'body', weapon)) hits++;
       }
       return hits;
+    },
+    rocketProximity(x, y, z, attackerId = 0, radius = .85) {
+      const attacker = match.actors[attackerId];
+      if (!attacker) return false;
+      return match.actors.some(a => a.alive && a.team !== attacker.team
+        && Math.hypot(a.x - x, a.z - z) < radius
+        && y > (a.groundY ?? 0) + .25 && y < a.y + .55);
     },
     noise(x, z, radius) {
       const a = match.actors[0];

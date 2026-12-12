@@ -395,6 +395,36 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     return contact;
   }
 
+  function explode(x, y, z, radius = 9.5, damage = 320) {
+    const origin = new THREE.Vector3(x, y, z);
+    let hits = 0;
+    for (const enemy of [...drones, ...hostiles.units]) {
+      if (enemy.phase === 'dead') continue;
+      const pos = enemy.id === 'soldier' ? enemy.model.root.position : enemy.model.position;
+      const distance = origin.distanceTo(new THREE.Vector3(pos.x, pos.y + .8, pos.z));
+      if (distance > radius) continue;
+      const power = damage * (1 - distance / radius) * .95;
+      contact.weak = false;
+      const isSoldier = enemy.id === 'soldier';
+      const killed = isSoldier
+        ? hostiles.hit(enemy, power, 'body', time, origin)
+        : damageDrone(enemy, power);
+      history.event('hit', 0, enemy.replayId, 'body');
+      history.event('damage', 0, enemy.replayId, power);
+      if (killed) {
+        history.event('death', enemy.replayId, 0);
+        if (!isSoldier) history.event('explosion', enemy.replayId, null, enemy.model.position.toArray());
+        kills++;
+        streak = time - lastKill < 9 ? streak + 1 : 1;
+        bestStreak = Math.max(streak, bestStreak);
+        lastKill = time;
+        setMessage((isSoldier ? '击倒敌兵' : '击破') + (streak > 1 ? ' · ' + streak + ' 连杀' : ''));
+      }
+      hits++;
+    }
+    return hits;
+  }
+
   function damageDrone(enemy, power) {
     enemy.hp -= power * (contact.weak ? 2.2 : enemy.id === 'armor' ? .68 : 1);
     if (enemy.hp > 0) return false;
@@ -466,7 +496,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
       ...drones.flatMap(d=>Object.keys(types).map(kind=>({id:d.replayId,weapon:'carbine',kind}))),
     ],
     soldierCount: soldiers.length, get hostileShots() { return hostiles.shotCount; },
-    reset, spawn, tick, interact, shoot, aimDistance:trace, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
+    reset, spawn, tick, interact, shoot, explode, aimDistance:trace, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
     get active() { return active; },
     enemies: () => [
       ...drones.filter(enemy => enemy.phase !== 'dead').map(enemy => ({

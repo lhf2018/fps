@@ -98,6 +98,9 @@ export function tickBot(bot, world, dt) {
       bot.teamKnownAt=t;bot.personallyVisible=sight;
     }
     bot.cover=null;
+    const engage = bot.weapon === 'shotgun' || bot.weapon === 'doublebarrel' ? 11
+      : bot.weapon === 'smg' ? 18 : bot.weapon === 'l96' ? 46 : bot.weapon === 'dmr' ? 38
+      : bot.weapon === 'lmg' ? 26 : 23;
     if (!enemy) {
       bot.phase = 'patrol';
       if(bot.memory && t-bot.lastSeen<3.2){
@@ -120,7 +123,7 @@ export function tickBot(bot, world, dt) {
           goal = bot.cover = p;
         }
       }
-    } else if (sight && Math.hypot(enemy.x-bot.x,enemy.z-bot.z)<(bot.weapon === 'shotgun' ? 11 : bot.weapon === 'smg' ? 18 : bot.weapon === 'l96' ? 46 : 23)) {
+    } else if (sight && Math.hypot(enemy.x-bot.x,enemy.z-bot.z)<engage) {
       bot.phase='engage';
       const dx=bot.memory.x-bot.x,dz=bot.memory.z-bot.z,len=Math.max(.01,Math.hypot(dx,dz));
       const offset=bot.strafeSide*(1.2+random()*1.6);

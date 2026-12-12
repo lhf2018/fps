@@ -25,7 +25,7 @@ const values = {
   cheatDamageScale: cheatDamageScales.map(String),
   cheatSpeed: ['0', '1'],
   cheatAccuracy: ['0', '1'],
-  primary: ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling'],
+  primary: ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling', 'dmr', 'doublebarrel', 'lmg', 'rpg'],
   pistol: ['standard', 'tactical'],
   melee: ['knife', 'stiletto', 'bowie'],
   rifle: ['classic', 'sand'],

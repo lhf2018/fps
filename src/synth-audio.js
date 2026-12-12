@@ -6,6 +6,12 @@ const recordings = {
   'shot-m4a1': ['frontline/g_rifle_pov-1.mp3','frontline/g_rifle_pov-2.mp3'],
   'shot-sniper': ['frontline/g_sniper_pov-1.mp3'],
   'shot-shotgun': ['frontline/g_shotgun_pov-1.mp3','frontline/g_shotgun_pov-2.mp3'],
+  // Synthesised service reports. Empty sample lists keep the local-shot route
+  // and the fallback synthesis in one place.
+  'shot-dmr': [],
+  'shot-doublebarrel': [],
+  'shot-lmg': [],
+  'shot-rpg': [],
 };
 
 export async function decodeGunshots(context) {
@@ -203,8 +209,8 @@ export class RangeAudio {
   }
 
   shotBodyLite(id, when, pan, destination, gain = 1) {
-    const shotgun = id.includes('shotgun');
-    const sniper = id === 'shot-sniper';
+    const shotgun = id.includes('shotgun') || id === 'shot-doublebarrel';
+    const sniper = id === 'shot-sniper' || id === 'shot-dmr' || id === 'shot-rpg';
     const heavy = shotgun || sniper;
     // Fill the 20-120 ms gap the close mic leaves without turning the shot
     // into a synthetic cannon. Runs before the player drive.
@@ -738,6 +744,19 @@ export class RangeAudio {
       case 'shot-sniper':
       case 'shot-outdoor': this.rifle(false); break;
       case 'shot-shotgun': this.rifle(true); this.filteredNoise(.20, .95, 180, 85, now, 0, .5); break;
+      case 'shot-dmr': this.rifle(false); this.filteredNoise(.16, .58, 420, 120, now, 0, .55); break;
+      case 'shot-doublebarrel':
+        this.rifle(true); this.filteredNoise(.24, 1.05, 170, 78, now, 0, .58); break;
+      case 'shot-lmg': this.rifle(false); this.filteredNoise(.14, .42, 620, 190, now, 0, .5); break;
+      case 'shot-rpg':
+        this.filteredNoise(.32, .85, 900, 180, now, 0, .6);
+        this.oscillator(86, 32, .38, .42, 'sine', now, .1);
+        break;
+      case 'rocket-blast':
+        this.filteredNoise(.42, 1.25, 260, 55, now, 0, .7);
+        this.oscillator(62, 24, .55, .72, 'sine', now, .12);
+        this.filteredNoise(.30, .55, 1500, 300, now + .06, 0, .6);
+        break;
       case 'shot-gatling': this.gatlingReport(); break;
       case 'gatling-spin-up': this.gatlingMotor(true); break;
       case 'gatling-spin-down': this.gatlingMotor(false); break;
