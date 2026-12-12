@@ -4,6 +4,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createDockMaterials } from './dock-materials.js';
 import { letBrowserPaint } from './loading-frame.js';
 import { createHarbor } from './dock-coast.js';
+import { dressDock } from './dock-dressing.js';
 
 export const dockBounds = { left: -27, right: 42, back: -49, front: 13 };
 const floorWidth = dockBounds.right - dockBounds.left + 10;
@@ -375,6 +376,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   container(13.4, 0, -18.2, 0, 9.3, rustRed, redFrame);
   container(13.4, world.containerHeight, -18.2, 0, 9.3, paintedBlue, blueFrame);
   container(1.7, 0, 8.2, Math.PI, 9.3, rustRed, redFrame);
+  const buildings = [];
   for (let i = 0; i < 12; i++) {
     const height = 2.5 + (i * 13 % 7) * 0.58;
     const side = i < 6 ? -1 : 1;
@@ -382,6 +384,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     const backdrop = x > 27;
     const building = box(scene, blueFrame, backdrop ? 28 + (i-8)*4.45 : x, height / 2,
       backdrop ? -51 : -27 - (i % 4) * 1.6, 3.9, height, 2.9);
+    buildings.push({x:building.position.x,z:building.position.z,height});
     building.castShadow = false;
     if (Math.abs(x) < 28) block(building,'concrete');
   }
@@ -755,6 +758,13 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   box(forklift, safetyYellow, 0, 2.04, -.30, 1.11, .075, 1.12);
   box(forklift, steel, 0, .39, .72, .71, .36, .14);
   block(forklift);
+
+  dressDock({scene, box, tube, group, block, materials: {...materials,
+    harborSign(canvas) {
+      const map = new THREE.CanvasTexture(canvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshStandardMaterial({map, roughness:.83, metalness:.1});
+    }}, steel, blueFrame, hardware, rubber, warning, buildings});
 
   // Collision bounds are captured before batching scene meshes.
   scene.updateMatrixWorld(true);
