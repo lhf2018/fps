@@ -1304,6 +1304,536 @@
 #range #settlement .settle-grade { background: linear-gradient(160deg, var(--st-accent-soft), transparent 80%); }
 #range #settlement .settle-foot { border-top: 1px solid var(--st-line-soft); padding-top: 10px; }
 
+/* ==========================================================================
+   PREMIUM PASS · 更贴近启动页的 HUD 质感 + 命中 / 击杀反馈
+   ========================================================================== */
+
+/* 全屏 HUD 细扫描线：只落在场景之上、面板之下，保持菜单页的胶片质感 */
+#range .hud::after,
+#range #battle-hud::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .022) 0 1px, transparent 1px 3px);
+  opacity: .32;
+  mix-blend-mode: overlay;
+}
+
+/* 面板统一加一点内高光，和菜单玻璃面一致 */
+#range .battle-radar,
+#range #objective-card,
+#range #mission-map,
+#range #tutorial,
+#range .battle-board,
+#range .battle-health,
+#range #mission-vitals {
+  box-shadow: var(--hud-shadow), inset 0 1px 0 rgba(255, 255, 255, .04);
+}
+
+
+/* 对局右上角干员条：对应菜单页右上角玩家信息 */
+#range .hud-identity {
+  position: absolute;
+  top: 22px;
+  right: 30px;
+  z-index: 1;
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  min-width: 142px;
+  padding: 6px 11px 7px 20px;
+  pointer-events: none;
+  text-align: right;
+  background: linear-gradient(90deg, transparent, rgba(3, 8, 10, .58));
+  border-right: 1px solid rgba(240, 177, 62, .55);
+}
+#range .hud-identity-role {
+  font-family: var(--hud-mono);
+  font-size: 7px;
+  letter-spacing: .24em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .hud-identity-name { display: flex; align-items: baseline; gap: 8px; }
+#range .hud-identity-name b {
+  font-family: var(--hud-display);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  color: var(--hud-ink);
+}
+#range .hud-identity-name em {
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: .1em;
+  color: var(--hud-amber);
+}
+#range .hud-identity-bar {
+  width: 92px;
+  height: 2px;
+  background: rgba(255, 255, 255, .12);
+  overflow: hidden;
+}
+#range .hud-identity-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, rgba(240, 177, 62, .35), var(--hud-amber));
+  box-shadow: 0 0 8px rgba(240, 177, 62, .45);
+  transition: width .5s var(--hud-ease);
+}
+#range[data-loading="true"] .hud-identity,
+#range:has(#overlay:not([hidden])) .hud-identity,
+#range:has(#settlement:not([hidden])) .hud-identity,
+#range:has(#mission-hud:not([hidden])) .hud-identity,
+#range.scoped .hud-identity,
+#range.watching-killcam .hud-identity,
+#range.player-falling .hud-identity,
+#range:has(.battle-board:not([hidden])) .hud-identity { display: none; }
+
+/* 比分条：细高光 + 直播状态点 + 队伍英文微标签 */
+#range .battle-score {
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+#range .battle-score::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .24), transparent);
+  pointer-events: none;
+}
+#range .battle-score .team b,
+#range .battle-score .team strong {
+  text-shadow: 0 0 16px color-mix(in srgb, currentColor 45%, transparent);
+}
+#range .battle-score .team small::after {
+  font-family: var(--hud-mono);
+  font-size: 7px;
+  letter-spacing: .14em;
+  opacity: .55;
+}
+#range .battle-score .blue small::after { content: " / BLUE"; }
+#range .battle-score .red small::after { content: " / RED"; }
+#range .match-clock small::before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-right: 5px;
+  background: var(--hud-red);
+  box-shadow: 0 0 8px var(--hud-red);
+  vertical-align: 1px;
+  animation: hud-blink 1.6s steps(2, end) infinite;
+}
+
+/* 雷达：旋转扫描 + 顶部琥珀细线 + 四角刻度 */
+#range .battle-radar { overflow: hidden; }
+#range .battle-radar::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: 7px;
+  aspect-ratio: 1;
+  pointer-events: none;
+  --c: rgba(240, 177, 62, .5);
+  background:
+    linear-gradient(var(--c), var(--c)) left top / 11px 1px,
+    linear-gradient(var(--c), var(--c)) left top / 1px 11px,
+    linear-gradient(var(--c), var(--c)) right top / 11px 1px,
+    linear-gradient(var(--c), var(--c)) right top / 1px 11px,
+    linear-gradient(var(--c), var(--c)) left bottom / 11px 1px,
+    linear-gradient(var(--c), var(--c)) left bottom / 1px 11px,
+    linear-gradient(var(--c), var(--c)) right bottom / 11px 1px,
+    linear-gradient(var(--c), var(--c)) right bottom / 1px 11px;
+  background-repeat: no-repeat;
+  opacity: .6;
+}
+#range .battle-radar-sweep {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0deg 300deg, rgba(240, 177, 62, .22) 346deg, transparent 360deg);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0 7%, #000 22%, #000 97%, transparent 100%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 0 7%, #000 22%, #000 97%, transparent 100%);
+  mix-blend-mode: screen;
+  opacity: .8;
+  animation: radar-sweep 4.6s linear infinite;
+}
+@keyframes radar-sweep { to { transform: rotate(360deg); } }
+#range .battle-radar figcaption::before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-right: 6px;
+  background: var(--hud-amber);
+  transform: rotate(45deg) translateY(-1px);
+  box-shadow: 0 0 7px rgba(240, 177, 62, .8);
+}
+
+/* 生命体征：补一条菜单式分区标签 */
+#range #mission-vitals::before,
+#range .battle-health::before {
+  content: "VITALS / 生命体征";
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: .24em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range #mission-vitals::before { grid-column: 1 / -1; }
+#range .battle-health::before { width: 100%; }
+
+/* 任务卡：顶部琥珀光线 */
+#range #objective-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--hud-amber), transparent 64%);
+  opacity: .6;
+  pointer-events: none;
+}
+
+/* 目标卡、地图、教程、计分板：切角处补一个亮角 */
+#range #mission-map::after,
+#range #tutorial::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border-right: 1px solid rgba(240, 177, 62, .55);
+  border-bottom: 1px solid rgba(240, 177, 62, .55);
+  pointer-events: none;
+}
+
+/* 计分板：顶部切角光 + 表头微光 */
+#range .battle-board::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(240, 177, 62, .7), transparent);
+  pointer-events: none;
+}
+#range .board-columns th:first-child { color: var(--hud-ink2); }
+
+/* ---------- 命中 / 击杀反馈 ---------- */
+#range #hit {
+  filter: drop-shadow(0 0 3px rgba(255, 244, 214, .35));
+}
+#range #hit::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+#range #hit::after {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: -1px;
+  width: 32px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, currentColor 32%, currentColor 68%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+#range #hit.fx-hit i { animation: hitmark-strike .24s cubic-bezier(.16, .84, .3, 1) both; }
+#range #hit.fx-hit::before { animation: hitmark-ring .28s ease-out both; }
+#range #hit.fx-kill { color: #ffd78f; }
+#range #hit.fx-kill i { animation: hitmark-kill .38s cubic-bezier(.16, .84, .3, 1) both; }
+#range #hit.fx-kill::before { animation: hitmark-kill-ring .5s ease-out both; }
+#range #hit.fx-kill::after { animation: hitmark-flare .36s ease-out both; }
+#range #hit.fx-head { color: #ff7f66; }
+@keyframes hitmark-strike {
+  0% { opacity: 1; transform: rotate(var(--angle)) translateY(calc(-1 * var(--gap) - 4px)) scaleY(1.55); }
+  55% { opacity: .9; transform: rotate(var(--angle)) translateY(calc(-1 * var(--gap))) scaleY(.8); }
+  100% { opacity: 1; transform: rotate(var(--angle)) translateY(calc(-1 * var(--gap))) scaleY(1); }
+}
+@keyframes hitmark-kill {
+  0% { opacity: 1; transform: rotate(var(--angle)) translateY(calc(-1 * var(--gap) - 8px)) scaleY(2.1); }
+  42% { opacity: 1; transform: rotate(var(--angle)) translateY(calc(-1 * var(--gap) + 1px)) scaleY(.78); }
+  100% { opacity: 1; transform: rotate(var(--angle)) translateY(calc(-1 * var(--gap))) scaleY(1); }
+}
+@keyframes hitmark-ring {
+  0% { opacity: .85; transform: scale(.35); }
+  100% { opacity: 0; transform: scale(2.5); }
+}
+@keyframes hitmark-kill-ring {
+  0% { opacity: .95; transform: scale(.3); }
+  65% { opacity: .45; }
+  100% { opacity: 0; transform: scale(3.6); }
+}
+@keyframes hitmark-flare {
+  0% { opacity: 0; transform: scaleX(.25); }
+  22% { opacity: .95; }
+  100% { opacity: 0; transform: scaleX(2.1); }
+}
+
+/* 弹着点：白色核心 + 琥珀外晕 + 放射状火星 */
+#range #impact-fx::before {
+  background:
+    radial-gradient(circle 14px at var(--impact-x, 50%) var(--impact-y, 50%), #fff8e2 0, rgba(255, 238, 190, .55) 22%, transparent 66%),
+    radial-gradient(circle 52px at var(--impact-x, 50%) var(--impact-y, 50%), rgba(255, 196, 94, .42), transparent 72%);
+  transform: scale(var(--impact-power, 1));
+  transform-origin: var(--impact-x, 50%) var(--impact-y, 50%);
+}
+#range #impact-fx::after {
+  content: "";
+  position: absolute;
+  left: var(--impact-x, 50%);
+  top: var(--impact-y, 50%);
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 8deg, transparent 0 27deg, rgba(255, 226, 162, .8) 28deg 30deg, transparent 31deg 54deg);
+  mask-image: radial-gradient(circle, transparent 0 14%, #000 22%, #000 58%, transparent 66%);
+  -webkit-mask-image: radial-gradient(circle, transparent 0 14%, #000 22%, #000 58%, transparent 66%);
+  transform: scale(var(--impact-power, 1));
+  opacity: .75;
+}
+
+/* 弹着点火花（combat-feedback.js 生成） */
+#range .hit-sparks {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+#range .hit-spark {
+  position: absolute;
+  left: var(--x, 50%);
+  top: var(--y, 50%);
+  width: 0;
+  height: 0;
+  filter: drop-shadow(0 0 4px rgba(255, 190, 90, .8));
+}
+#range .hit-spark i {
+  position: absolute;
+  left: -1.5px;
+  top: -1.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff0c4;
+  box-shadow: 0 0 7px #ffb554;
+  transform: rotate(var(--a)) translateX(1px);
+  animation: hit-spark-fly .32s var(--delay, 0ms) cubic-bezier(.2, .7, .3, 1) both;
+}
+#range .hit-spark.kill i {
+  width: 4px;
+  height: 4px;
+  background: #fff6dc;
+  box-shadow: 0 0 10px #ffc05c;
+  animation-duration: .48s;
+}
+@keyframes hit-spark-fly {
+  0% { opacity: 1; transform: rotate(var(--a)) translateX(2px) scaleY(2.2); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateX(var(--d)) scaleY(.4); }
+}
+
+/* ---------- 结算：经验进度条 ---------- */
+#range #settlement .settle-xp {
+  position: relative;
+  overflow: hidden;
+  margin-top: 17px;
+  padding: 13px 16px 12px;
+  border: 1px solid var(--st-line-soft);
+  border-left: 2px solid var(--st-accent);
+  background:
+    linear-gradient(100deg, var(--st-accent-soft), rgba(5, 10, 12, .52) 62%, rgba(5, 10, 12, .18));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+  animation: settle-xp-in .42s var(--st-ease) both;
+}
+#range #settlement .settle-xp::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--st-accent), transparent 72%);
+  opacity: .6;
+}
+#range #settlement .settle-xp::after {
+  content: "";
+  position: absolute;
+  top: -45%;
+  bottom: -45%;
+  left: -28%;
+  width: 24%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .2), transparent);
+  transform: skewX(-16deg);
+  opacity: 0;
+}
+#range #settlement .settle-xp.is-running::after {
+  animation: settle-xp-sheen 1.8s ease-out .1s infinite;
+}
+#range #settlement .settle-xp.is-levelup {
+  box-shadow: 0 0 0 1px var(--st-accent), 0 0 32px var(--st-glow);
+}
+#range #settlement .settle-xp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  font-family: var(--st-mono);
+  font-size: 8px;
+  letter-spacing: .24em;
+  color: var(--st-ink3);
+  text-transform: uppercase;
+}
+#range #settlement .settle-xp-head b {
+  font-family: var(--st-display);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: .04em;
+  color: var(--st-accent);
+  text-shadow: 0 0 18px var(--st-glow);
+  font-variant-numeric: tabular-nums;
+}
+#range #settlement .settle-xp[data-empty="true"] .settle-xp-head b {
+  font-size: 18px;
+  color: var(--st-ink3);
+  text-shadow: none;
+}
+#range #settlement .settle-xp-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 54px;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+#range #settlement .settle-xp-level {
+  font-family: var(--st-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  color: var(--st-ink2);
+  white-space: nowrap;
+}
+#range #settlement .settle-xp-level.next {
+  text-align: right;
+  color: var(--st-ink3);
+}
+#range #settlement .settle-xp-level.pop {
+  animation: settle-xp-levelpop .55s var(--st-ease) both;
+}
+#range #settlement .settle-xp-track {
+  position: relative;
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, .08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .04);
+}
+#range #settlement .settle-xp-track > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: block;
+  width: 0;
+  background: linear-gradient(90deg, var(--st-accent-soft), var(--st-accent));
+  box-shadow: 0 0 16px var(--st-glow);
+}
+#range #settlement .settle-xp-track > i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(0, 0, 0, .28) 18px 20px);
+}
+#range #settlement .settle-xp-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 39px, rgba(0, 0, 0, .55) 39px 41px);
+}
+#range #settlement .settle-xp-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 7px;
+  font-family: var(--st-mono);
+  font-size: 8px;
+  letter-spacing: .13em;
+  color: var(--st-ink3);
+  font-variant-numeric: tabular-nums;
+}
+#range #settlement .settle-xp-badge {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 4px 9px;
+  background: var(--st-accent);
+  color: #080c0d;
+  font-family: var(--st-mono);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  pointer-events: none;
+  opacity: 0;
+}
+#range #settlement .settle-xp-badge b {
+  font-family: var(--st-display);
+  font-size: 12px;
+  margin-left: 4px;
+}
+#range #settlement .settle-xp-badge.show {
+  animation: settle-xp-badge 1.25s var(--st-ease) both;
+}
+@keyframes settle-xp-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes settle-xp-sheen {
+  0% { left: -28%; opacity: 0; }
+  10% { opacity: 1; }
+  100% { left: 128%; opacity: 0; }
+}
+@keyframes settle-xp-levelpop {
+  0% { transform: scale(.86); color: var(--st-accent); }
+  55% { transform: scale(1.08); color: var(--st-accent); }
+  100% { transform: scale(1); }
+}
+@keyframes settle-xp-badge {
+  0% { opacity: 0; transform: translate(-50%, 7px) scale(.86); }
+  14%, 72% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+
 /* ---------- 响应式 ---------- */
 @media (max-width: 900px) {
   #range .battle-radar { width: 104px; }
@@ -1314,6 +1844,7 @@
 
 @media (max-width: 760px) {
   #range .identity { top: 18px; left: 18px; font-size: 11px; }
+  #range .hud-identity { display: none; }
   #range .stats { top: 12px; }
   #range .stats div { min-width: 92px; padding: 4px 12px 7px; }
   #range .stats span { font-size: 7px; letter-spacing: .18em; }
@@ -1359,11 +1890,17 @@
   #range .board-columns { grid-template-columns: 1fr; }
   #range .battle-awards { left: calc(50% + 12px); bottom: 42%; }
   #range .battle-awards b { font-size: 18px; }
+  #range .battle-score .team small::after { display: none; }
+  #range #settlement .settle-xp { margin-top: 13px; padding: 11px 13px 10px; }
+  #range #settlement .settle-xp-head b { font-size: 21px; }
+  #range #settlement .settle-xp-row { grid-template-columns: 46px minmax(0, 1fr) 46px; gap: 8px; }
+  #range #settlement .settle-xp-badge { top: 6px; }
   #range #settlement .settle-foot { display: none; }
 }
 
 @media (max-height: 820px) and (min-width: 761px) {
   #range .stats { top: 12px; }
+  #range .hud-identity { top: 10px; }
   #range .battle-score { top: 12px; }
   #range .battle-compass { top: 60px; }
   #range .battle-radar { top: 14px; width: clamp(92px, 10vw, 128px); }
@@ -1380,6 +1917,9 @@
   #range .battle-health { bottom: 82px; }
   #range .battle-status { bottom: 20px; }
   #range #tutorial { bottom: 96px; }
+  #range #settlement .settle-xp { margin-top: 12px; padding: 10px 14px 9px; }
+  #range #settlement .settle-xp-head b { font-size: 21px; }
+  #range #settlement .settle-xp-row { margin-top: 8px; }
 }
 
 @media (max-height: 660px) {

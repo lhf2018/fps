@@ -1675,3 +1675,250 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
   .settle-actions { margin-top: 14px; }
   .settle-foot { display: none; }
 }
+
+/* ==========================================================================
+   COMBAT FEEDBACK · 击杀图标 / 击杀横幅 / 击杀闪光
+   ========================================================================== */
+
+/* 横幅整体：光扫、切角高光、底部光带 */
+.battle-banner { overflow: hidden; }
+.battle-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 26%, rgba(255, 255, 255, .34) 46%, transparent 64%);
+  transform: translateX(-130%) skewX(-18deg);
+  animation: banner-sheen 1.05s .1s cubic-bezier(.2, .75, .2, 1) both;
+}
+.battle-banner::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--banner-accent), transparent 74%);
+  opacity: .55;
+  pointer-events: none;
+}
+.battle-banner-copy b {
+  text-shadow: 0 0 24px var(--banner-glow), 0 2px 12px rgba(0, 0, 0, .9);
+}
+.battle-banner-copy small { display: flex; align-items: center; gap: 7px; }
+.battle-banner-copy small::before {
+  content: "";
+  width: 14px;
+  height: 1px;
+  flex: none;
+  background: currentColor;
+  opacity: .6;
+}
+@keyframes banner-sheen {
+  0% { transform: translateX(-130%) skewX(-18deg); opacity: 0; }
+  18% { opacity: .9; }
+  100% { transform: translateX(135%) skewX(-18deg); opacity: 0; }
+}
+
+/* 图标：外圈呼吸光 + 玻璃斜光 + SVG 描边绘制 */
+.battle-banner-icon {
+  overflow: hidden;
+  animation: banner-icon-in .95s cubic-bezier(.2, .9, .25, 1.15) both,
+    banner-icon-glow 1.15s ease-out both;
+}
+.battle-banner-icon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 34%, rgba(255, 255, 255, .62) 48%, transparent 62%);
+  mix-blend-mode: screen;
+  transform: translateX(-150%);
+  animation: banner-icon-glint .8s .18s cubic-bezier(.2, .75, .2, 1) both;
+}
+.battle-banner-icon svg { position: relative; z-index: 1; overflow: visible; }
+.battle-banner-icon svg path:not([stroke="none"]) {
+  stroke-dasharray: 260;
+  stroke-dashoffset: 260;
+  animation: banner-icon-draw .78s .08s cubic-bezier(.2, .75, .2, 1) forwards;
+}
+@keyframes banner-icon-glow {
+  0% { filter: brightness(2.4) saturate(1.3); }
+  34% { filter: brightness(1); }
+  100% { filter: brightness(1); }
+}
+@keyframes banner-icon-glint {
+  0% { transform: translateX(-150%); opacity: 0; }
+  22% { opacity: 1; }
+  100% { transform: translateX(150%); opacity: 0; }
+}
+@keyframes banner-icon-draw { to { stroke-dashoffset: 0; } }
+
+/* 双环：一圈实线扩散，一圈虚线慢速扩散 */
+.battle-banner-ring {
+  position: absolute;
+  left: 42px;
+  top: 50%;
+  width: 62px;
+  height: 62px;
+  border: 1px solid var(--banner-accent);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.battle-banner-ring.ring-a { animation: banner-ring .95s ease-out both; }
+.battle-banner-ring.ring-b {
+  width: 94px;
+  height: 94px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--banner-accent) 42%, transparent);
+  animation: banner-ring-wide 1.15s .07s ease-out both;
+}
+.battle-banner-scar {
+  position: absolute;
+  left: 16px;
+  bottom: 9px;
+  width: 58px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--banner-accent), transparent);
+  opacity: .55;
+  animation: banner-scar .9s ease-out both;
+}
+@keyframes banner-ring-wide {
+  0% { opacity: .75; transform: translate(-50%, -50%) scale(.44); }
+  70% { opacity: .22; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.15); }
+}
+@keyframes banner-scar {
+  0% { opacity: 0; transform: scaleX(.2); transform-origin: left; }
+  25% { opacity: .7; }
+  100% { opacity: 0; transform: scaleX(1.35); transform-origin: left; }
+}
+
+/* 不同击杀类型：给横幅一层同色底光 */
+.battle-banner[data-kind="head"] {
+  background: linear-gradient(100deg, rgba(35, 9, 9, .96), rgba(10, 20, 23, .86) 62%, transparent);
+}
+.battle-banner[data-kind="multikill"] {
+  background: linear-gradient(100deg, rgba(35, 27, 10, .96), rgba(10, 20, 23, .86) 62%, transparent);
+}
+.battle-banner[data-kind="grenade"] {
+  background: linear-gradient(100deg, rgba(35, 18, 8, .96), rgba(10, 20, 23, .86) 62%, transparent);
+}
+.battle-banner[data-kind="assist"] {
+  background: linear-gradient(100deg, rgba(8, 23, 34, .96), rgba(10, 20, 23, .86) 62%, transparent);
+}
+
+/* 连杀奖励行：左侧光条 + 斜光扫过 + 图标脉冲 */
+.battle-awards div {
+  position: relative;
+  overflow: hidden;
+  border-left: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+}
+.battle-awards div::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -35%;
+  width: 22%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .34), transparent);
+  transform: skewX(-18deg);
+  animation: award-sheen 1.15s .06s ease-out both;
+}
+.battle-award-icon { position: relative; }
+.battle-award-icon::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0;
+  animation: award-ping .8s ease-out both;
+}
+@keyframes award-sheen {
+  0% { transform: translateX(0) skewX(-18deg); opacity: 0; }
+  22% { opacity: .9; }
+  100% { transform: translateX(620%) skewX(-18deg); opacity: 0; }
+}
+@keyframes award-ping {
+  0% { opacity: .8; transform: scale(.45); }
+  100% { opacity: 0; transform: scale(1.8); }
+}
+
+/* 击杀闪光：中央白核 + 放射光条 + 边缘染色 */
+.battle-killflash { overflow: hidden; }
+.battle-killflash::before {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 4deg,
+    transparent 0 9deg,
+    rgba(255, 255, 255, .15) 9.4deg 10deg,
+    transparent 10.4deg 21deg);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0 11%, #000 28%, #000 62%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 0 11%, #000 28%, #000 62%, transparent 72%);
+  animation: killflash-rays .58s ease-out both;
+  mix-blend-mode: screen;
+}
+.battle-killflash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .42), transparent 16%);
+  animation: killflash-core .4s ease-out both;
+  mix-blend-mode: screen;
+}
+.battle-killflash[data-kind="head"].show { animation-duration: .66s; }
+.battle-killflash[data-kind="multikill"].show { animation-duration: .7s; }
+@keyframes killflash-rays {
+  0% { opacity: 0; transform: scale(.65) rotate(-3deg); }
+  18% { opacity: .9; }
+  100% { opacity: 0; transform: scale(1.16) rotate(5deg); }
+}
+@keyframes killflash-core {
+  0% { opacity: 0; transform: scale(.5); }
+  22% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+
+/* 降低动效偏好下，保留辉光但去掉重复扫光 */
+@media (prefers-reduced-motion: reduce) {
+  .battle-banner::before,
+  .battle-banner-icon::after,
+  .battle-banner-icon svg path,
+  .battle-awards div::after,
+  .battle-award-icon::after,
+  .battle-killflash::before,
+  .battle-killflash::after {
+    animation: none !important;
+  }
+  .battle-banner-icon::after,
+  .battle-killflash::before,
+  .battle-killflash::after { opacity: 0; }
+}
+
+/* 击杀图标再强化一层：更亮的同色底光与描边辉光 */
+.battle-banner-icon {
+  background:
+    radial-gradient(circle at 50% 44%, color-mix(in srgb, var(--banner-accent) 24%, transparent), transparent 62%),
+    #0b171ae8;
+  box-shadow:
+    inset 0 0 24px var(--banner-glow),
+    0 0 34px var(--banner-glow),
+    0 0 0 1px color-mix(in srgb, var(--banner-accent) 22%, transparent);
+}
+.battle-banner-icon svg {
+  filter:
+    drop-shadow(0 0 10px var(--banner-glow))
+    drop-shadow(0 0 3px color-mix(in srgb, var(--banner-accent) 70%, transparent));
+}
+.battle-banner-icon svg path:not([stroke="none"]) { stroke-width: 2.35; }
+.battle-award-icon svg {
+  filter: drop-shadow(0 0 6px currentColor) drop-shadow(0 0 2px currentColor);
+}

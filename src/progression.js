@@ -8,7 +8,7 @@ export const levelColors = {
   magenta: 8,
 };
 
-const xpStep = 90;
+export const xpStep = 90;
 
 export function levelFromXp(xp) {
   return 1 + Math.floor(Math.sqrt(Math.max(0, xp) / xpStep));

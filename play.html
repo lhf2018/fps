@@ -189,6 +189,25 @@
               <p class="record">个人最佳 <strong id="best-score"></strong><span id="record-change"></span></p>
               <p class="settlement-hint">本局成绩已记录。</p>
             </div>
+            <section class="settle-xp" id="settle-xp" aria-label="赛后经验" hidden>
+              <div class="settle-xp-head">
+                <span>MATCH XP / 本局经验</span>
+                <b id="settle-xp-gain">+0 XP</b>
+              </div>
+              <div class="settle-xp-row">
+                <span class="settle-xp-level" id="settle-xp-level">LV 1</span>
+                <span class="settle-xp-track" id="settle-xp-track" role="progressbar" aria-label="等级经验进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <i id="settle-xp-fill"></i>
+                  <em class="settle-xp-ticks" aria-hidden="true"></em>
+                </span>
+                <span class="settle-xp-level next" id="settle-xp-next">LV 2</span>
+              </div>
+              <div class="settle-xp-meta">
+                <span id="settle-xp-count">0 / 90 XP</span>
+                <span id="settle-xp-remain">距下一级 90 XP</span>
+              </div>
+              <span class="settle-xp-badge" id="settle-xp-badge" role="status" hidden>LEVEL UP <b>LV 2</b></span>
+            </section>
             <p id="settlement-error" role="status" hidden></p>
             <div class="settle-actions">
               <button id="mission-replay" hidden>回看阵亡</button>

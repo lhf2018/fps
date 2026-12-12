@@ -63,7 +63,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   range.append(hud);
   const radar = document.createElement('figure');
   radar.className = 'battle-radar';
-  radar.innerHTML = '<canvas width="200" height="200" aria-label="战术雷达"></canvas><figcaption>战术雷达</figcaption>';
+  radar.innerHTML = '<canvas width="200" height="200" aria-label="战术雷达"></canvas><i class="battle-radar-sweep" aria-hidden="true"></i><figcaption>战术雷达</figcaption>';
   const squad = document.createElement('div');
   squad.className = 'battle-squad';
   const rewards = document.createElement('div');
@@ -110,13 +110,14 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     return killIcons[kind] ?? killIcons.kill;
   }
   function showBanner(text, kind = 'kill', detail = '') {
-    const same = banner.dataset.kind === kind && banner.dataset.rendered === '1';
-    if (!same) {
-      banner.innerHTML = '<i class="battle-banner-icon" aria-hidden="true">' + iconMarkup(kind)
-        + '</i><span class="battle-banner-copy"><b></b><small></small></span><i class="battle-banner-ring" aria-hidden="true"></i>';
-      banner.dataset.kind = kind;
-      banner.dataset.rendered = '1';
-    }
+    // 每次击杀都重建图标层，让描边绘制、双环和光扫重新触发。
+    banner.innerHTML = '<i class="battle-banner-icon" aria-hidden="true">' + iconMarkup(kind)
+      + '</i><span class="battle-banner-copy"><b></b><small></small></span>'
+      + '<i class="battle-banner-ring ring-a" aria-hidden="true"></i>'
+      + '<i class="battle-banner-ring ring-b" aria-hidden="true"></i>'
+      + '<i class="battle-banner-scar" aria-hidden="true"></i>';
+    banner.dataset.kind = kind;
+    banner.dataset.rendered = '1';
     banner.querySelector('b').textContent = text;
     banner.querySelector('small').textContent = detail;
     banner.classList.remove('show');

@@ -3,6 +3,13 @@ import './loading-redesign.css';
 import './hud-redesign.css';
 import { pageUrl, readSettings } from './launch-settings.js';
 import { letBrowserPaint } from './loading-frame.js';
+import { initSettlementXp } from './settlement-xp.js';
+import { initCombatFeedback } from './combat-feedback.js';
+import { initHudIdentity } from './hud-identity.js';
+
+initSettlementXp();
+initCombatFeedback();
+initHudIdentity();
 
 const settings = readSettings();
 const range = document.querySelector('#range');
