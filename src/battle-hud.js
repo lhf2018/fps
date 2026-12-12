@@ -475,8 +475,10 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   report.querySelector('button').onclick = () => play(recent ?? readLastReplay(), false);
   const finalButton = report.querySelector('.final-kill');
   finalButton.onclick = () => play(finalClip, true, true);
+  const labelElements = new Map();
   const label = (s, t) => {
-    const el = hud.querySelector(s);
+    let el = labelElements.get(s);
+    if (!el) { el = hud.querySelector(s); labelElements.set(s, el); }
     if (el.textContent !== t) el.textContent = t;
   };
   function board(show) {

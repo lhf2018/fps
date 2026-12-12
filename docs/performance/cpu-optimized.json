@@ -1,0 +1,245 @@
+{
+  "stats": {
+    "perf": {
+      "warmPrograms": 211,
+      "warmRegistry": [
+        "world/enemy/ally/corpse/pickup/death",
+        "weapons/muzzle/casing/impact/fragments",
+        "throwables",
+        "corpses/death-dust",
+        "actor-1",
+        "actor-2",
+        "actor-3",
+        "actor-4",
+        "actor-5",
+        "actor-6",
+        "actor-7",
+        "actor-8",
+        "actor-9",
+        "actor-10",
+        "actor-11",
+        "HDR/contact-AO/bloom-mask/bloom-mips",
+        "reflection-clipping",
+        "replay-camera/all-rigs"
+      ],
+      "programs": 211,
+      "calls": 631,
+      "triangles": 713021,
+      "p50": 16.69999999999709,
+      "p95": 16.79999999998836,
+      "fps": 60,
+      "shaders": 211,
+      "scale": 1,
+      "reflection": "cached",
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "effects": {
+        "bloom": true,
+        "ao": true,
+        "grade": true,
+        "fxaa": false
+      },
+      "cpuMs": 17.100000000558794,
+      "gpuMs": 15.495168,
+      "quality": "HIGH",
+      "width": 1440,
+      "height": 900,
+      "maxFps": 120,
+      "devicePixelRatio": 1.0000000149011612,
+      "msaa": 2
+    },
+    "state": "playing",
+    "time": 7.266666666666646
+  },
+  "metrics": [
+    {
+      "name": "LayoutCount",
+      "delta": 14
+    },
+    {
+      "name": "RecalcStyleCount",
+      "delta": 363
+    },
+    {
+      "name": "LayoutDuration",
+      "delta": 0.004783
+    },
+    {
+      "name": "RecalcStyleDuration",
+      "delta": 0.036787
+    },
+    {
+      "name": "DevToolsCommandDuration",
+      "delta": 0.00014300000000000423
+    },
+    {
+      "name": "ScriptDuration",
+      "delta": 4.378571
+    },
+    {
+      "name": "V8CompileDuration",
+      "delta": 0
+    },
+    {
+      "name": "TaskDuration",
+      "delta": 4.54128
+    },
+    {
+      "name": "TaskOtherDuration",
+      "delta": 0.120996
+    }
+  ],
+  "profile": [
+    {
+      "fn": "(idle)",
+      "url": "",
+      "line": 0,
+      "n": 1253
+    },
+    {
+      "fn": "getParameters",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 44180,
+      "n": 302
+    },
+    {
+      "fn": "getProgram",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 49401,
+      "n": 278
+    },
+    {
+      "fn": "(program)",
+      "url": "",
+      "line": 0,
+      "n": 127
+    },
+    {
+      "fn": "setProgram",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 49488,
+      "n": 108
+    },
+    {
+      "fn": "multiplyMatrices",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 9000,
+      "n": 75
+    },
+    {
+      "fn": "WebGLRenderer.renderBufferDirect",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 48983,
+      "n": 64
+    },
+    {
+      "fn": "texSubImage2D",
+      "url": "",
+      "line": 0,
+      "n": 61
+    },
+    {
+      "fn": "upload",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 43491,
+      "n": 60
+    },
+    {
+      "fn": "setValue",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 43439,
+      "n": 56
+    },
+    {
+      "fn": "setValueV3f",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 43022,
+      "n": 51
+    },
+    {
+      "fn": "updateMatrixWorld",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 10728,
+      "n": 41
+    },
+    {
+      "fn": "setValue",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 43439,
+      "n": 40
+    },
+    {
+      "fn": "refreshUniformsCommon",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 47880,
+      "n": 40
+    },
+    {
+      "fn": "update",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 18322,
+      "n": 38
+    },
+    {
+      "fn": "seqWithValue",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 43497,
+      "n": 35
+    },
+    {
+      "fn": "updateSurfaceNormals",
+      "url": "surface-normals.js",
+      "line": 3,
+      "n": 34
+    },
+    {
+      "fn": "updateMatrixWorld",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 10728,
+      "n": 34
+    },
+    {
+      "fn": "updateMatrixWorld",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 10728,
+      "n": 33
+    },
+    {
+      "fn": "updateMatrixWorld",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 10728,
+      "n": 33
+    },
+    {
+      "fn": "pose",
+      "url": "hand-rig.js",
+      "line": 355,
+      "n": 31
+    },
+    {
+      "fn": "renderObject",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 49385,
+      "n": 31
+    },
+    {
+      "fn": "getBindingState",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 41392,
+      "n": 28
+    },
+    {
+      "fn": "updateMatrixWorld",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 10728,
+      "n": 26
+    },
+    {
+      "fn": "updateMatrixWorld",
+      "url": "three.module-BvRP_0Ll.js?v=2dce556f",
+      "line": 10728,
+      "n": 25
+    }
+  ],
+  "errors": [],
+  "paused": "paused"
+}

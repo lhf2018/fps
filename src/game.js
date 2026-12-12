@@ -1,3 +1,4 @@
+import { createFramePacer } from './frame-pacing.js';
 import {shotRange} from './world-scale.js';
 import {waitForGpuFence} from './gpu-lifecycle.js';
 import {createEffectBudget,renderHeadroom} from './effect-budget.js';
@@ -276,7 +277,7 @@ export async function startGame(settings, progress) {
     effects:{...pipeline.effects,reflection:reflection.enabled},reflection:reflection.status,
   }), new URLSearchParams(location.search).get('diagnostics') === '1');
   window.rangeDiagnostics = diagnostics;
-  diagnostics.start('loading/warmup');
+  if (new URLSearchParams(location.search).get('diagnostics') === '1') diagnostics.start('loading/warmup');
   let rendererContextLost=false,warmupDegraded=false,resizePending=false;
   let resizeInFlight=false;
   quality.renderBlocked=()=>rendererContextLost || resizePending || resizeInFlight;
@@ -2781,7 +2782,7 @@ let shellsInserted = 0;
   const reflectionPose=new THREE.Quaternion();
   let reflectionSceneAt=0,reflectionSceneHash=0;
   let renderedSpread;
-  let nextFrameAt = 0;
+  const renderFrame = createFramePacer();
   lastFrame = performance.now();
   animationLoop=now => {
     if(rendererContextLost)return;
@@ -2799,9 +2800,7 @@ let shellsInserted = 0;
     // Keep simulation at 60 Hz while allowing an independent display budget.
     // Accumulate skipped time; never advance lastFrame on a skipped render.
     const frameLimit = state === 'ready' ? 30 : gameplay.maxFps;
-    if (!needsRender && !resizePending && frameLimit > 0 && now + .5 < nextFrameAt) return;
-    const interval = frameLimit > 0 ? 1000 / frameLimit : 0;
-    nextFrameAt = interval ? now + interval - Math.min(interval, Math.max(0, now - nextFrameAt)) : now;
+    if (!renderFrame(now, frameLimit, needsRender)) return;
     const frameMs = Math.max(0, now - lastFrame);
     const dt = Math.min(frameMs / 1000, .10);
     lastFrame = now;
