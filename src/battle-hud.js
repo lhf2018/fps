@@ -11,6 +11,10 @@ const throwableNames = { frag: '高爆手雷', smoke: '烟雾弹', flash: '闪�
 const weaponName = id => weapons[id]?.label ?? throwableNames[id] ?? id ?? '未知武器';
 const multiKillNames = ['', '', '双杀', '三杀', '四杀', '五杀', '六杀', '七杀', '八杀', '九杀', '十杀'];
 const multiKillName = chain => multiKillNames[chain] ?? '超神';
+// 连杀只保留三档视觉：双杀交叉刀刃、三杀冲击波、四杀及以上刃环齐发。
+const chainKind = chain => chain >= 4 ? 'quad' : chain === 3 ? 'triple' : chain === 2 ? 'double' : '';
+const chainTag = chain => chain >= 5 ? 'MULTI KILL' : chain === 4 ? 'QUAD KILL'
+  : chain === 3 ? 'TRIPLE KILL' : 'DOUBLE KILL';
 
 export function createBattleHud(obstacles, playSound, clearInput) {
   const range = document.querySelector('#range');
@@ -18,7 +22,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   hud.id = 'battle-hud';
   hud.hidden = true;
   hud.innerHTML =
-    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div><div class="battle-killflash" aria-hidden="true"></div>';
+    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner-shell"><div class="battle-banner" aria-live="polite"></div></div><div class="battle-killflash" aria-hidden="true"></div>';
   let boardSignature;
   const tables = {};
   for (const team of ['blue','red']) {
@@ -84,6 +88,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   }
   const feed = hud.querySelector('.battle-feed');
   const banner = hud.querySelector('.battle-banner');
+  const bannerShell = hud.querySelector('.battle-banner-shell');
   const killflash = hud.querySelector('.battle-killflash');
   let previousFeed = [];
   let calloutTimer = 0;
@@ -103,30 +108,53 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     kill: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><path d="M24 5v8M24 35v8M5 24h8M35 24h8"/><circle cx="24" cy="24" r="8.4"/><path d="m14.5 14.5 4.3 4.3M29.2 29.2l4.3 4.3M33.5 14.5l-4.3 4.3M18.8 29.2l-4.3 4.3" stroke-width="1.4" opacity=".62"/><path d="m24 19.6 3.4 4.4-3.4 4.4-3.4-4.4Z" fill="currentColor" stroke="none"/></svg>',
     head: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M24 5.5c-9.1 0-15.4 6-15.4 14.4 0 4.9 2 8.4 5.7 10.9v6.4c0 2.3 1.8 4.1 4.1 4.1h1.2v-4.7h3.2v4.7h4.4v-4.7h3.2v4.7h1.2c2.3 0 4.1-1.8 4.1-4.1v-6.4c3.7-2.5 5.7-6 5.7-10.9 0-8.4-6.3-14.4-15.4-14.4Z"/><circle cx="17.4" cy="20.3" r="3.1"/><circle cx="30.6" cy="20.3" r="3.1"/><path d="m24 23.5-1.7 4.5h3.4L24 23.5Z" fill="currentColor" stroke="none"/><path d="M20.4 33.4h7.2" stroke-width="2.2"/></svg>',
     multikill: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m24 4.8 5.4 8-5.4 8-5.4-8Z" fill="currentColor" stroke="none"/><path d="m24 18 5.4 8-5.4 8-5.4-8Z"/><path d="m24 31.2 5.4 8-5.4 8-5.4-8Z" opacity=".45"/><path d="M8.5 8v32M39.5 8v32" stroke-width="1.3" opacity=".42"/></svg>',
+    double: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8.5 40 37 11.5l3.5-4-1.5 7L11 40Z" fill="currentColor" fill-opacity=".2"/><path d="M39.5 40 11 11.5 7.5 7.5l1.5 7L37 40Z" opacity=".68"/><circle cx="24" cy="24" r="3.2" fill="currentColor" stroke="none"/></svg>',
+    triple: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M24 10v30M12 21V9M36 21V9"/><path d="M12 18c0 5.2 5.4 8.4 12 8.4S36 23.2 36 18"/><path d="M21 42h6" stroke-linecap="square"/><path d="M24 5.5 26 9h-4Z" fill="currentColor" stroke="none"/></svg>',
+    quad: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m24 3 5.2 15.8L45 24l-15.8 5.2L24 45l-5.2-15.8L3 24l15.8-5.2Z" fill="currentColor" fill-opacity=".22"/><path d="M24 13v22M13 24h22" opacity=".5"/><circle cx="24" cy="24" r="4.2"/></svg>',
     grenade: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.5 13.4h7M24 8.4v5" stroke-linecap="square"/><path d="M16.8 18.2c0-3.1 3.2-5.8 7.2-5.8s7.2 2.7 7.2 5.8v14.5c0 3.8-3.2 6.8-7.2 6.8s-7.2-3-7.2-6.8Z" fill="currentColor" fill-opacity=".14"/><path d="M16.8 21.2h14.4M16.8 30.5h14.4" opacity=".6"/><path d="M31.2 13.4h5.3l2.4 3.8M8.2 9.8 5 6.6M39.8 9.8 43 6.6M7 24H3M45 24h-4" stroke-linecap="square"/></svg>',
     assist: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M24 6 9 12v11c0 9 6.2 15.3 15 19 8.8-3.7 15-10 15-19V12Z"/><path d="M24 16v14M17 23h14" stroke-linecap="square"/></svg>',
   };
   function iconMarkup(kind) {
     return killIcons[kind] ?? killIcons.kill;
   }
-  function showBanner(text, kind = 'kill', detail = '') {
+  function showBanner(text, kind = 'kill', detail = '', chain = 1) {
     // 每次击杀都重建图标层，让描边绘制、双环和光扫重新触发。
+    // 连杀的光环画在整个横幅外沿（包住“四杀”等汉字），普通击杀沿用图标双环。
+    const chainFxMarkup = chain > 1
+      ? ''
+      : '<i class="battle-banner-ring ring-a" aria-hidden="true"></i><i class="battle-banner-ring ring-b" aria-hidden="true"></i>';
     banner.innerHTML = '<i class="battle-banner-icon" aria-hidden="true">' + iconMarkup(kind)
       + '</i><span class="battle-banner-copy"><b></b><small></small></span>'
-      + '<i class="battle-banner-ring ring-a" aria-hidden="true"></i>'
-      + '<i class="battle-banner-ring ring-b" aria-hidden="true"></i>'
+      + chainFxMarkup
       + '<i class="battle-banner-scar" aria-hidden="true"></i>';
     banner.dataset.kind = kind;
     banner.dataset.rendered = '1';
-    banner.querySelector('b').textContent = text;
-    banner.querySelector('small').textContent = detail;
+    bannerShell.classList.remove('glow-run', 'glow-strong');
+    if (chain > 1) {
+      const tier = Math.min(4, chain);
+      banner.dataset.chain = String(tier);
+      bannerShell.dataset.chain = String(tier);
+      if (tier >= 4) bannerShell.classList.add('glow-strong');
+      void bannerShell.offsetWidth;
+      bannerShell.classList.add('glow-run');
+    } else {
+      delete banner.dataset.chain;
+      delete bannerShell.dataset.chain;
+    }
+    banner.querySelector('.battle-banner-copy b').textContent = text;
+    banner.querySelector('.battle-banner-copy small').textContent = detail;
     banner.classList.remove('show');
     void banner.offsetWidth;
     banner.classList.add('show');
-    killflash.dataset.kind = kind;
-    killflash.classList.remove('show');
-    void killflash.offsetWidth;
-    killflash.classList.add('show');
+    // 连杀不再触发全屏闪光，光效只留在图标周围。
+    if (chain <= 1) {
+      killflash.dataset.kind = kind;
+      killflash.classList.remove('show');
+      void killflash.offsetWidth;
+      killflash.classList.add('show');
+    } else {
+      killflash.classList.remove('show');
+    }
   }
   function updateRadar(b) {
     const p = b.player, t = b.match.time;
@@ -372,7 +400,8 @@ export function createBattleHud(obstacles, playSound, clearInput) {
             }
             continue;
           }
-          if (e.type === 'foley') playSound(e.value.name, e.value.gain * .8);
+          // 回放不再重放脚步声，只保留枪械与受击拟音。
+          if (e.type === 'foley' && !e.value.name.startsWith('step-')) playSound(e.value.name, e.value.gain * .8);
           if (e.type === 'hit' && !hit) {
             hit = true;
             playSound(e.value === 'head' ? 'frontline-head' : 'battle-hit', .55);
@@ -499,12 +528,13 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       const chain = Math.max(1, v.chain ?? 1);
       const grenade = !assist && Boolean(v.grenade);
       const head = !assist && Boolean(v.head);
-      // Grenade and multikill read as the bigger event; a headshot inside a
-      // chain is surfaced in the subtitle instead of stealing the chain icon.
-      const kind = assist ? 'assist' : grenade ? 'grenade' : chain > 1 ? 'multikill' : head ? 'head' : 'kill';
+      // 连杀优先于手雷/爆头：链上每一次击杀都升级图标与配色，爆头和手雷
+      // 作为副标题保留信息。
+      const tierKind = chain > 1 ? chainKind(chain) : '';
+      const kind = assist ? 'assist' : tierKind || (grenade ? 'grenade' : head ? 'head' : 'kill');
       const result = assist ? '助攻'
+        : chain > 1 ? multiKillName(chain) + (head ? ' · 爆头' : '') + (grenade ? ' · 手雷' : '')
         : grenade ? '高爆手雷击杀'
-        : chain > 1 ? multiKillName(chain) + (head ? ' · 爆头' : '')
         : head ? '爆头击杀' : '击杀';
       points.textContent = '+' + (assist ? 40 : v.points);
       caption.textContent = result + '　' + target.name;
@@ -513,6 +543,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       glyph.setAttribute('aria-hidden', 'true');
       glyph.innerHTML = iconMarkup(kind);
       row.classList.add('award-' + kind);
+      if (chain > 1) row.dataset.chain = String(Math.min(6, chain));
       row.append(glyph, points, caption);
       rewards.append(row);
       if (rewards.children.length > 3) rewards.firstChild.remove();
@@ -520,13 +551,14 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       // The banner is driven by the actor's live kill chain, not a sliding time
       // window. Once the chain passes four, 五杀/六杀/... continue instead of the
       // old code repeatedly announcing 四杀 for every later kill.
-      const headline = assist ? '助攻' : grenade ? '高爆手雷 · 击杀'
-        : chain > 1 ? multiKillName(chain) : head ? '爆头击杀' : '击杀';
+      const headline = assist ? '助攻'
+        : chain > 1 ? multiKillName(chain)
+        : grenade ? '高爆手雷 · 击杀' : head ? '爆头击杀' : '击杀';
       const detail = assist ? 'ASSIST · 助攻'
+        : chain > 1 ? chainTag(chain) + (head ? ' · 爆头' : '') + (grenade ? ' · 手雷' : '')
         : grenade ? 'FRAG OUT · 高爆手雷'
-        : chain > 1 ? 'MULTIKILL ×' + chain + (head ? ' · 爆头' : '')
         : head ? 'HEADSHOT · 爆头' : 'TARGET NEUTRALIZED · 击杀';
-      showBanner(headline, kind, detail);
+      showBanner(headline, kind, detail, chain);
     },
     get viewRect(){return viewer.getBoundingClientRect();},
     get killerFrame() {
@@ -602,6 +634,9 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       feed.replaceChildren();
       banner.classList.remove('show');
       banner.textContent = '';
+      delete banner.dataset.chain;
+      delete bannerShell.dataset.chain;
+      bannerShell.classList.remove('glow-run', 'glow-strong');
       const countdownEl = hud.querySelector('.battle-countdown');
       if (countdownEl) countdownEl.hidden = true;
       callout.hidden = true;
