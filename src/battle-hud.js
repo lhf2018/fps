@@ -118,16 +118,13 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   }
   function showBanner(text, kind = 'kill', detail = '', chain = 1) {
     // 每次击杀都重建图标层，让描边绘制、双环和光扫重新触发。
+    // 连杀只在图标外侧加一圈光环和一层柔和辉光；普通击杀沿用原来的双环。
+    const chainFxMarkup = chain > 1
+      ? '<i class="battle-banner-glow" aria-hidden="true"></i><i class="battle-banner-halo" aria-hidden="true"></i>'
+      : '<i class="battle-banner-ring ring-a" aria-hidden="true"></i><i class="battle-banner-ring ring-b" aria-hidden="true"></i>';
     banner.innerHTML = '<i class="battle-banner-icon" aria-hidden="true">' + iconMarkup(kind)
       + '</i><span class="battle-banner-copy"><b></b><small></small></span>'
-      + '<i class="battle-banner-burst" aria-hidden="true"></i>'
-      + '<i class="battle-banner-ring ring-a" aria-hidden="true"></i>'
-      + '<i class="battle-banner-ring ring-b" aria-hidden="true"></i>'
-      + '<i class="battle-banner-ring ring-c" aria-hidden="true"></i>'
-      + '<i class="battle-banner-spark spark-a" aria-hidden="true"></i>'
-      + '<i class="battle-banner-spark spark-b" aria-hidden="true"></i>'
-      + '<i class="battle-banner-spark spark-c" aria-hidden="true"></i>'
-      + '<i class="battle-banner-spark spark-d" aria-hidden="true"></i>'
+      + chainFxMarkup
       + '<i class="battle-banner-scar" aria-hidden="true"></i>';
     banner.dataset.kind = kind;
     banner.dataset.rendered = '1';
