@@ -5,6 +5,9 @@ import { missionRecord } from './local-records.js';
 import { battleTeamSizes, battleGoals, battleTimes } from './battle-rules.js';
 import { gameplayFields, formatField, crosshairColors } from './game-settings.js';
 import {
+  cheatDamageScales, cheatDefaults, cheatMasterOptions, cheatToggleOptions
+} from './cheat-mode.js';
+import {
   claimContract,
   contractState,
   profileSummary,
@@ -55,14 +58,18 @@ const PRIMARY = {
   shotgun: { name: '霰弹枪', meta: '6 发 · 8 弹丸 · 12 Gauge' },
   smg: { name: '冲锋枪', meta: '30 发 · 高射速 · 9 × 19 MM' },
   gatling: { name: 'M134 加特林', meta: '200 发 · 六管 · 7.62 × 51 MM' },
+  dmr: { name: 'Mk14 EBR', meta: '20 发 · 半自动 · 7.62 × 51 MM' },
+  doublebarrel: { name: '双管霰弹枪', meta: '2 发 · 12 弹丸 · 12 Gauge' },
+  lmg: { name: 'M249 SAW', meta: '100 发 · 弹链 · 5.56 × 45 MM' },
+  rpg: { name: 'RPG-7 火箭筒', meta: '1 发 · 火箭推进 · 40 MM' },
 };
 
 const MISSIONS = [
   {
     id: 'extraction', index: '01', name: '码头撤离', en: 'Dock Extraction',
     mode: 'mission', battleType: 'tdm',
-    fields: ['difficulty', 'rules', 'weather', 'light', 'team', 'time'],
-    defaults: { difficulty: 'normal', rules: 'arcade', weather: 'storm', light: 'night', team: '6', time: '8' },
+    fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'time'],
+    defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'storm', light: 'night', team: '6', time: '8' },
     tag: '终端 · 警报 · 守点',
     brief: '潜入北码头集装箱区，夺取终端数据并守住撤离点。',
     briefLine: '终端、警报、守撤离点。',
@@ -71,8 +78,8 @@ const MISSIONS = [
   {
     id: 'hardpoint', index: '02', name: '热点争夺', en: 'Hardpoint',
     mode: 'battle', battleType: 'hardpoint',
-    fields: ['difficulty', 'rules', 'weather', 'light', 'team', 'time', 'goal'],
-    defaults: { difficulty: 'normal', rules: 'arcade', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '90' },
+    fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'time', 'goal'],
+    defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '90' },
     tag: '4 个据点轮换',
     brief: '在港区据点之间轮换推进，控制热点区域并压制敌方增援。',
     briefLine: '据点轮换，守住 B 点控制权。',
@@ -81,8 +88,8 @@ const MISSIONS = [
   {
     id: 'tdm', index: '03', name: '团队竞技', en: 'Team Deathmatch',
     mode: 'battle', battleType: 'tdm',
-    fields: ['difficulty', 'rules', 'weather', 'light', 'team', 'time', 'goal'],
-    defaults: { difficulty: 'normal', rules: 'arcade', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '100' },
+    fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'time', 'goal'],
+    defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '100' },
     tag: '6 v 6 · 100 击杀',
     brief: '以小队为单位正面交火，率先达到目标击杀数的队伍获胜。',
     briefLine: '正面交火，率先达到目标击杀数。',
@@ -91,8 +98,8 @@ const MISSIONS = [
   {
     id: 'livefire', index: '04', name: '60 秒训练', en: 'Live Fire',
     mode: 'training', battleType: 'tdm',
-    fields: ['difficulty', 'weather', 'light'],
-    defaults: { difficulty: 'normal', weather: 'clear', light: 'day' },
+    fields: ['difficulty', 'cheat', 'weather', 'light'],
+    defaults: { difficulty: 'normal', cheat: '0', weather: 'clear', light: 'day' },
     tag: '悬浮靶 · 枪法',
     brief: '在 60 秒内尽可能命中悬浮靶，保持枪法与节奏。',
     briefLine: '悬浮靶训练，保持枪法与节奏。',
@@ -120,6 +127,7 @@ function fieldDefinition(field, mission) {
   switch (field) {
     case 'difficulty': return { cn: '难度', label: '难度 / Difficulty', options: DIFFICULTY };
     case 'rules': return { cn: '规则', label: '规则 / Rules', options: RULES };
+    case 'cheat': return { cn: '作弊', label: '作弊模式 / Cheat', options: cheatMasterOptions };
     case 'weather': return { cn: '天气', label: '天气 / Weather', options: WEATHER };
     case 'light': return { cn: '光线', label: '光线 / Lighting', options: LIGHT };
     case 'team': return { cn: '队伍', label: '队伍 / Squad', options: TEAM };
@@ -257,26 +265,67 @@ function renderDockMeta() {
   pieces.push('<button type="button" class="meta-item" data-nav="loadout">主武器 <b id="dockPrimary">' + primaryName() + '</b></button>');
   meta.innerHTML = pieces.join('');
 }
+function configGroupMarkup(field, mission) {
+  const definition = fieldDefinition(field, mission);
+  const options = definition.options.map(option =>
+    '<button type="button" data-value="' + option.value + '" aria-pressed="false">' + option.label + '</button>'
+  ).join('');
+  if (field !== 'cheat') {
+    return '<div class="dc-group" data-group="' + field + '">' +
+      '<label>' + definition.label + '</label>' +
+      '<div class="dc-opts" data-field="' + field + '">' + options + '</div></div>';
+  }
+  const rows = cheatToggleOptions.map(option => {
+    const toggles = '<div class="dc-opts dc-opts-compact" data-cheat-key="' + option.key + '">' +
+      '<button type="button" data-cheat-value="1" aria-pressed="false">开启</button>' +
+      '<button type="button" data-cheat-value="0" aria-pressed="false">关闭</button>' +
+      '</div>';
+    const scales = option.key === 'cheatDamage'
+      ? '<div class="dc-opts dc-opts-compact dc-cheat-scale" data-cheat-key="cheatDamageScale">' +
+        cheatDamageScales.map(value =>
+          '<button type="button" data-cheat-value="' + value + '" aria-pressed="false">' + value + '×</button>'
+        ).join('') + '</div>'
+      : '';
+    return '<div class="dc-cheat-row">' +
+      '<span class="dc-cheat-name">' + option.label + '<small>' + option.note + '</small></span>' +
+      toggles + scales + '</div>';
+  }).join('');
+  return '<div class="dc-group dc-cheat" data-group="cheat">' +
+    '<label>' + definition.label + '<small class="dc-cheat-note">仅玩家生效</small></label>' +
+    '<div class="dc-opts" data-field="cheat">' + options + '</div>' +
+    '<div class="dc-cheat-panel" data-cheat-panel>' + rows + '</div>' +
+    '</div>';
+}
 function buildConfigPanel() {
   const body = panel.querySelector('.dc-body');
   const mission = currentMission;
-  body.innerHTML = mission.fields.map(field => {
-    const definition = fieldDefinition(field, mission);
-    return '<div class="dc-group" data-group="' + field + '">' +
-      '<label>' + definition.label + '</label>' +
-      '<div class="dc-opts" data-field="' + field + '">' +
-        definition.options.map(option =>
-          '<button type="button" data-value="' + option.value + '" aria-pressed="false">' + option.label + '</button>'
-        ).join('') +
-      '</div></div>';
-  }).join('');
+  body.innerHTML = mission.fields.map(field => configGroupMarkup(field, mission)).join('');
   builtForMission = mission.id;
+}
+function syncCheatOptions() {
+  const masterOn = settings.get('cheat') === '1';
+  const cheatPanel = panel.querySelector('[data-cheat-panel]');
+  if (!cheatPanel) return;
+  cheatPanel.classList.toggle('is-off', !masterOn);
+  cheatPanel.setAttribute('aria-disabled', masterOn ? 'false' : 'true');
+  for (const group of cheatPanel.querySelectorAll('.dc-opts[data-cheat-key]')) {
+    const key = group.dataset.cheatKey;
+    const current = settings.get(key) ?? cheatDefaults[key];
+    const scaleLocked = key === 'cheatDamageScale' && settings.get('cheatDamage') !== '1';
+    for (const button of group.querySelectorAll('button')) {
+      const on = button.dataset.cheatValue === current;
+      button.classList.toggle('is-active', on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.disabled = !masterOn || scaleLocked;
+    }
+  }
 }
 function syncConfigPanel() {
   const mission = currentMission;
   if (builtForMission !== mission.id) buildConfigPanel();
   const cfg = configs[mission.id];
   for (const group of panel.querySelectorAll('.dc-opts')) {
+    if (group.dataset.cheatKey) continue;
     const field = group.dataset.field;
     for (const button of group.querySelectorAll('button')) {
       const on = button.dataset.value === cfg[field];
@@ -284,6 +333,7 @@ function syncConfigPanel() {
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
   }
+  syncCheatOptions();
   const summary = [];
   for (const field of mission.fields) {
     const definition = fieldDefinition(field, mission);
@@ -292,6 +342,7 @@ function syncConfigPanel() {
     else if (field === 'team') summary.push(value);
     else if (field === 'time') summary.push(value);
     else if (field === 'difficulty' || field === 'rules') summary.push(value);
+    else if (field === 'cheat') summary.push('作弊 ' + (cfg.cheat === '1' ? '开启' : '关闭'));
     else if (field === 'light') summary.push(value + (mission.fields.includes('weather') ? ' / ' + labelFor('weather', cfg.weather, mission) : ''));
     else if (field === 'weather') continue;
     else summary.push(value);
@@ -600,6 +651,13 @@ function applyConfig(field, value) {
   syncFormControls();
   renderProfile();
 }
+function applyCheatOption(key, value) {
+  settings.set(key, value);
+  commit();
+  syncConfigPanel();
+  renderHome();
+  syncFormControls();
+}
 
 /* ---------- wiring ---------- */
 syncConfigToSettings(currentMission);
@@ -635,6 +693,9 @@ document.querySelector('#dcClose')?.addEventListener('click', () => setConfig(fa
 document.querySelector('#dcDone')?.addEventListener('click', () => setConfig(false));
 document.querySelector('#dcReset')?.addEventListener('click', () => {
   configs[currentId] = { ...currentMission.defaults };
+  for (const [key, value] of Object.entries(cheatDefaults)) {
+    if (key !== 'cheat') settings.set(key, value);
+  }
   syncConfigToSettings(currentMission);
   commit();
   syncConfigPanel();
@@ -642,6 +703,11 @@ document.querySelector('#dcReset')?.addEventListener('click', () => {
   syncFormControls();
 });
 panel?.addEventListener('click', event => {
+  const cheatOption = event.target.closest('.dc-opts[data-cheat-key] button');
+  if (cheatOption) {
+    applyCheatOption(cheatOption.parentElement.dataset.cheatKey, cheatOption.dataset.cheatValue);
+    return;
+  }
   const option = event.target.closest('.dc-opts button');
   if (option) {
     applyConfig(option.parentElement.dataset.field, option.dataset.value);

@@ -128,7 +128,7 @@ export function killActor(match, victim, killer, emit, zone = 'body', weapon = k
   return true;
 }
 
-export function damageActor(match, victim, attacker, amount, zone, emit, weapon = attacker?.weapon) {
+export function damageActor(match, victim, attacker, amount, zone, emit, weapon = attacker?.weapon, options = null) {
   if (match.result || !attacker?.alive || !victim?.alive || victim.team === attacker.team || !(amount > 0))
     return false;
   attacker.protectedUntil = 0;
@@ -137,6 +137,9 @@ export function damageActor(match, victim, attacker, amount, zone, emit, weapon 
   const absorbed = Math.min(victim.armor, applied);
   victim.armor -= absorbed;
   victim.hp = Math.max(0, victim.hp - (applied - absorbed));
+  // Cheat modes only touch the local player: damage still reads on screen,
+  // but the health pool floors at one so no death event can fire.
+  if (options?.noDeath && victim.hp <= 0.000001) victim.hp = 1;
   victim.hurtAt = match.time;
   react(victim,zone,applied,match.time,(attacker.x-victim.x)*Math.cos(victim.yaw)-(attacker.z-victim.z)*Math.sin(victim.yaw));
   victim.contributors.set(attacker, match.time);

@@ -578,9 +578,9 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     },
     selectLoadoutKey(code) {
       if (picker.hidden) return false;
-      const match = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+      const match = /^(?:Digit|Numpad)([0-9])$/.exec(code);
       if (!match) return false;
-      const index = Number(match[1]) - 1;
+      const index = Number(match[1]) === 0 ? 9 : Number(match[1]) - 1;
       if (index >= weaponIds.length) return false;
       selectWeapon(weaponIds[index]);
       return true;

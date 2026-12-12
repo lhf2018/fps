@@ -1,0 +1,172 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+// Shared builders for the four new service weapons. Every model is authored in
+// metres with the trigger-hand contact at the origin (+Y up, -Z muzzle, +X
+// right), then refit() cancels the viewmodel housing's non-uniform scale.
+
+function canvas(size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  return c;
+}
+function noiseTexture(size = 256) {
+  const c = canvas(size), ctx = c.getContext('2d');
+  const image = ctx.createImageData(size, size);
+  let seed = 90210;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const grain = 188 + rnd() * 24 + 8 * Math.sin(x * .09 + y * .03);
+      const scratch = rnd() > .995 ? 34 : 0;
+      image.data[i] = image.data[i + 1] = image.data[i + 2] = grain - scratch;
+      image.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 4;
+  return map;
+}
+function woodTexture(size = 256) {
+  const c = canvas(size), ctx = c.getContext('2d');
+  const image = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const wander = Math.sin(y * .035 + Math.sin(x * .021) * 2.2) * 7;
+      const line = Math.sin((x + wander) * .42) * .5 + .5;
+      const pore = Math.sin((x * 2.1 + y * .17) + Math.sin(y * .09) * 2) > .72 ? 1 : 0;
+      image.data[i] = 92 + line * 38 - pore * 30;
+      image.data[i + 1] = 58 + line * 22 - pore * 20;
+      image.data[i + 2] = 34 + line * 12 - pore * 14;
+      image.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
+export function createWeaponKit() {
+  const grain = noiseTexture();
+  const grain2 = grain.clone();
+  grain2.needsUpdate = true;
+  grain.repeat.set(5, 5);
+  grain2.repeat.set(2, 12);
+  const woodMap = woodTexture();
+  const materials = {
+    gunmetal: new THREE.MeshPhysicalMaterial({
+      color: 0x242a2c, map: grain, roughness: .36, metalness: .82,
+      clearcoat: .20, clearcoatRoughness: .35, envMapIntensity: .72,
+    }),
+    black: new THREE.MeshStandardMaterial({
+      color: 0x101314, map: grain, roughness: .78, metalness: .22, envMapIntensity: .38,
+    }),
+    polymer: new THREE.MeshStandardMaterial({
+      color: 0x232622, map: grain, roughness: .84, metalness: .08, envMapIntensity: .30,
+    }),
+    tan: new THREE.MeshStandardMaterial({
+      color: 0x81745a, map: grain, roughness: .72, metalness: .16, envMapIntensity: .34,
+    }),
+    olive: new THREE.MeshStandardMaterial({
+      color: 0x45503e, map: grain, roughness: .74, metalness: .20, envMapIntensity: .34,
+    }),
+    steel: new THREE.MeshPhysicalMaterial({
+      color: 0x9aa2a1, map: grain2, roughness: .24, metalness: .94,
+      clearcoat: .30, clearcoatRoughness: .20, envMapIntensity: 1.18,
+    }),
+    darksteel: new THREE.MeshStandardMaterial({
+      color: 0x3a4142, map: grain2, roughness: .40, metalness: .88, envMapIntensity: .70,
+    }),
+    wood: new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, map: woodMap, roughness: .56, metalness: 0,
+      clearcoat: .28, clearcoatRoughness: .42, envMapIntensity: .42,
+    }),
+    brass: new THREE.MeshStandardMaterial({
+      color: 0xb28a4b, roughness: .28, metalness: .88, envMapIntensity: .82,
+    }),
+    rubber: new THREE.MeshStandardMaterial({
+      color: 0x0b0d0d, roughness: .94, metalness: .04, envMapIntensity: .16,
+    }),
+    glass: new THREE.MeshPhysicalMaterial({
+      color: 0xcfe8e4, roughness: .03, metalness: 0, transparent: true,
+      opacity: .08, clearcoat: .4, clearcoatRoughness: .05, envMapIntensity: .6,
+      depthWrite: false, side: THREE.DoubleSide,
+    }),
+    red: new THREE.MeshBasicMaterial({ color: 0xff3b23, toneMapped: false }),
+  };
+  const boxCache = new Map();
+  function rounded(w, h, d, r) {
+    const key = [w, h, d, r].map(v => v.toFixed(4)).join('|');
+    let geometry = boxCache.get(key);
+    if (!geometry) {
+      geometry = new RoundedBoxGeometry(w, h, d, 2, Math.min(r, Math.min(w, h, d) * .48));
+      boxCache.set(key, geometry);
+    }
+    return geometry;
+  }
+  const root = new THREE.Group();
+  const metric = new THREE.Group();
+  root.add(metric);
+  function add(geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    metric.add(mesh);
+    return mesh;
+  }
+  function box(material, x, y, z, w, h, d, r = .004, rx = 0, ry = 0, rz = 0) {
+    return add(rounded(w, h, d, r), material, x, y, z, rx, ry, rz);
+  }
+  function cylinder(material, x, y, z, radius, length, axis = 'z', segments = 20) {
+    const geometry = new THREE.CylinderGeometry(radius, radius, length, segments, 1, false);
+    if (axis === 'z') geometry.rotateX(Math.PI / 2);
+    else if (axis === 'x') geometry.rotateZ(Math.PI / 2);
+    return add(geometry, material, x, y, z);
+  }
+  function cone(material, x, y, z, radius, length, axis = 'z', segments = 20) {
+    const geometry = new THREE.ConeGeometry(radius, length, segments, 1, false);
+    if (axis === 'z') { geometry.rotateX(-Math.PI / 2); }
+    else if (axis === 'x') geometry.rotateZ(-Math.PI / 2);
+    return add(geometry, material, x, y, z);
+  }
+  function torus(material, x, y, z, radius, tube, axis = 'z') {
+    const geometry = new THREE.TorusGeometry(radius, tube, 8, 24);
+    if (axis === 'x') geometry.rotateY(Math.PI / 2);
+    else if (axis === 'y') geometry.rotateX(Math.PI / 2);
+    return add(geometry, material, x, y, z);
+  }
+  function group(name, x = 0, y = 0, z = 0) {
+    const g = new THREE.Group();
+    g.name = name;
+    g.position.set(x, y, z);
+    metric.add(g);
+    return g;
+  }
+  function refit(housingScale) {
+    metric.scale.set(1 / housingScale.x, 1 / housingScale.y, 1 / housingScale.z);
+  }
+  function anchorsToModel(anchors, housingScale) {
+    const out = {};
+    for (const [key, value] of Object.entries(anchors)) {
+      out[key] = new THREE.Vector3(value.x / housingScale.x, value.y / housingScale.y, value.z / housingScale.z);
+    }
+    return out;
+  }
+  function finish(rootGroup) {
+    rootGroup.traverse(node => {
+      if (node.isMesh) {
+        node.castShadow = false;
+        node.receiveShadow = false;
+      }
+    });
+    return rootGroup;
+  }
+  return { root, metric, materials, add, box, cylinder, cone, torus, group, refit, anchorsToModel, finish, woodMap };
+}

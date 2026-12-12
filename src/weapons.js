@@ -85,6 +85,77 @@ export const weapons = {
     spinDown: 680,
     heavy: true,
   },
+  dmr: {
+    ...rifleHandling,
+    recoilPattern: { up: [1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 2.4], side: [.08, -.10, .12, -.14, .16, -.18, .20, -.22] },
+    label: 'Mk14 EBR', adsRate: 12, adsSpread: .12, movingSpread: 1.3,
+    falloffStart: 28, falloffLength: 55, falloffFloor: .5,
+    damage: 78,
+    interval: 250,
+    spread: .0032,
+    recoil: 1.9,
+    capacity: 20,
+    reserve: 80,
+    reload: 2700,
+    pellets: 1,
+    automatic: false,
+    marksman: true,
+  },
+  doublebarrel: {
+    ...rifleHandling,
+    recoilPattern: { up: [3.0, 3.2], side: [0, .12] },
+    label: '双管霰弹枪', adsRate: 16, adsSpread: .24, movingSpread: .9,
+    falloffStart: 7, falloffLength: 20, falloffFloor: .18,
+    damage: 14,
+    interval: 220,
+    spread: .042,
+    recoil: 2.8,
+    capacity: 2,
+    reserve: 24,
+    reload: 2600,
+    reloadPerShell: 2,
+    pellets: 12,
+    automatic: false,
+    doubleBarrel: true,
+    noRack: true,
+  },
+  lmg: {
+    ...rifleHandling,
+    recoilPattern: { up: [1.05, 1.10, 1.15, 1.20, 1.26, 1.32, 1.38, 1.44], side: [0, -.20, .23, -.26, .29, -.32, .35, -.38] },
+    label: 'M249 SAW', adsRate: 14, adsSpread: .34, movingSpread: 1.45,
+    falloffStart: 18, falloffLength: 45, falloffFloor: .45,
+    damage: 38,
+    interval: 88,
+    spread: .011,
+    recoil: 1.15,
+    capacity: 100,
+    reserve: 200,
+    reload: 6500,
+    pellets: 1,
+    automatic: true,
+    noRack: true,
+    heavy: true,
+    support: true,
+  },
+  rpg: {
+    ...rifleHandling,
+    recoilPattern: { up: [3.4], side: [.12] },
+    label: 'RPG-7 火箭筒', adsRate: 9, adsSpread: .42, movingSpread: 1.8,
+    damage: 320,
+    interval: 1100,
+    spread: 0,
+    recoil: 3.2,
+    capacity: 1,
+    reserve: 4,
+    reload: 3400,
+    pellets: 1,
+    automatic: false,
+    rocket: true,
+    rocketSpeed: 58,
+    rocketRadius: 9.5,
+    rocketDamage: 320,
+    noRack: true,
+  },
   pistol: {
     ...rifleHandling,
     recoilPattern: { up: [1.4, 1.5, 1.6], side: [.1, -.12, .14] },
@@ -153,16 +224,18 @@ export function pumpProgress(weapon, age) {
 }
 
 // Values 0 and 1 are present in existing replay archives; new weapons append after them.
-export const replayWeapons = ['carbine', 'shotgun', 'm4a1', 'l96', 'smg', 'pistol', ...meleeWeapons, 'gatling'];
+export const replayWeapons = ['carbine', 'shotgun', 'm4a1', 'l96', 'smg', 'pistol', ...meleeWeapons, 'gatling', 'dmr', 'doublebarrel', 'lmg', 'rpg'];
 
-const playerReports = {carbine:'shot-ax', m4a1:'shot-m4a1', l96:'shot-sniper', shotgun:'shot-shotgun', smg:'shot-m4a1', gatling:'shot-gatling', pistol:'shot-ax'};
+const playerReports = {carbine:'shot-ax', m4a1:'shot-m4a1', l96:'shot-sniper', shotgun:'shot-shotgun', smg:'shot-m4a1', gatling:'shot-gatling', pistol:'shot-ax', dmr:'shot-dmr', doublebarrel:'shot-doublebarrel', lmg:'shot-lmg', rpg:'shot-rpg'};
 
 export function shotSound(weapon, perspective = 'player') {
-  if (perspective === 'player' || weapon === 'carbine' || weapon === 'l96' || weapon === 'pistol') {
+  // These reports are synthetic and carry their own identity; the near/far
+  // recordings only exist for the legacy carbine/shotgun pair.
+  if (perspective === 'player' || ['carbine', 'l96', 'pistol', 'dmr', 'doublebarrel', 'lmg', 'rpg'].includes(weapon)) {
     return playerReports[weapon] ?? playerReports.carbine;
   }
   return (perspective === 'far' ? 'foley-far' : 'near') + '-' + (weapon === 'shotgun' ? 'shotgun' : 'carbine');
 }
 
 // Primary gun slot options, ordered for the launcher and the in-game loadout picker.
-export const primaryWeapons = ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling'];
+export const primaryWeapons = ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling', 'dmr', 'doublebarrel', 'lmg', 'rpg'];

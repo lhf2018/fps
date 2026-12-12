@@ -36,7 +36,7 @@ export const missionSeconds = 480;
 const unlockAt = [80, 175, 270];
 const interactionRadius = 1.8, exitRadius = 1.5;
 
-export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed, onSoldierFire, refill, random, soldiers, concrete) {
+export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed, onSoldierFire, refill, random, soldiers, concrete, cheat = null) {
   const root = new THREE.Group();
   root.visible = false;
   scene.add(root);
@@ -172,6 +172,9 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     const absorbed = Math.min(armor, Math.ceil(amount * .65));
     armor -= absorbed;
     health = Math.max(0, health - (amount - absorbed));
+    // Cheat no-death keeps the local operator alive at one health while still
+    // feeding the damage flash and replay. Mission enemies are unaffected.
+    if (!health && cheat?.noDeath) health = 1;
     history.damage(source,amount,health);
     onDamage();
     if (!health) status = 'dead';
@@ -368,7 +371,8 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     const isSoldier = enemy.id === 'soldier';
     contact.object.userData.surface = isSoldier ? 'soft' : 'metal';
     if (contact.weak) weakHits++;
-    const power = isSoldier ? battleDamage(weapon,contact.distance,contact.zone) : weapon.damage;
+    const power = (isSoldier ? battleDamage(weapon,contact.distance,contact.zone) : weapon.damage)
+      * (cheat?.damageMultiplier ?? 1);
     const killed = isSoldier ? hostiles.hit(enemy, power, contact.zone, time, shotRay.origin) : damageDrone(enemy, power);
     contact.killed = killed;
     history.event('hit',0,enemy.replayId,isSoldier ? contact.zone : contact.weak ? 'weak' : 'body');
@@ -389,6 +393,36 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
       if (contact.weak) setMessage('命中弱点', .65);
     }
     return contact;
+  }
+
+  function explode(x, y, z, radius = 9.5, damage = 320) {
+    const origin = new THREE.Vector3(x, y, z);
+    let hits = 0;
+    for (const enemy of [...drones, ...hostiles.units]) {
+      if (enemy.phase === 'dead') continue;
+      const pos = enemy.id === 'soldier' ? enemy.model.root.position : enemy.model.position;
+      const distance = origin.distanceTo(new THREE.Vector3(pos.x, pos.y + .8, pos.z));
+      if (distance > radius) continue;
+      const power = damage * (1 - distance / radius) * .95;
+      contact.weak = false;
+      const isSoldier = enemy.id === 'soldier';
+      const killed = isSoldier
+        ? hostiles.hit(enemy, power, 'body', time, origin)
+        : damageDrone(enemy, power);
+      history.event('hit', 0, enemy.replayId, 'body');
+      history.event('damage', 0, enemy.replayId, power);
+      if (killed) {
+        history.event('death', enemy.replayId, 0);
+        if (!isSoldier) history.event('explosion', enemy.replayId, null, enemy.model.position.toArray());
+        kills++;
+        streak = time - lastKill < 9 ? streak + 1 : 1;
+        bestStreak = Math.max(streak, bestStreak);
+        lastKill = time;
+        setMessage((isSoldier ? '击倒敌兵' : '击破') + (streak > 1 ? ' · ' + streak + ' 连杀' : ''));
+      }
+      hits++;
+    }
+    return hits;
   }
 
   function damageDrone(enemy, power) {
@@ -462,7 +496,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
       ...drones.flatMap(d=>Object.keys(types).map(kind=>({id:d.replayId,weapon:'carbine',kind}))),
     ],
     soldierCount: soldiers.length, get hostileShots() { return hostiles.shotCount; },
-    reset, spawn, tick, interact, shoot, aimDistance:trace, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
+    reset, spawn, tick, interact, shoot, explode, aimDistance:trace, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
     get active() { return active; },
     enemies: () => [
       ...drones.filter(enemy => enemy.phase !== 'dead').map(enemy => ({

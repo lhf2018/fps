@@ -40,6 +40,27 @@ test('gatling is a selectable primary with spin-up and a unique report',()=>{
   assert.ok(g.interval<60,'six barrels should exceed 1000 rpm');
   assert.equal(shotSound('gatling'),'shot-gatling');
 });
+test('the four new service weapons keep their intended roles',()=>{
+  for(const id of ['dmr','doublebarrel','lmg','rpg']){
+    assert.ok(primaryWeapons.includes(id),id+' primary');
+    assert.ok(replayWeapons.includes(id),id+' replay');
+    assert.ok(weapons[id].label,id+' label');
+  }
+  assert.equal(weapons.dmr.automatic,false);
+  assert.equal(weapons.dmr.capacity,20);
+  assert.ok(weapons.dmr.damage*2>=150,'Mk14 should two-tap a full-health body');
+  assert.equal(weapons.doublebarrel.capacity,2);
+  assert.equal(weapons.doublebarrel.pellets,12);
+  assert.ok(weapons.doublebarrel.reloadPerShell>=2,'double barrel loads both tubes');
+  assert.equal(weapons.lmg.automatic,true);
+  assert.equal(weapons.lmg.capacity,100);
+  assert.ok(weapons.lmg.reload>5000,'belt change is deliberate');
+  assert.equal(weapons.rpg.rocket,true);
+  assert.equal(weapons.rpg.capacity,1);
+  assert.ok(weapons.rpg.rocketDamage>=300&&weapons.rpg.rocketRadius>=8);
+  assert.equal(shotSound('rpg'),'shot-rpg');
+});
+
 test('three melee blades share a grip frame and stay in the kit',()=>{
   assert.deepEqual(meleeWeapons,['knife','stiletto','bowie']);
   for(const id of meleeWeapons){

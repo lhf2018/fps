@@ -10,6 +10,10 @@ import { fbm } from './dock-materials.js';
 import { createShotgunModel, createShotgunShell, SHOTGUN_SCALE } from './shotgun.js';
 import { createSmgModel } from './smg.js';
 import { createGatlingModel } from './gatling.js';
+import { createDmrModel } from './dmr.js';
+import { createDoubleBarrelModel } from './double-barrel.js';
+import { createLmgModel } from './lmg.js';
+import { createRpgModel } from './rpg.js';
 
 function wornFinish(cloth, colorSpace = THREE.SRGBColorSpace) {
   const canvas = document.createElement('canvas');
@@ -286,6 +290,22 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
         point: new THREE.Vector3(...gatlingRig.anchors.support).multiply(housing.scale).add(housing.position),
         palm: axis(0, 1, 0), along: axis(0, 0, 1),
       };
+    } else if (id === 'dmr') {
+      const lift = point => point.clone().multiply(housing.scale).add(housing.position);
+      trigger = { point: lift(dmrRig.anchors.grip), up: axis(0, .94, -.34), back: axis(0, 0, 1) };
+      support = { point: lift(dmrRig.anchors.support), palm: axis(0, 1, 0), along: axis(0, 0, 1) };
+    } else if (id === 'doublebarrel') {
+      const lift = point => point.clone().multiply(housing.scale).add(housing.position);
+      trigger = { point: lift(doubleBarrelRig.anchors.grip), up: axis(0, .394, -.919), back: axis(1, 0, 0) };
+      support = { point: lift(doubleBarrelRig.anchors.support), palm: axis(0, 1, 0), along: axis(0, 0, 1) };
+    } else if (id === 'lmg') {
+      const lift = point => point.clone().multiply(housing.scale).add(housing.position);
+      trigger = { point: lift(lmgRig.anchors.grip), up: axis(0, .95, -.31), back: axis(0, 0, 1) };
+      support = { point: lift(lmgRig.anchors.support), palm: axis(0, 1, 0), along: axis(0, 0, 1) };
+    } else if (id === 'rpg') {
+      const lift = point => point.clone().multiply(housing.scale).add(housing.position);
+      trigger = { point: lift(rpgRig.anchors.grip), up: axis(0, .97, -.24), back: axis(0, 0, 1) };
+      support = { point: lift(rpgRig.anchors.support), palm: axis(0, 1, 0), along: axis(0, 0, 1) };
     } else if (proceduralGrips[id]) {
       ({ trigger, support } = proceduralGrips[id]);
     } else return;
@@ -583,6 +603,26 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   const gatling = gatlingRig.root;
   gatling.visible = false;
 
+  // Mk14 EBR designated marksman rifle.
+  const dmrRig = createDmrModel();
+  const dmr = dmrRig.root;
+  dmr.visible = false;
+
+  // Side-by-side 12 gauge double barrel.
+  const doubleBarrelRig = createDoubleBarrelModel();
+  const doubleBarrel = doubleBarrelRig.root;
+  doubleBarrel.visible = false;
+
+  // M249 SAW belt-fed light machine gun.
+  const lmgRig = createLmgModel();
+  const lmg = lmgRig.root;
+  lmg.visible = false;
+
+  // RPG-7 rocket launcher.
+  const rpgRig = createRpgModel();
+  const rpg = rpgRig.root;
+  rpg.visible = false;
+
   // Semi-automatic pistol with a selectable frame finish.
   const pistolFrame = new THREE.MeshStandardMaterial({
     color: '#2a2d2b', roughness: .9, roughnessMap: surfaceGrain(), bumpMap: surfaceGrain(), bumpScale: .00020,
@@ -610,7 +650,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   flushParts(pistolDot);
   pistolDot.visible = false;
 
-  model.add(carbine, shotgun, smg, gatling, pistol, pistolDot);
+  model.add(carbine, shotgun, smg, gatling, dmr, doubleBarrel, lmg, rpg, pistol, pistolDot);
 
   // A bevel catches the room lights along the curved magazine silhouette.
   const profile = new THREE.Shape();
@@ -679,6 +719,10 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   // dimension of the life-size model survives the transform.
   shotgunRig.refit(housing.scale);
   shotgunRig.root.traverse(node => { node.castShadow = false; });
+  dmrRig.refit(housing.scale);
+  doubleBarrelRig.refit(housing.scale);
+  lmgRig.refit(housing.scale);
+  rpgRig.refit(housing.scale);
 
   // Melee blades live outside the firearm housing. Each one carries its own
   // fist, built around the same handle frame, so the grip never inherits a
@@ -831,7 +875,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   const baseShell = new THREE.Group();
   // Every AX component belongs to AX, including stocks, optic and decorations.
   carbine.add(...housing.children.filter(child => ![mag,spareMag,carbine,shotgun,smg,gatling,pistol,pistolDot].includes(child)));
-  baseShell.add(carbine,shotgun,smg,gatling,pistol,pistolDot);
+  baseShell.add(carbine,shotgun,smg,gatling,dmr,doubleBarrel,lmg,rpg,pistol,pistolDot);
   housing.add(baseShell);
   const originalSight = sightCenter.clone(), originalMuzzle = anchors.muzzle.clone();
   const originalMag = anchors.magazine.clone();
@@ -853,7 +897,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     }
   }
 
-  const procedural = { carbine, shotgun, smg, gatling, pistol };
+  const procedural = { carbine, shotgun, smg, gatling, dmr, doublebarrel: doubleBarrel, lmg, rpg, pistol };
   const setMagPart = (index, show) => {
     mag.children[index].visible = spareMag.children[index].visible = show;
   };
@@ -944,6 +988,33 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
         anchors.muzzle.copy(lift(gatlingRig.anchors.muzzle));
         anchors.chargingHandle.copy(lift(gatlingRig.anchors.chargingHandle));
         sightCenter.copy(lift(gatlingRig.anchors.sight));
+      } else if (id === 'dmr') {
+        const lift = point => point.clone().multiply(housing.scale).add(housing.position);
+        anchors.magazine.copy(lift(dmrRig.anchors.magazine));
+        anchors.supportGrip.copy(lift(dmrRig.anchors.support));
+        anchors.muzzle.copy(lift(dmrRig.anchors.muzzle));
+        anchors.chargingHandle.copy(lift(dmrRig.anchors.chargingHandle));
+        sightCenter.copy(lift(dmrRig.anchors.sight));
+      } else if (id === 'doublebarrel') {
+        const lift = point => point.clone().multiply(housing.scale).add(housing.position);
+        anchors.magazine.copy(lift(doubleBarrelRig.anchors.magazine));
+        anchors.supportGrip.copy(lift(doubleBarrelRig.anchors.support));
+        anchors.muzzle.copy(lift(doubleBarrelRig.anchors.muzzle));
+        sightCenter.copy(lift(doubleBarrelRig.anchors.sight));
+      } else if (id === 'lmg') {
+        const lift = point => point.clone().multiply(housing.scale).add(housing.position);
+        anchors.magazine.copy(lift(lmgRig.anchors.magazine));
+        anchors.supportGrip.copy(lift(lmgRig.anchors.support));
+        anchors.muzzle.copy(lift(lmgRig.anchors.muzzle));
+        anchors.chargingHandle.copy(lift(lmgRig.anchors.chargingHandle));
+        sightCenter.copy(lift(lmgRig.anchors.sight));
+      } else if (id === 'rpg') {
+        const lift = point => point.clone().multiply(housing.scale).add(housing.position);
+        anchors.magazine.copy(lift(rpgRig.anchors.magazine));
+        anchors.supportGrip.copy(lift(rpgRig.anchors.support));
+        anchors.muzzle.copy(lift(rpgRig.anchors.muzzle));
+        anchors.chargingHandle.copy(lift(rpgRig.anchors.chargingHandle));
+        sightCenter.copy(lift(rpgRig.anchors.sight));
       } else if (id === 'pistol') {
         anchors.magazine.set(0, -.09, .028).multiply(housing.scale).add(housing.position);
         anchors.muzzle.set(0, .052, -.13).multiply(housing.scale).add(housing.position);
@@ -960,8 +1031,8 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     // Convert before assigning, otherwise the dot sits low and 5 cm forward of
     // the lens and is hidden by the optic shell.
     dot.position.copy(sightCenter).sub(housing.position).divide(housing.scale);
-    dot.scale.setScalar(id === 'smg' ? .45 : id === 'gatling' ? .50 : 1);
-    suppressSightDot = id === 'smg' || id === 'gatling';
+    dot.scale.setScalar(id === 'smg' ? .45 : id === 'gatling' ? .50 : id === 'dmr' ? .38 : 1);
+    suppressSightDot = id === 'smg' || id === 'gatling' || id === 'doublebarrel' || id === 'lmg' || id === 'rpg';
     boltCarrier.visible = id === 'carbine';
     const data=special?.source.userData;
     contactShapes=meleeRig ? [] : (data?.gripDef?.R ?? [{c:[0,.015,-.30],h:[.035,.035,.13],r:.008}]).map(gripShape);
@@ -1057,6 +1128,11 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     const shotgunActive = currentWeapon === 'shotgun';
     const smgActive = currentWeapon === 'smg';
     const gatlingActive = currentWeapon === 'gatling';
+    const dmrActive = currentWeapon === 'dmr';
+    const doubleBarrelActive = currentWeapon === 'doublebarrel';
+    const lmgActive = currentWeapon === 'lmg';
+    const rpgActive = currentWeapon === 'rpg';
+    const customMagActive = dmrActive || doubleBarrelActive || lmgActive || rpgActive;
     if (smgActive) {
       smgRig.pose({ kick, reload: progress, time, aim });
       anchors.supportGrip.copy(smgRig.supportAnchor).add(housing.position);
@@ -1077,6 +1153,10 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       anchors.muzzle.copy(gatlingRig.anchors.muzzle).multiply(housing.scale).add(housing.position);
       anchors.chargingHandle.copy(gatlingRig.anchors.chargingHandle).multiply(housing.scale).add(housing.position);
     }
+    if (dmrActive) dmrRig.pose({ reload: progress, kick, time, aim });
+    if (doubleBarrelActive) doubleBarrelRig.pose({ reload: progress, kick, time, aim });
+    if (lmgActive) lmgRig.pose({ reload: progress, kick, time, aim });
+    if (rpgActive) rpgRig.pose({ reload: progress, kick, time, aim });
     if (shotgunActive) {
       // The pump rides the firing cycle, then runs again at the tail of a
       // shell-by-shell load, exactly like working the action for real.
@@ -1087,6 +1167,8 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       // housing scale, so metres + housing offset is already model space.
       anchors.supportGrip.copy(shotgunRig.supportAnchor).add(housing.position).sub(supportWristOffset);
       anchors.muzzle.copy(shotgunRig.anchors.muzzle).multiply(housing.scale).add(housing.position);
+      handShells.visible = progress > .02 && progress < .995;
+    } else if (doubleBarrelActive) {
       handShells.visible = progress > .02 && progress < .995;
     } else handShells.visible = false;
     left.root.visible = true;
@@ -1101,8 +1183,9 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     const seekPouch = ramp(.37, .51);
     const raiseSpare = ramp(.52, .69);
     const seat = ramp(.69, .77);
-    const reachBolt = boltAction ? 0 : ramp(.77, .86);
-    const returnHand = boltAction ? ramp(.78,.96) : ramp(.91,1);
+    const noRack = currentWeapon === 'doublebarrel' || currentWeapon === 'lmg' || currentWeapon === 'rpg';
+    const reachBolt = boltAction || noRack ? 0 : ramp(.77, .86);
+    const returnHand = boltAction || noRack ? ramp(.78,.96) : ramp(.91,1);
     const rack = ramp(.86, .895) - ramp(.895, .925);
 
     model.updateMatrix();
@@ -1112,12 +1195,12 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     mag.position.set(-extract * .028 - clearOld * .08, -extract * .155 - clearOld * .55, -.031 * extract + clearOld * .16);
     mag.rotation.set(-.15 * extract - .38 * clearOld, .12 * clearOld, -.09 * clearOld);
     const oldMagazine = progress < .47;
-    mag.visible = !shotgunActive && !smgActive && !gatlingActive && (oldMagazine || progress >= .77);
+    mag.visible = !shotgunActive && !smgActive && !gatlingActive && !customMagActive && (oldMagazine || progress >= .77);
     if (progress >= .77) {
       mag.position.set(0, 0, 0);
       mag.rotation.set(0, 0, 0);
     }
-    spareMag.visible = !shotgunActive && !smgActive && !gatlingActive && progress >= .515 && progress < .77;
+    spareMag.visible = !shotgunActive && !smgActive && !gatlingActive && !customMagActive && progress >= .515 && progress < .77;
     spareMatrix.set(-.35 * (1 - seat), .26 * (1 - raiseSpare), -.21 * (1 - raiseSpare));
     spareRotation.setFromEuler(spareMatrix);
     loadedWrist.copy(anchors.magazine).add(magWrist.set(-.055, -.146, .035).multiplyScalar(1 - seat));
@@ -1411,7 +1494,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       return wrapper;
     }
     const special=imported.get(id);
-    const source=special?.source ?? {carbine,shotgun,smg,gatling,pistol}[id];
+    const source=special?.source ?? {carbine,shotgun,smg,gatling,dmr,doublebarrel:doubleBarrel,lmg,rpg,pistol}[id];
     if(!source)return null;
     const canonical=new THREE.Group();canonical.name='weapon-'+id;
     if(special){canonical.add(source.getObjectByName('body').clone(),source.getObjectByName('magazine').clone());}
@@ -1453,7 +1536,11 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   }
   setWeapon(primary);
   setPistolVariant('standard');
-  return { model, worldWeapon, weaponData, setVariant, setPistolVariant, setWeapon, poseReload, meleeStrike,
+  function setAmmo(id, count) {
+    if (id === 'doublebarrel') doubleBarrelRig.setAmmo(count);
+    else if (id === 'rpg') rpgRig.setAmmo(count);
+  }
+  return { model, worldWeapon, weaponData, setVariant, setPistolVariant, setWeapon, setAmmo, poseReload, meleeStrike,
     startThrow, cancelThrow, throwReleaseTime: THROW_RELEASE * THROW_DURATION,
     throwOrigin: target => target.set(.028, .062, -.082).applyMatrix4(left.root.matrixWorld),
     setRigDebug, rig, sightCenter, dot,

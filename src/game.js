@@ -36,6 +36,7 @@ import {
   readGameplaySettings,
 } from './game-settings.js';
 import { saveSettings } from './launch-settings.js';
+import { readCheatSettings } from './cheat-mode.js';
 import {
   assignKeybind, keybindActions, keybindDefaults, keyLabel, readKeybinds, saveKeybinds,
 } from './keybinds.js';
@@ -126,6 +127,7 @@ export async function startGame(settings, progress) {
   const daylightMode = settings.get('light');
   const gameplay = readGameplaySettings(settings);
   applyGameplaySettings(gameplay, range);
+  const cheat = readCheatSettings(settings);
   const binds = readKeybinds();
   const battleSpec = resolveBattle(settings.get('battleType'), settings.get('battleGoal'), settings.get('battleTime'));
   battleSpec.hardcore = settings.get('rules') === 'hardcore';
@@ -188,6 +190,9 @@ export async function startGame(settings, progress) {
   const throwables = createThrowables(scene, obstacles, {
     onExplode(kind, x, y, z, owner) { throwableExploded(kind, x, y, z, owner); },
     onFlash(x, y, z) { flashbangBurst(x, y, z); },
+    onRocketProximity(x, y, z, owner) {
+      return activeMode === 'battle' && battle ? battle.rocketProximity(x, y, z, owner) : false;
+    },
     onBounce(x, y, z, kind) {
       const dx = x - player.x, dz = z - player.z;
       const distance = Math.hypot(dx, dz);
@@ -414,7 +419,7 @@ export async function startGame(settings, progress) {
     const distance = Math.hypot(dx,dz);
     if (distance < 36) playSound(shotSound('carbine','near'), .54/(1+distance*.10),
       (dx*Math.cos(camera.rotation.y)-dz*Math.sin(camera.rotation.y))/Math.max(1,distance));
-  }, refillReserves, () => random(), soldiers, dock.concrete);
+  }, refillReserves, () => random(), soldiers, dock.concrete, cheat);
   const guide = createMissionGuide(mission, obstacles);
   const pelletRay = new THREE.Ray();
   const cameraRight = new THREE.Vector3(), cameraUp = new THREE.Vector3();
@@ -540,7 +545,7 @@ export async function startGame(settings, progress) {
     return battle ??= createBattleMode({scene, concrete:dock.concrete, obstacles, route:mission.walkingRoute,
       staticHit, makeSoldier:(weapon, team)=>soldiers.createSoldier(
         weapon === 'shotgun' ? viewmodel.worldWeapon(weapon) : null, team,
-      ), worldWeapon: viewmodel.worldWeapon, random:()=>random(),
+      ), worldWeapon: viewmodel.worldWeapon, random:()=>random(), cheat,
       onBotGrenade(bot, x, z) {
         const origin = new THREE.Vector3(bot.x, 1.3, bot.z);
         const direction = new THREE.Vector3(x - bot.x, 1.4, z - bot.z).normalize();
@@ -1046,13 +1051,15 @@ let shellsInserted = 0;
     writeText(ammoMode, mode);
     const low = Boolean(weaponId) && !weapon.melee && ammo <= Math.ceil(weapon.capacity * .25);
     ammoLabel.closest('.ammo')?.classList.toggle('low-ammo', low);
+    if (weaponId) viewmodel.setAmmo?.(weaponId, ammo);
     if (!weaponId || weapon.melee) {
       writeText(ammoLabel, '—');
       writeText(reserveLabel, '');
       return;
     }
     writeText(ammoLabel, refilledAt ? '…' : String(ammo).padStart(2, '0'));
-    writeText(reserveLabel, ' / ' + (activeMode !== 'training' ? reserves[weaponId] : weapon.capacity));
+    writeText(reserveLabel, ' / ' + (cheat.infiniteAmmo ? '∞'
+      : activeMode !== 'training' ? reserves[weaponId] : weapon.capacity));
   }
 
   const tutorialSteps = [
@@ -1101,7 +1108,7 @@ let shellsInserted = 0;
     const kind = throwableOrder[throwableIndex];
     const count = throwableCounts[kind] ?? 0;
     throwableName.textContent = throwables.labels[kind];
-    throwableCount.textContent = '×' + count;
+    throwableCount.textContent = cheat.infiniteGrenades && count > 0 ? '∞' : '×' + count;
     throwableKey.textContent = keyLabel(binds.throwable) || '—';
     if (throwableCycle) throwableCycle.textContent = (keyLabel(binds.cycleThrowable) || '4') + ' 切换';
     throwablesPanel.hidden = activeMode !== 'battle' || !weaponId;
@@ -1153,9 +1160,11 @@ let shellsInserted = 0;
     origin.addScaledVector(direction, .08);
     playerFoley('melee-swing', .3);
     if (!throwables.throwable(action.kind, origin, direction, 0)) return;
-    throwableCounts[action.kind]--;
+    if (!cheat.infiniteGrenades) {
+      throwableCounts[action.kind]--;
+      if (!throwableCounts[action.kind]) cycleThrowable();
+    }
     updateThrowables();
-    if (!throwableCounts[action.kind]) cycleThrowable();
   }
   function throwableExploded(kind, x, y, z, owner = 0) {
     const dx = x - player.x, dz = z - player.z;
@@ -1168,6 +1177,12 @@ let shellsInserted = 0;
       shakeTrauma = Math.min(1, shakeTrauma + .95 * Math.max(0, 1 - distance / 34));
       playSound('grenade-blast', 1.15 / (1 + distance * .08), pan, 1, false, { x, y, z });
       if (activeMode === 'battle') battle?.explode(x, y, z, 8.5, 210, owner);
+    } else if (kind === 'rocket') {
+      explosions.burst(new THREE.Vector3(x, y, z), 1.15);
+      shakeTrauma = Math.min(1, shakeTrauma + 1.25 * Math.max(0, 1 - distance / 42));
+      playSound('rocket-blast', 1.35 / (1 + distance * .07), pan, 1, false, { x, y, z });
+      if (activeMode === 'battle') battle?.explode(x, y, z, weapons.rpg.rocketRadius, weapons.rpg.rocketDamage, owner, 'rpg');
+      if (mission.active) mission.explode(x, y, z, weapons.rpg.rocketRadius, weapons.rpg.rocketDamage);
     } else if (kind === 'smoke') {
       playSound('smoke-hiss', .75 / (1 + distance * .1), pan, 1, false, { x, y, z });
     }
@@ -1568,7 +1583,7 @@ let shellsInserted = 0;
     else if (mission.active) {
       if (outcome === 'dead') {
         nextMissionWeapon = weaponId;
-        battleHud.openLoadout(weaponId, ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling'].includes(weaponId));
+        battleHud.openLoadout(weaponId, ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling', 'dmr', 'doublebarrel', 'lmg', 'rpg'].includes(weaponId));
         document.querySelector('#mission-replay').hidden = !mission.history.clip;
         beginDeath(mission.history.clip, 1);
       }
@@ -1615,7 +1630,7 @@ let shellsInserted = 0;
   }
 
   function reload(time) {
-    if ((activeMode === 'training' && time >= roundLength) || !weaponId || weapon.melee || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
+    if (cheat.infiniteAmmo || (activeMode === 'training' && time >= roundLength) || !weaponId || weapon.melee || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
         || time < boltStarted + (weapon.boltCycle ?? 0)
         || (activeMode !== 'training' && !reserves[weaponId])) return;
     refilledAt = time + weapon.reload;
@@ -1637,11 +1652,16 @@ let shellsInserted = 0;
     if (weapon.spinUp && gatlingSpin < .955) return false;
     shotFresh = time - lastShotTime > .32;
     lastShotTime = time;
-    if (!ammo) {
-      reload(time);
-      return false;
+    if (cheat.infiniteAmmo) {
+      // Keep the magazine topped up: no ammo is consumed and no reload starts.
+      ammo = weapon.capacity;
+    } else {
+      if (!ammo) {
+        reload(time);
+        return false;
+      }
+      ammo--;
     }
-    ammo--;
     if (weapon.boltCycle) boltStarted = time;
     if (weapon.pumpCycle) pumpStarted = time;
     shots++;
@@ -1660,6 +1680,7 @@ let shellsInserted = 0;
       battle.beginShot(battle.player);
     }
     if (mission.active) mission.history.event('shot',0,null,null,weaponId);
+    if (weapon.rocket) return fireRocket(time);
     if (activeMode !== 'training') return fireMission(time);
     const wall = staticHit(ray.ray);
     const contact = ray.ray.intersectSphere(targetSphere, targetHitPoint);
@@ -1683,7 +1704,23 @@ let shellsInserted = 0;
     } else if (impact) {
       impactSound(impact);
     }
-    if (!ammo) reload(time);
+    if (!ammo && !cheat.infiniteAmmo) reload(time);
+    return true;
+  }
+
+  function fireRocket(time) {
+    const direction = new THREE.Vector3();
+    camera.getWorldDirection(direction);
+    const origin = new THREE.Vector3();
+    flash.muzzle.updateMatrixWorld(true);
+    flash.muzzle.getWorldPosition(origin);
+    if (!Number.isFinite(origin.x) || origin.distanceToSquared(camera.position) > 4) {
+      origin.copy(camera.position).addScaledVector(direction, .70);
+    }
+    origin.addScaledVector(direction, .16);
+    if (!throwables.throwable('rocket', origin, direction, 0, { speed: weapon.rocketSpeed })) return false;
+    if (activeMode === 'battle') battle.player.lastShot = battle.match.time;
+    if (!ammo && !cheat.infiniteAmmo) reload(time);
     return true;
   }
 
@@ -1695,6 +1732,7 @@ let shellsInserted = 0;
   }
 
   function currentSpread() {
+    if (cheat.perfectAccuracy) return 0;
     const base = weapon.spread * (1 - aim * (1-weapon.adsSpread));
     if (activeMode !== 'battle') return base;
     const stance = !grounded ? 1.9 : wantsToCrouch() ? .8 : 1;
@@ -1750,7 +1788,7 @@ let shellsInserted = 0;
         else if (!killed) playSound('battle-hit');
       } else playSound(killed ? 'kill-confirm' : 'hit-confirm');
     }
-    if (!ammo) reload(time);
+    if (!ammo && !cheat.infiniteAmmo) reload(time);
     return true;
   }
 
@@ -2322,7 +2360,8 @@ let shellsInserted = 0;
       movement.set(
         Number(keys.has(binds.right) || keys.has('ArrowRight')) - Number(keys.has(binds.left) || keys.has('ArrowLeft')),
         Number(keys.has(binds.back) || keys.has('ArrowDown')) - Number(keys.has(binds.forward) || keys.has('ArrowUp')),
-      ).normalize().rotateAround(center, -camera.rotation.y).multiplyScalar((crouching ? 2.5 : 5 + 2.8 * sprint) * dt);
+      ).normalize().rotateAround(center, -camera.rotation.y)
+        .multiplyScalar((crouching ? 2.5 : 5 + 2.8 * sprint) * dt * cheat.speedMultiplier);
       if (activeMode === 'battle' && battle?.match?.countdown > 0) movement.set(0, 0);
       const x = camera.position.x + movement.x;
       const z = camera.position.z + movement.y;
@@ -2407,7 +2446,7 @@ let shellsInserted = 0;
     const effectiveZoom = 1 + (scopeZoom - 1) * aim;
     const fov = weaponId === 'l96'
       ? sniperFov(baseFov, effectiveZoom)
-      : baseFov - (weaponId === 'gatling' ? 16 : 24) * aim;
+      : baseFov - (weaponId === 'gatling' ? 16 : weaponId === 'lmg' ? 20 : weaponId === 'rpg' ? 14 : weaponId === 'dmr' ? 30 : 24) * aim;
     if (camera.fov !== fov) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -2459,9 +2498,10 @@ let shellsInserted = 0;
       const pattern = weapon.recoilPattern ?? { up: [1], side: [0] };
       const step = shotFresh ? 0 : Math.min(burstShots, pattern.up.length - 1);
       const tail = shotFresh || burstShots < pattern.up.length ? 1 : .82 + Math.random() * .36;
-      recoilPitch = Math.min(0.19, recoilPitch + 0.0065 * strength * pattern.up[step] * tail);
+      const recoilScale = cheat.perfectAccuracy ? 0 : 1;
+      recoilPitch = Math.min(0.19, recoilPitch + 0.0065 * strength * pattern.up[step] * tail * recoilScale);
       recoilYaw = THREE.MathUtils.clamp(
-        recoilYaw + 0.0052 * strength * pattern.side[step] * tail, -0.09, 0.09,
+        recoilYaw + 0.0052 * strength * pattern.side[step] * tail * recoilScale, -0.09, 0.09,
       );
       burstShots = shotFresh ? 1 : burstShots + 1;
       kick = Math.min(strength, kick + 0.31 * strength);
@@ -2483,7 +2523,7 @@ let shellsInserted = 0;
   function pose(renderReload = reloadProgress, time = elapsed) {
     // Keep the reference's 78-degree weapon projection as the world zooms in.
     const projectionScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(baseFov/2));
-    const framingSize = firstPerson.size * (weaponId === 'gatling' ? 1.22 : 1);
+    const framingSize = firstPerson.size * (weaponId === 'gatling' ? 1.22 : weaponId === 'lmg' ? 1.14 : weaponId === 'rpg' ? 1.10 : 1);
     weaponView.scale.set(projectionScale * framingSize, projectionScale * framingSize, 1);
     const switchAge = time - switchStarted;
     const lowered = THREE.MathUtils.smoothstep(switchAge, 0, stowDuration)
@@ -2507,9 +2547,12 @@ let shellsInserted = 0;
     // The shotgun is a metre of steel and walnut: at the hip it sits further
     // out from the eye, and its bead sight needs more eye relief than the
     // carbine's optic so the comb does not swallow the sight picture.
-    const shotgunFraming = weaponId === 'shotgun';
+    const shotgunFraming = weaponId === 'shotgun' || weaponId === 'doublebarrel';
     const smgFraming = weaponId === 'smg';
     const gatlingFraming = weaponId === 'gatling';
+    const dmrFraming = weaponId === 'dmr';
+    const lmgFraming = weaponId === 'lmg';
+    const rpgFraming = weaponId === 'rpg';
     const hipBias = 1 - sightWeight;
     if (shotgunFraming) {
       blaster.position.x += .046 * hipBias;
@@ -2518,6 +2561,14 @@ let shellsInserted = 0;
       blaster.rotation.x -= .038 * hipBias;
       blaster.rotation.y += .052 * hipBias;
       blaster.rotation.z += .022 * hipBias;
+      if (weaponId === 'doublebarrel') {
+        // The straight-hand stock sits further behind the grip than the pump
+        // gun's, so push the whole gun forward before it can fill the screen.
+        blaster.position.x += .028 * hipBias;
+        blaster.position.y -= .028 * hipBias;
+        blaster.position.z -= .165 * hipBias;
+        blaster.rotation.y += .045 * hipBias;
+      }
     } else if (smgFraming) {
       // The VX-9C is a compact 9 mm: hold it further from the eye than the
       // AX carbine so its optic and stock do not crowd the camera.
@@ -2546,10 +2597,38 @@ let shellsInserted = 0;
       blaster.position.y += Math.cos(breath * .91) * .0038 * hipBias - turnLag.y * .004;
       blaster.rotation.z += Math.sin(breath * .72) * .009 * hipBias;
       blaster.rotation.y += turnLag.x * .055 * hipBias;
+    } else if (lmgFraming) {
+      // The M249 is muzzle-heavy but shoulder-fired: tuck it lower and further
+      // out than the carbine, with a slower sway than the rotary gun.
+      blaster.position.x += .085 * hipBias;
+      blaster.position.y -= .078 * hipBias;
+      blaster.position.z -= .035 * hipBias;
+      blaster.rotation.x -= .024 * hipBias;
+      blaster.rotation.y += .190 * hipBias;
+      blaster.rotation.z -= .048 * hipBias;
+      blaster.position.y += Math.cos(breath * .84) * .0026 * hipBias;
+      blaster.rotation.z += Math.sin(breath * .66) * .007 * hipBias;
+    } else if (rpgFraming) {
+      // The loaded RPG carries its mass well forward of the grip, so the tube
+      // sits low across the body at the hip and squares up on the sights at aim.
+      blaster.position.x += .125 * hipBias;
+      blaster.position.y -= .120 * hipBias;
+      blaster.position.z += .010 * hipBias;
+      blaster.rotation.x -= .030 * hipBias;
+      blaster.rotation.y += .260 * hipBias;
+      blaster.rotation.z -= .060 * hipBias;
+      blaster.position.x += Math.sin(breath * .70) * .0022 * hipBias;
+      blaster.position.y += Math.cos(breath * .88) * .0030 * hipBias;
+    } else if (dmrFraming) {
+      // The long Mk14 balances just ahead of the magazine well.
+      blaster.position.x += .018 * hipBias;
+      blaster.position.y -= .024 * hipBias;
+      blaster.position.z -= .055 * hipBias;
+      blaster.rotation.y += .030 * hipBias;
     }
     // Rotate around the optic center so the dot stays on the camera's hit ray.
     aimedPosition.copy(sightCenter).applyQuaternion(blaster.quaternion).negate();
-    const eyeRelief = smgFraming ? .300 : gatlingFraming ? .405 : .235;
+    const eyeRelief = smgFraming ? .300 : gatlingFraming ? .405 : lmgFraming ? .330 : rpgFraming ? .360 : dmrFraming ? .255 : .235;
     aimedPosition.z -= (shotgunFraming ? adsReliefValue : eyeRelief) - kick * 0.058;
     blaster.position.lerp(aimedPosition, sightWeight);
     // Brace the heavy rotary gun below the sight line, including while firing.
@@ -2612,7 +2691,7 @@ let shellsInserted = 0;
   function updateHud() {
     const health = activeMode === 'battle' ? (battle?.player.alive ? battle.player.hp : 101)
       : mission.active ? mission.snapshot(player).health : 101;
-    lowHealth = state === 'playing' && health <= 30;
+    lowHealth = state === 'playing' && health <= 30 && !cheat.noDeath;
     range.classList.toggle('low-hp', lowHealth);
     range.classList.toggle('aiming', state === 'playing' && aim >= .6);
     if (lowHealth) {
@@ -2918,6 +2997,7 @@ let shellsInserted = 0;
       getMatchState(){return battle?.getMatchState();},
       getBattleStats(){return battle?.player.stats;},
       getLoadout(){return {slots:[...slots],slotIndex,weapon:weaponId,ammo,magazines:{...magazines},reserves:{...reserves}};},
+      getCheat(){return {...cheat, throwableCounts:{...throwableCounts}};},
       getPickups(){return battle?.pickups().map(({id,weapon,x,z,auto})=>({id,weapon,x,z,auto}));},
       kill(id=0){return this.forceKill(id);},
       getInputState(){return {fullscreen:document.fullscreenElement===range,
