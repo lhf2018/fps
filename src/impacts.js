@@ -37,6 +37,18 @@ export function createImpacts(scene, advanceDebris) {
   mist.addColorStop(0,'#c0aa90cc'); mist.addColorStop(1,'#a99d8c00');
   brush.fillStyle=mist; brush.fillRect(0,0,32,32);
   const dustMap = new THREE.CanvasTexture(smoke);
+  // Reuse the five existing soft-hit sprites. One tiny shared texture replaces
+  // dust on flesh hits: no new renderables, lights, timers or per-hit allocations.
+  const bloodCanvas = document.createElement('canvas');
+  bloodCanvas.width = bloodCanvas.height = 32;
+  const bloodInk = bloodCanvas.getContext('2d');
+  const bloodGradient = bloodInk.createRadialGradient(16,16,1,16,16,14);
+  bloodGradient.addColorStop(0,'#fff');
+  bloodGradient.addColorStop(.45,'#ffffffdc');
+  bloodGradient.addColorStop(1,'#ffffff00');
+  bloodInk.fillStyle=bloodGradient;
+  bloodInk.beginPath();bloodInk.ellipse(16,16,9,14,.25,0,Math.PI*2);bloodInk.fill();
+  const bloodMap = new THREE.CanvasTexture(bloodCanvas);
   const sparkMat = new THREE.MeshBasicMaterial({color:0xffbf70,toneMapped:false});
   const fabricChip = new THREE.DodecahedronGeometry(1, 0);
   const gearFinish = new THREE.MeshStandardMaterial({color:0x978e70,roughness:.78,metalness:.18});
@@ -153,7 +165,8 @@ export function createImpacts(scene, advanceDebris) {
     const surface=object.userData.surface;
     const wet=surface==='ground' && isPuddle(point.x,point.z);
     slot.wet=wet;
-    slot.soldierDown = target && surface === 'soft' && hit.killed;
+    slot.blood = target && surface === 'soft';
+    slot.soldierDown = slot.blood && hit.killed;
     slot.flakes.visible = Boolean(slot.soldierDown);
     if (slot.soldierDown) {
       for (const piece of slot.fragments) {
@@ -178,7 +191,8 @@ export function createImpacts(scene, advanceDebris) {
       slot.mark.material.color.set(slot.hot ? 0xcac5ba : 0x91867b);
       slot.mark.material.opacity=1;
     }
-    slot.dustMaterial.color.set(slot.soldierDown ? 0x6f1c14 : surface==='soft' ? 0xc39062 : 0xb2b5ae);
+    slot.dustMaterial.map = slot.blood ? bloodMap : dustMap;
+    slot.dustMaterial.color.set(slot.blood ? 0x861b17 : surface==='soft' ? 0xc39062 : 0xb2b5ae);
     if(slot.hot) {
       pulse.position.copy(point).addScaledVector(normal,.15);
       pulse.intensity=.7;
@@ -187,12 +201,16 @@ export function createImpacts(scene, advanceDebris) {
     for (const {ember,dust,velocity} of slot.particles) {
       ember.visible=!wet && slot.hot; dust.visible=!wet && !slot.hot;
       velocity.randomDirection();
-      velocity.addScaledVector(normal,1.4).multiplyScalar(slot.hot ? 1.3 : slot.soldierDown ? .78 : .32);
+      velocity.addScaledVector(normal,1.4).multiplyScalar(slot.hot ? 1.3 : slot.blood ? .9 : .32);
       const particle=slot.hot ? ember : dust;
       particle.position.copy(point).addScaledVector(velocity,0.012);
       if (slot.hot) {
         ember.quaternion.setFromUnitVectors(forward,direction.copy(velocity).normalize());
         ember.scale.set(0.009,0.009,0.052);
+      } else if (slot.blood) {
+        velocity.addScaledVector(shotDirection,.65);
+        velocity.y += .38;
+        dust.scale.set(.035,.085,1);
       } else dust.scale.setScalar(0.07);
     }
   }
@@ -224,8 +242,9 @@ export function createImpacts(scene, advanceDebris) {
         const particle=slot.hot ? ember : dust;
         particle.visible=slot.age<(slot.hot ? 0.16 : 0.35);
         particle.position.addScaledVector(velocity,dt);
-        velocity.y-=dt*(slot.hot ? 7 : 0.45);
-        if (!slot.hot) dust.scale.setScalar(slot.soldierDown ? .11+slot.age*.97 : .07+slot.age*.55);
+        velocity.y-=dt*(slot.hot ? 7 : slot.blood ? 3.8 : 0.45);
+        if (slot.blood) dust.scale.set(.035+slot.age*.13,.085+slot.age*.17,1);
+        else if (!slot.hot) dust.scale.setScalar(slot.soldierDown ? .11+slot.age*.97 : .07+slot.age*.55);
       }
     }
   }
