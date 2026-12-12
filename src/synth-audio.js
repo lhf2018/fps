@@ -600,7 +600,7 @@ export class RangeAudio {
       ['reload-out', .4], ['reload-in', .4],
       ['reload-bolt', .5], ['weapon-stow', .25], ['weapon-ready', .3], ['drone-break', .65], ['enemy-rifle', .45], ['casing', .45], ['step-concrete', .35], ['step-metal', .35], ['step-wood', .35], ['step-concrete-wet', .35],
       ['step-water', .35], ['whiz', .45], ['ricochet', .5], ['grenade-blast', .9], ['smoke-hiss', .7], ['grenade-bounce', .25], ['hit-confirm', .14], ['kill-confirm', .30], ['battle-hit', .16], ['battle-kill', .30],
-      ['kill-normal', .35], ['kill-head', .42], ['kill-multikill', .62], ['kill-quad', .8], ['kill-overkill', 1.1], ['kill-grenade', .9], ['scope-zoom', .24],
+      ['kill-normal', .35], ['kill-head', .42], ['kill-multikill', .62], ['kill-quad', .8], ['kill-grenade', .9], ['scope-zoom', .24],
     ];
     const offsets = [];
     let duration = 0;
@@ -797,18 +797,6 @@ export class RangeAudio {
         this.oscillator(659.25,659.25,.22,.15,'triangle',now+.12);
         this.oscillator(783.99,783.99,.36,.14,'sine',now+.18);
         this.oscillator(98,46,.42,.34,'sine',now+.02);
-        break;
-      case 'kill-overkill':
-        // 五杀及以上：全频段终结音，上行琶音 + 下潜轰鸣 + 空气撕裂。
-        this.filteredNoise(.08,.34,4200,520,now,0,.55);
-        this.oscillator(523.25,523.25,.16,.14,'triangle',now);
-        this.oscillator(659.25,659.25,.16,.14,'triangle',now+.06);
-        this.oscillator(783.99,783.99,.16,.14,'triangle',now+.12);
-        this.oscillator(1046.5,1046.5,.28,.14,'sine',now+.18);
-        this.oscillator(1318.5,1318.5,.42,.12,'sine',now+.26);
-        this.oscillator(1046.5,523.25,.55,.18,'sine',now+.30);
-        this.oscillator(82,36,.62,.42,'sine',now+.02);
-        this.filteredNoise(.5,.22,1600,80,now+.05,0,.7);
         break;
       case 'kill-grenade':
         // Frag confirmation keeps the low blast weight but adds a clean metal tick.

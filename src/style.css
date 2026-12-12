@@ -1923,277 +1923,129 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
   filter: drop-shadow(0 0 6px currentColor) drop-shadow(0 0 2px currentColor);
 }
 /* ===== 连杀分级特效 =====
-   2 双杀：交叉双刃 + 单层冲击环
-   3 三杀：三层冲击波 + 放射光刺
-   4 四杀：四刃风暴 + 双环 + 血色爆闪
-   5 五杀：紫电 + 旋转极光 + 三层环
-   6+ 超神：金白全层叠加（刃 / 环 / 极光 / 闪电 / 星爆） */
+   三档：双杀交叉刀刃、三杀冲击波、四杀及以上刃环齐发。
+   颜色逐档加深，但不再铺满全屏，也不显示 ×N 大字。 */
 .battle-chainfx {
   --cf: #ffc46b;
   --cf-core: #fff3d1;
-  --cf-soft: rgba(255, 196, 107, .34);
+  --cf-soft: rgba(255, 196, 107, .26);
   position: absolute; inset: 0; z-index: 1; opacity: 0; overflow: hidden;
   pointer-events: none; contain: layout paint;
 }
 .battle-chainfx.show { opacity: 1; }
-.battle-chainfx > i, .battle-chainfx > b { position: absolute; display: none; pointer-events: none; }
-.battle-chainfx[data-chain="2"] { --cf: #ffc46b; --cf-core: #fff3d1; --cf-soft: rgba(255, 196, 107, .32); }
-.battle-chainfx[data-chain="3"] { --cf: #ff8a3d; --cf-core: #ffe2c4; --cf-soft: rgba(255, 138, 61, .36); }
-.battle-chainfx[data-chain="4"] { --cf: #ff5470; --cf-core: #ffdbe1; --cf-soft: rgba(255, 84, 112, .4); }
-.battle-chainfx[data-chain="5"] { --cf: #c77dff; --cf-core: #f0e0ff; --cf-soft: rgba(199, 125, 255, .42); }
-.battle-chainfx[data-chain="6"] { --cf: #ffd54a; --cf-core: #fffbe0; --cf-soft: rgba(255, 213, 74, .46); }
+.battle-chainfx > i { position: absolute; display: none; pointer-events: none; }
+.battle-chainfx[data-chain="2"] { --cf: #ffc46b; --cf-core: #fff3d1; --cf-soft: rgba(255, 196, 107, .26); }
+.battle-chainfx[data-chain="3"] { --cf: #ff8a3d; --cf-core: #ffe2c4; --cf-soft: rgba(255, 138, 61, .3); }
+.battle-chainfx[data-chain="4"] { --cf: #ff5470; --cf-core: #ffdbe1; --cf-soft: rgba(255, 84, 112, .34); }
 
 .cf-blade {
-  top: 50%; left: 50%; width: 150vmax; height: 2px; margin-left: -75vmax;
-  background: linear-gradient(90deg, transparent, var(--cf-core) 30%, var(--cf) 50%, var(--cf-core) 70%, transparent);
-  box-shadow: 0 0 12px var(--cf), 0 0 26px var(--cf-soft);
+  top: 50%; left: 50%; width: 92vmax; height: 1.5px; margin-left: -46vmax;
+  background: linear-gradient(90deg, transparent, var(--cf-core) 32%, var(--cf) 50%, var(--cf-core) 68%, transparent);
+  box-shadow: 0 0 10px var(--cf), 0 0 20px var(--cf-soft);
   transform-origin: center;
 }
-.cf-a { --cf-angle: -28deg; }
-.cf-b { --cf-angle: 28deg; }
-.cf-c { --cf-angle: 64deg; }
-.cf-d { --cf-angle: -64deg; }
+.cf-a { --cf-angle: -30deg; }
+.cf-b { --cf-angle: 30deg; }
+.cf-c { --cf-angle: 62deg; }
+.cf-d { --cf-angle: -62deg; }
 @keyframes cf-blade-sweep {
-  0% { opacity: 0; transform: translateY(-50%) rotate(var(--cf-angle)) scaleX(.04); }
-  22% { opacity: 1; }
+  0% { opacity: 0; transform: translateY(-50%) rotate(var(--cf-angle)) scaleX(.05); }
+  20% { opacity: .78; }
   100% { opacity: 0; transform: translateY(-50%) rotate(var(--cf-angle)) scaleX(1); }
 }
 
 .cf-ring {
-  top: 44%; left: 50%; width: 30vmin; height: 30vmin; margin: -15vmin 0 0 -15vmin;
-  border: 2px solid var(--cf); border-radius: 50%;
-  box-shadow: 0 0 22px var(--cf-soft), inset 0 0 26px var(--cf-soft);
+  top: 45%; left: 50%; width: 26vmin; height: 26vmin; margin: -13vmin 0 0 -13vmin;
+  border: 1.5px solid var(--cf); border-radius: 50%;
+  box-shadow: 0 0 16px var(--cf-soft), inset 0 0 18px var(--cf-soft);
 }
-.cf-r2 { width: 38vmin; height: 38vmin; margin: -19vmin 0 0 -19vmin; border-style: dashed; border-color: color-mix(in srgb, var(--cf) 55%, transparent); }
-.cf-r3 { width: 46vmin; height: 46vmin; margin: -23vmin 0 0 -23vmin; border-width: 1px; border-color: color-mix(in srgb, var(--cf-core) 55%, transparent); }
+.cf-r2 { width: 34vmin; height: 34vmin; margin: -17vmin 0 0 -17vmin; border-style: dashed; border-color: color-mix(in srgb, var(--cf) 50%, transparent); }
+.cf-r3 { width: 42vmin; height: 42vmin; margin: -21vmin 0 0 -21vmin; border-width: 1px; border-color: color-mix(in srgb, var(--cf-core) 45%, transparent); }
 @keyframes cf-ring-out {
-  0% { opacity: 0; transform: scale(.18); }
-  14% { opacity: .95; }
-  100% { opacity: 0; transform: scale(2.35); }
+  0% { opacity: 0; transform: scale(.22); }
+  14% { opacity: .85; }
+  100% { opacity: 0; transform: scale(1.7); }
 }
 
 .cf-burst {
-  top: 50%; left: 50%; width: 170vmax; height: 170vmax; margin: -85vmax 0 0 -85vmax;
+  top: 50%; left: 50%; width: 120vmax; height: 120vmax; margin: -60vmax 0 0 -60vmax;
   background: repeating-conic-gradient(from 0deg,
-    transparent 0 8deg,
-    color-mix(in srgb, var(--cf) 58%, transparent) 8.4deg 9.4deg,
-    transparent 9.8deg 18deg);
-  mask-image: radial-gradient(circle, transparent 0 9%, #000 26%, #000 52%, transparent 66%);
-  -webkit-mask-image: radial-gradient(circle, transparent 0 9%, #000 26%, #000 52%, transparent 66%);
+    transparent 0 22deg,
+    color-mix(in srgb, var(--cf) 34%, transparent) 22.4deg 23.2deg,
+    transparent 23.6deg 45deg);
+  mask-image: radial-gradient(circle, transparent 0 10%, #000 24%, #000 38%, transparent 50%);
+  -webkit-mask-image: radial-gradient(circle, transparent 0 10%, #000 24%, #000 38%, transparent 50%);
   mix-blend-mode: screen;
 }
 @keyframes cf-burst-spin {
-  0% { opacity: 0; transform: scale(.35) rotate(-12deg); }
-  18% { opacity: .95; }
-  100% { opacity: 0; transform: scale(1.3) rotate(10deg); }
-}
-
-.cf-aura {
-  top: 50%; left: 50%; width: 150vmax; height: 150vmax; margin: -75vmax 0 0 -75vmax;
-  background: conic-gradient(from 0deg,
-    transparent 0 6%,
-    color-mix(in srgb, var(--cf) 55%, transparent) 12%,
-    transparent 22%,
-    transparent 48%,
-    color-mix(in srgb, var(--cf-core) 32%, transparent) 54%,
-    transparent 64%,
-    color-mix(in srgb, var(--cf) 42%, transparent) 78%,
-    transparent 90%);
-  mask-image: radial-gradient(circle, transparent 0 24%, #000 38%, #000 56%, transparent 68%);
-  -webkit-mask-image: radial-gradient(circle, transparent 0 24%, #000 38%, #000 56%, transparent 68%);
-  mix-blend-mode: screen;
-}
-@keyframes cf-aura-spin {
-  0% { opacity: 0; transform: rotate(-40deg) scale(.82); }
-  20% { opacity: .9; }
-  100% { opacity: 0; transform: rotate(70deg) scale(1.06); }
-}
-
-.cf-bolt {
-  top: 50%; left: 50%; width: 2px; height: 140vmax; margin: -70vmax 0 0 -1px;
-  background: linear-gradient(180deg, transparent 0 12%, var(--cf-core) 36%, var(--cf) 50%, var(--cf-core) 64%, transparent 88%);
-  filter: drop-shadow(0 0 8px var(--cf)) drop-shadow(0 0 18px var(--cf));
-}
-.cf-b1 { --cf-angle: -22deg; }
-.cf-b2 { --cf-angle: 18deg; }
-.cf-b3 { --cf-angle: 72deg; }
-@keyframes cf-bolt-flicker {
-  0% { opacity: 0; transform: translateY(-50%) rotate(var(--cf-angle)) scaleY(.1); }
-  10% { opacity: 1; transform: translateY(-50%) rotate(var(--cf-angle)) scaleY(1); }
-  22% { opacity: .25; }
-  34% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-50%) rotate(var(--cf-angle)) scaleY(1); }
+  0% { opacity: 0; transform: scale(.55) rotate(-8deg); }
+  16% { opacity: .42; }
+  100% { opacity: 0; transform: scale(1.02) rotate(5deg); }
 }
 
 .cf-flare {
   inset: 0;
-  background: radial-gradient(circle at 50% 44%,
-    color-mix(in srgb, var(--cf-core) 85%, transparent),
-    color-mix(in srgb, var(--cf) 35%, transparent) 18%,
-    transparent 46%);
+  background: radial-gradient(circle at 50% 45%,
+    color-mix(in srgb, var(--cf-core) 62%, transparent),
+    color-mix(in srgb, var(--cf) 24%, transparent) 16%,
+    transparent 38%);
   mix-blend-mode: screen;
 }
 @keyframes cf-flare {
-  0% { opacity: 0; transform: scale(.6); }
-  18% { opacity: .9; }
-  100% { opacity: 0; transform: scale(1.25); }
+  0% { opacity: 0; transform: scale(.72); }
+  18% { opacity: .48; }
+  100% { opacity: 0; transform: scale(1.12); }
 }
 
-.cf-tag {
-  top: calc(50% + 78px); left: 50%;
-  display: none; justify-items: center; gap: 3px;
-  color: var(--cf); text-align: center; white-space: nowrap;
-  text-shadow: 0 0 18px var(--cf), 0 2px 6px #000;
-}
-.cf-tag .cf-count {
-  font: 900 clamp(30px, 4.2vw, 56px)/1 "Arial Narrow", "Microsoft YaHei", system-ui, sans-serif;
-  letter-spacing: .06em;
-}
-.cf-tag small {
-  font: 700 10px/1 Consolas, "Microsoft YaHei", monospace;
-  letter-spacing: .42em; color: var(--cf-core); opacity: .82;
-}
-@keyframes cf-tag-in {
-  0% { opacity: 0; transform: translate(-50%, 18px) scale(.7); }
-  18% { opacity: 1; transform: translate(-50%, 0) scale(1.07); }
-  30%, 80% { opacity: 1; transform: translate(-50%, 0) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -12px) scale(1); }
-}
-
-/* 双杀 */
+/* 双杀：两道交叉刀刃 + 单环 */
 .battle-chainfx[data-chain="2"] .cf-a,
-.battle-chainfx[data-chain="2"] .cf-b { display: block; animation: cf-blade-sweep .72s cubic-bezier(.15,.8,.2,1) both; }
-.battle-chainfx[data-chain="2"] .cf-b { animation-delay: .05s; }
-.battle-chainfx[data-chain="2"] .cf-r1 { display: block; animation: cf-ring-out .8s ease-out both; }
+.battle-chainfx[data-chain="2"] .cf-b { display: block; animation: cf-blade-sweep .7s cubic-bezier(.15,.8,.2,1) both; }
+.battle-chainfx[data-chain="2"] .cf-b { animation-delay: .04s; }
+.battle-chainfx[data-chain="2"] .cf-r1 { display: block; animation: cf-ring-out .75s ease-out both; }
 .battle-chainfx[data-chain="2"] .cf-flare { display: block; animation: cf-flare .6s ease-out both; }
-.battle-chainfx[data-chain="2"] .cf-tag { display: grid; animation: cf-tag-in .9s cubic-bezier(.2,.9,.2,1) both; }
 
-/* 三杀 */
+/* 三杀：三层冲击波 + 少量放射光刺 */
 .battle-chainfx[data-chain="3"] .cf-r1,
 .battle-chainfx[data-chain="3"] .cf-r2,
-.battle-chainfx[data-chain="3"] .cf-r3 { display: block; animation: cf-ring-out .95s ease-out both; }
-.battle-chainfx[data-chain="3"] .cf-r2 { animation-delay: .1s; }
-.battle-chainfx[data-chain="3"] .cf-r3 { animation-delay: .2s; }
-.battle-chainfx[data-chain="3"] .cf-burst { display: block; animation: cf-burst-spin 1s cubic-bezier(.1,.7,.2,1) both; }
-.battle-chainfx[data-chain="3"] .cf-flare { display: block; animation: cf-flare .7s ease-out both; }
-.battle-chainfx[data-chain="3"] .cf-tag { display: grid; animation: cf-tag-in 1s cubic-bezier(.2,.9,.2,1) both; }
+.battle-chainfx[data-chain="3"] .cf-r3 { display: block; animation: cf-ring-out .85s ease-out both; }
+.battle-chainfx[data-chain="3"] .cf-r2 { animation-delay: .08s; }
+.battle-chainfx[data-chain="3"] .cf-r3 { animation-delay: .16s; }
+.battle-chainfx[data-chain="3"] .cf-burst { display: block; animation: cf-burst-spin .9s cubic-bezier(.1,.7,.2,1) both; }
+.battle-chainfx[data-chain="3"] .cf-flare { display: block; animation: cf-flare .65s ease-out both; }
 
-/* 四杀 */
+/* 四杀及以上：四刃 + 双环 + 光刺，最高一档 */
 .battle-chainfx[data-chain="4"] .cf-a,
 .battle-chainfx[data-chain="4"] .cf-b,
 .battle-chainfx[data-chain="4"] .cf-c,
-.battle-chainfx[data-chain="4"] .cf-d { display: block; animation: cf-blade-sweep 1s cubic-bezier(.15,.8,.2,1) both; }
-.battle-chainfx[data-chain="4"] .cf-b { animation-delay: .05s; }
-.battle-chainfx[data-chain="4"] .cf-c { animation-delay: .1s; }
-.battle-chainfx[data-chain="4"] .cf-d { animation-delay: .15s; }
+.battle-chainfx[data-chain="4"] .cf-d { display: block; animation: cf-blade-sweep .85s cubic-bezier(.15,.8,.2,1) both; }
+.battle-chainfx[data-chain="4"] .cf-b { animation-delay: .04s; }
+.battle-chainfx[data-chain="4"] .cf-c { animation-delay: .08s; }
+.battle-chainfx[data-chain="4"] .cf-d { animation-delay: .12s; }
 .battle-chainfx[data-chain="4"] .cf-r1,
-.battle-chainfx[data-chain="4"] .cf-r2 { display: block; animation: cf-ring-out 1.05s ease-out both; }
-.battle-chainfx[data-chain="4"] .cf-r2 { animation-delay: .12s; }
-.battle-chainfx[data-chain="4"] .cf-burst { display: block; animation: cf-burst-spin 1.1s cubic-bezier(.1,.7,.2,1) both; }
-.battle-chainfx[data-chain="4"] .cf-flare { display: block; animation: cf-flare .85s ease-out both; }
-.battle-chainfx[data-chain="4"] .cf-tag { display: grid; animation: cf-tag-in 1.1s cubic-bezier(.2,.9,.2,1) both; }
+.battle-chainfx[data-chain="4"] .cf-r2 { display: block; animation: cf-ring-out .9s ease-out both; }
+.battle-chainfx[data-chain="4"] .cf-r2 { animation-delay: .1s; }
+.battle-chainfx[data-chain="4"] .cf-burst { display: block; animation: cf-burst-spin .95s cubic-bezier(.1,.7,.2,1) both; }
+.battle-chainfx[data-chain="4"] .cf-flare { display: block; animation: cf-flare .7s ease-out both; }
 
-/* 五杀 */
-.battle-chainfx[data-chain="5"] .cf-burst { display: block; animation: cf-burst-spin 1.2s cubic-bezier(.1,.7,.2,1) both; }
-.battle-chainfx[data-chain="5"] .cf-aura { display: block; animation: cf-aura-spin 1.25s linear both; }
-.battle-chainfx[data-chain="5"] .cf-b1,
-.battle-chainfx[data-chain="5"] .cf-b2,
-.battle-chainfx[data-chain="5"] .cf-b3 { display: block; animation: cf-bolt-flicker 1.05s ease-out both; }
-.battle-chainfx[data-chain="5"] .cf-b2 { animation-delay: .08s; }
-.battle-chainfx[data-chain="5"] .cf-b3 { animation-delay: .16s; }
-.battle-chainfx[data-chain="5"] .cf-r1,
-.battle-chainfx[data-chain="5"] .cf-r2,
-.battle-chainfx[data-chain="5"] .cf-r3 { display: block; animation: cf-ring-out 1.15s ease-out both; }
-.battle-chainfx[data-chain="5"] .cf-r2 { animation-delay: .1s; }
-.battle-chainfx[data-chain="5"] .cf-r3 { animation-delay: .2s; }
-.battle-chainfx[data-chain="5"] .cf-flare { display: block; animation: cf-flare .95s ease-out both; }
-.battle-chainfx[data-chain="5"] .cf-tag { display: grid; animation: cf-tag-in 1.25s cubic-bezier(.2,.9,.2,1) both; }
+/* 横幅：只按三档换色，不再放大尺寸或追加 ×N 徽标 */
+.battle-banner[data-kind="double"] { --banner-accent: #ffc46b; --banner-glow: rgba(255, 180, 84, .34); background: linear-gradient(100deg, rgba(35, 27, 10, .96), rgba(10, 20, 23, .86) 62%, transparent); }
+.battle-banner[data-kind="triple"] { --banner-accent: #ff8a3d; --banner-glow: rgba(255, 112, 48, .38); background: linear-gradient(100deg, rgba(38, 20, 8, .96), rgba(10, 20, 23, .86) 62%, transparent); }
+.battle-banner[data-kind="quad"] { --banner-accent: #ff5470; --banner-glow: rgba(255, 68, 108, .42); background: linear-gradient(100deg, rgba(42, 10, 18, .96), rgba(10, 20, 23, .86) 62%, transparent); }
 
-/* 超神（六杀及以上） */
-.battle-chainfx[data-chain="6"] .cf-a,
-.battle-chainfx[data-chain="6"] .cf-b,
-.battle-chainfx[data-chain="6"] .cf-c,
-.battle-chainfx[data-chain="6"] .cf-d { display: block; animation: cf-blade-sweep 1.2s cubic-bezier(.15,.8,.2,1) both; }
-.battle-chainfx[data-chain="6"] .cf-b { animation-delay: .05s; }
-.battle-chainfx[data-chain="6"] .cf-c { animation-delay: .1s; }
-.battle-chainfx[data-chain="6"] .cf-d { animation-delay: .15s; }
-.battle-chainfx[data-chain="6"] .cf-burst { display: block; animation: cf-burst-spin 1.35s cubic-bezier(.1,.7,.2,1) both; }
-.battle-chainfx[data-chain="6"] .cf-aura { display: block; animation: cf-aura-spin 1.4s linear both; }
-.battle-chainfx[data-chain="6"] .cf-b1,
-.battle-chainfx[data-chain="6"] .cf-b2,
-.battle-chainfx[data-chain="6"] .cf-b3 { display: block; animation: cf-bolt-flicker 1.3s ease-out both; }
-.battle-chainfx[data-chain="6"] .cf-b2 { animation-delay: .07s; }
-.battle-chainfx[data-chain="6"] .cf-b3 { animation-delay: .14s; }
-.battle-chainfx[data-chain="6"] .cf-r1,
-.battle-chainfx[data-chain="6"] .cf-r2,
-.battle-chainfx[data-chain="6"] .cf-r3 { display: block; animation: cf-ring-out 1.3s ease-out both; }
-.battle-chainfx[data-chain="6"] .cf-r2 { animation-delay: .08s; }
-.battle-chainfx[data-chain="6"] .cf-r3 { animation-delay: .16s; }
-.battle-chainfx[data-chain="6"] .cf-flare { display: block; animation: cf-flare 1.05s ease-out both; }
-.battle-chainfx[data-chain="6"] .cf-tag { display: grid; animation: cf-tag-in 1.4s cubic-bezier(.2,.9,.2,1) both; }
-.battle-chainfx[data-chain="6"] .cf-count { font-size: clamp(36px, 5vw, 66px); }
+/* 击杀闪光：控制在中档强度 */
+.battle-killflash[data-kind="double"] { --flash-color: rgba(255, 180, 84, .26); }
+.battle-killflash[data-kind="triple"] { --flash-color: rgba(255, 112, 48, .3); }
+.battle-killflash[data-kind="quad"] { --flash-color: rgba(255, 68, 108, .33); }
+.battle-killflash[data-kind="triple"].show { animation-duration: .62s; }
+.battle-killflash[data-kind="quad"].show { animation-duration: .7s; }
 
-/* 横幅：每一档的底色、徽标与停留时长 */
-.battle-banner[data-kind="double"] { --banner-accent: #ffc46b; --banner-glow: rgba(255, 180, 84, .4); background: linear-gradient(100deg, rgba(35, 27, 10, .96), rgba(10, 20, 23, .86) 62%, transparent); }
-.battle-banner[data-kind="triple"] { --banner-accent: #ff8a3d; --banner-glow: rgba(255, 112, 48, .46); background: linear-gradient(100deg, rgba(38, 20, 8, .96), rgba(10, 20, 23, .86) 62%, transparent); }
-.battle-banner[data-kind="quad"] { --banner-accent: #ff5470; --banner-glow: rgba(255, 68, 108, .5); background: linear-gradient(100deg, rgba(42, 10, 18, .97), rgba(10, 20, 23, .86) 62%, transparent); }
-.battle-banner[data-kind="penta"] { --banner-accent: #c77dff; --banner-glow: rgba(178, 96, 255, .55); background: linear-gradient(100deg, rgba(28, 14, 46, .97), rgba(10, 20, 23, .86) 62%, transparent); }
-.battle-banner[data-kind="overkill"] { --banner-accent: #ffd54a; --banner-glow: rgba(255, 208, 64, .58); background: linear-gradient(100deg, rgba(42, 34, 8, .97), rgba(10, 20, 23, .86) 62%, transparent); }
-
-.battle-banner-chain {
-  display: grid; justify-items: end; gap: 1px; margin-left: 6px; padding-left: 12px;
-  border-left: 1px solid color-mix(in srgb, var(--banner-accent) 40%, transparent);
-  color: var(--banner-accent);
-}
-.battle-banner-chain b {
-  font: italic 900 30px/1 "Arial Narrow", system-ui, sans-serif;
-  letter-spacing: .02em; text-shadow: 0 0 14px var(--banner-glow);
-}
-.battle-banner-chain small {
-  font: 700 8px/1.2 Consolas, "Microsoft YaHei", monospace;
-  letter-spacing: .2em; opacity: .72;
-}
-.battle-banner[data-chain="4"] { min-width: 292px; animation-duration: 1.35s; }
-.battle-banner[data-chain="5"] { min-width: 312px; animation-duration: 1.45s; }
-.battle-banner[data-chain="6"] { min-width: 330px; animation-duration: 1.55s; }
-.battle-banner[data-chain="4"] .battle-banner-copy b { font-size: 38px; }
-.battle-banner[data-chain="5"] .battle-banner-copy b,
-.battle-banner[data-chain="6"] .battle-banner-copy b { font-size: 41px; }
-.battle-banner[data-chain="6"] .battle-banner-icon {
-  box-shadow:
-    inset 0 0 30px var(--banner-glow),
-    0 0 46px var(--banner-glow),
-    0 0 0 1px color-mix(in srgb, var(--banner-accent) 45%, transparent);
-}
-
-/* 击杀闪光：每一档颜色与强度不同 */
-.battle-killflash[data-kind="double"] { --flash-color: rgba(255, 180, 84, .42); }
-.battle-killflash[data-kind="triple"] { --flash-color: rgba(255, 112, 48, .5); }
-.battle-killflash[data-kind="quad"] { --flash-color: rgba(255, 68, 108, .56); }
-.battle-killflash[data-kind="penta"] { --flash-color: rgba(178, 96, 255, .58); }
-.battle-killflash[data-kind="overkill"] { --flash-color: rgba(255, 208, 64, .66); }
-.battle-killflash[data-kind="triple"].show { animation-duration: .78s; }
-.battle-killflash[data-kind="quad"].show { animation-duration: .86s; }
-.battle-killflash[data-kind="penta"].show { animation-duration: .94s; }
-.battle-killflash[data-kind="overkill"].show { animation-duration: 1.05s; }
-.battle-killflash[data-kind="overkill"]::after {
-  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .62), transparent 18%);
-}
-
-/* 击杀列表：每一档行配色与字号 */
+/* 击杀列表配色 */
 .battle-awards .award-double { color: #ffc46b; background: linear-gradient(90deg, #2a2313c4, transparent); }
 .battle-awards .award-double .battle-award-icon { color: #ffc46b; }
 .battle-awards .award-triple { color: #ff9a52; background: linear-gradient(90deg, #2c1c10d9, transparent); }
 .battle-awards .award-triple .battle-award-icon { color: #ff8a3d; }
 .battle-awards .award-quad { color: #ff6f87; background: linear-gradient(90deg, #2e1218d9, transparent); }
 .battle-awards .award-quad .battle-award-icon { color: #ff5470; }
-.battle-awards .award-penta { color: #d9a6ff; background: linear-gradient(90deg, #241333e0, transparent); }
-.battle-awards .award-penta .battle-award-icon { color: #c77dff; }
-.battle-awards .award-overkill { color: #ffe27a; background: linear-gradient(90deg, #2f2708e6, transparent); }
-.battle-awards .award-overkill .battle-award-icon { color: #ffd54a; }
-.battle-awards div[data-chain="4"] b { font-size: 25px; }
-.battle-awards div[data-chain="5"] b,
-.battle-awards div[data-chain="6"] b { font-size: 27px; }
 
 @media (prefers-reduced-motion: reduce) {
   .battle-chainfx { display: none; }

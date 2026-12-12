@@ -643,18 +643,16 @@ export async function startGame(settings, progress) {
             const chain = Math.max(1, value.chain ?? 1);
             const pitch = 1 + Math.min(.5, (chain - 1) * .09);
             playSound('frontline-kill', .70, 0, pitch);
-            // 每一档连杀拥有独立音色：2 连动机、3 连升调、4 杀重击、5 杀以上
-            // 全频段终结音；手雷与爆头只在单杀时占据主音。
-            const sting = chain >= 5 ? 'kill-overkill'
-              : chain === 4 ? 'kill-quad'
+            // 连杀音色只区分三档：2 连动机、3 连升调、4 杀及以上重击。
+            const sting = chain >= 4 ? 'kill-quad'
               : chain > 1 ? 'kill-multikill'
               : value.grenade ? 'kill-grenade'
               : value.head ? 'kill-head' : 'kill-normal';
-            playSound(sting, sting === 'kill-head' ? .5 : sting === 'kill-overkill' ? .78 : .62, 0,
+            playSound(sting, sting === 'kill-head' ? .5 : .62, 0,
               chain > 1 ? 1 + Math.min(.24, (chain - 2) * .05) : 1);
             if (chain > 1) {
-              // 连杀越高，镜头冲击越明显，但只做短促震动，不打断瞄准。
-              shakeTrauma = Math.min(1, shakeTrauma + .08 + Math.min(.3, (chain - 1) * .065));
+              // 轻微短促震动，够有反馈但不抢瞄准。
+              shakeTrauma = Math.min(1, shakeTrauma + .05 + Math.min(.14, (chain - 1) * .04));
             }
           }
         }

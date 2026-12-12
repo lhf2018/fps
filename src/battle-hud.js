@@ -11,13 +11,10 @@ const throwableNames = { frag: '高爆手雷', smoke: '烟雾弹', flash: '闪�
 const weaponName = id => weapons[id]?.label ?? throwableNames[id] ?? id ?? '未知武器';
 const multiKillNames = ['', '', '双杀', '三杀', '四杀', '五杀', '六杀', '七杀', '八杀', '九杀', '十杀'];
 const multiKillName = chain => multiKillNames[chain] ?? '超神';
-// Every chain tier gets its own visual language: crossed blades for a double,
-// expanding shockwaves for a triple, a blade storm for a quad, lightning for a
-// penta and a full overkill aura from six up.
-const chainKind = chain => chain >= 6 ? 'overkill' : chain === 5 ? 'penta'
-  : chain === 4 ? 'quad' : chain === 3 ? 'triple' : chain === 2 ? 'double' : '';
-const chainTag = chain => chain >= 6 ? 'OVERKILL' : chain === 5 ? 'PENTA KILL'
-  : chain === 4 ? 'QUAD KILL' : chain === 3 ? 'TRIPLE KILL' : 'DOUBLE KILL';
+// 连杀只保留三档视觉：双杀交叉刀刃、三杀冲击波、四杀及以上刃环齐发。
+const chainKind = chain => chain >= 4 ? 'quad' : chain === 3 ? 'triple' : chain === 2 ? 'double' : '';
+const chainTag = chain => chain >= 5 ? 'MULTI KILL' : chain === 4 ? 'QUAD KILL'
+  : chain === 3 ? 'TRIPLE KILL' : 'DOUBLE KILL';
 
 export function createBattleHud(obstacles, playSound, clearInput) {
   const range = document.querySelector('#range');
@@ -25,7 +22,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   hud.id = 'battle-hud';
   hud.hidden = true;
   hud.innerHTML =
-    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div><div class="battle-killflash" aria-hidden="true"></div><div class="battle-chainfx" aria-hidden="true"><i class="cf-blade cf-a"></i><i class="cf-blade cf-b"></i><i class="cf-blade cf-c"></i><i class="cf-blade cf-d"></i><i class="cf-aura"></i><i class="cf-burst"></i><i class="cf-ring cf-r1"></i><i class="cf-ring cf-r2"></i><i class="cf-ring cf-r3"></i><i class="cf-bolt cf-b1"></i><i class="cf-bolt cf-b2"></i><i class="cf-bolt cf-b3"></i><i class="cf-flare"></i><b class="cf-tag"><span class="cf-count">×2</span><small>DOUBLE KILL</small></b></div>';
+    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div><div class="battle-killflash" aria-hidden="true"></div><div class="battle-chainfx" aria-hidden="true"><i class="cf-blade cf-a"></i><i class="cf-blade cf-b"></i><i class="cf-blade cf-c"></i><i class="cf-blade cf-d"></i><i class="cf-burst"></i><i class="cf-ring cf-r1"></i><i class="cf-ring cf-r2"></i><i class="cf-ring cf-r3"></i><i class="cf-flare"></i></div>';
   let boardSignature;
   const tables = {};
   for (const team of ['blue','red']) {
@@ -93,8 +90,6 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   const banner = hud.querySelector('.battle-banner');
   const killflash = hud.querySelector('.battle-killflash');
   const chainFx = hud.querySelector('.battle-chainfx');
-  const chainCount = chainFx.querySelector('.cf-count');
-  const chainLabel = chainFx.querySelector('.cf-tag small');
   let chainFxTimer = 0;
   let previousFeed = [];
   let calloutTimer = 0;
@@ -117,8 +112,6 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     double: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8.5 40 37 11.5l3.5-4-1.5 7L11 40Z" fill="currentColor" fill-opacity=".2"/><path d="M39.5 40 11 11.5 7.5 7.5l1.5 7L37 40Z" opacity=".68"/><circle cx="24" cy="24" r="3.2" fill="currentColor" stroke="none"/></svg>',
     triple: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M24 10v30M12 21V9M36 21V9"/><path d="M12 18c0 5.2 5.4 8.4 12 8.4S36 23.2 36 18"/><path d="M21 42h6" stroke-linecap="square"/><path d="M24 5.5 26 9h-4Z" fill="currentColor" stroke="none"/></svg>',
     quad: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m24 3 5.2 15.8L45 24l-15.8 5.2L24 45l-5.2-15.8L3 24l15.8-5.2Z" fill="currentColor" fill-opacity=".22"/><path d="M24 13v22M13 24h22" opacity=".5"/><circle cx="24" cy="24" r="4.2"/></svg>',
-    penta: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m24 3.6 5.8 9 10.6-1.2-3.5 10.1L44 30l-10.3 2.7L30.2 43 24 35.4 17.8 43l-3.5-10.3L4 30l7.1-8.5L7.6 11.4l10.6 1.2Z" fill="currentColor" fill-opacity=".16"/><path d="m24 13 2.5 9.7H35l-6.3 4.9 2.1 9.6-4.8-5.4-5 5.4 2.2-9.6-6.2-4.9h8.5Z" fill="currentColor" fill-opacity=".3"/></svg>',
-    overkill: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 33 10 12l8.2 7.2L24 8l5.8 11.2L38 12l3 21Z" fill="currentColor" fill-opacity=".26"/><path d="M7 33h34v7H7Z" fill="currentColor" fill-opacity=".42"/><path d="M4.5 8v10M2.5 4h4M43.5 8v10M41.5 4h4" stroke-linecap="square" opacity=".55"/><path d="M15 36h18" opacity=".55"/></svg>',
     grenade: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.5 13.4h7M24 8.4v5" stroke-linecap="square"/><path d="M16.8 18.2c0-3.1 3.2-5.8 7.2-5.8s7.2 2.7 7.2 5.8v14.5c0 3.8-3.2 6.8-7.2 6.8s-7.2-3-7.2-6.8Z" fill="currentColor" fill-opacity=".14"/><path d="M16.8 21.2h14.4M16.8 30.5h14.4" opacity=".6"/><path d="M31.2 13.4h5.3l2.4 3.8M8.2 9.8 5 6.6M39.8 9.8 43 6.6M7 24H3M45 24h-4" stroke-linecap="square"/></svg>',
     assist: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M24 6 9 12v11c0 9 6.2 15.3 15 19 8.8-3.7 15-10 15-19V12Z"/><path d="M24 16v14M17 23h14" stroke-linecap="square"/></svg>',
   };
@@ -131,28 +124,25 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       chainFx.classList.remove('show');
       return;
     }
-    const tier = Math.min(6, chain);
+    const tier = Math.min(4, chain);
     chainFx.dataset.chain = String(tier);
-    chainCount.textContent = '×' + chain;
-    chainLabel.textContent = chainTag(chain);
     chainFx.classList.remove('show');
     for (const animation of chainFx.getAnimations({ subtree: true })) animation.cancel();
     void chainFx.offsetWidth;
     chainFx.classList.add('show');
     clearTimeout(chainFxTimer);
-    chainFxTimer = setTimeout(() => chainFx.classList.remove('show'), 1200 + tier * 110);
+    chainFxTimer = setTimeout(() => chainFx.classList.remove('show'), 820 + tier * 80);
   }
   function showBanner(text, kind = 'kill', detail = '', chain = 1) {
     // 每次击杀都重建图标层，让描边绘制、双环和光扫重新触发。
     banner.innerHTML = '<i class="battle-banner-icon" aria-hidden="true">' + iconMarkup(kind)
       + '</i><span class="battle-banner-copy"><b></b><small></small></span>'
-      + (chain > 1 ? '<span class="battle-banner-chain" aria-hidden="true"><b>×' + chain + '</b><small>CHAIN</small></span>' : '')
       + '<i class="battle-banner-ring ring-a" aria-hidden="true"></i>'
       + '<i class="battle-banner-ring ring-b" aria-hidden="true"></i>'
       + '<i class="battle-banner-scar" aria-hidden="true"></i>';
     banner.dataset.kind = kind;
     banner.dataset.rendered = '1';
-    if (chain > 1) banner.dataset.chain = String(Math.min(6, chain));
+    if (chain > 1) banner.dataset.chain = String(Math.min(4, chain));
     else delete banner.dataset.chain;
     banner.querySelector('.battle-banner-copy b').textContent = text;
     banner.querySelector('.battle-banner-copy small').textContent = detail;
