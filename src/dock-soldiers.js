@@ -150,7 +150,7 @@ function createRig(model, root) {
     for (let i = 0; i < legs.length; i++) {
       const leg = legs[i];
       if (!leg) continue;
-      const phase=(gait/(2*Math.PI)+i*.5)%1;
+      const phase=THREE.MathUtils.euclideanModulo(gait/(2*Math.PI)+i*.5,1);
       const swing=Math.max(0,phase*2-1);
       // On the support half-cycle the boot travels backwards exactly as far as the root advances.
       walk(swing, walkFrame);
@@ -458,12 +458,16 @@ export async function loadDockSoldiers() {
     const headBone = fold.find(joint => joint.kind === 'head')?.bone;
     const fallPoint = new THREE.Vector3();
     let falling = false;
+    let motionTime = null, lastYaw = 0;
+    const motion = { moving: 0, crouch: 0, ready: 1, travelX: 0, travelZ: 1, turn: 0 };
     const fallClip = soldierFall.sampler(), fallFrame = [];
     return {
       root,
       muzzle: weapon.muzzle,
       showFlash(visible) { weapon.flash.visible = visible; },
       reset() {
+        motionTime = null;
+        Object.assign(motion, { moving: 0, crouch: 0, ready: 1, travelX: 0, travelZ: 1, turn: 0 });
         if (falling) for (const { bone, start } of fold) bone.quaternion.copy(start);
         falling = false;
         model.position.x = -center.x * lateral;
@@ -506,6 +510,25 @@ export async function loadDockSoldiers() {
         }
       },
       pose(gait, moving, crouch, pitch, recoil, flinch = 0, side = 1, travelX = 0, travelZ = 1, cycleLength = 1.28, ready = 1, reload = 0, zone = 'body', time = 0) {
+        // Keep fast aim/recoil responsive; let the weight of the torso follow
+        // locomotion and turning over a few frames instead of snapping as one block.
+        const dt = motionTime === null ? 0 : Math.max(0, Math.min(.05, time - motionTime));
+        const yaw = root.rotation.y;
+        const yawDelta = Math.atan2(Math.sin(yaw-lastYaw), Math.cos(yaw-lastYaw));
+        if (motionTime === null || time <= motionTime) {
+          Object.assign(motion, { moving, crouch, ready, travelX, travelZ, turn: 0 });
+        } else {
+          for (const [key, target, rate] of [['moving',moving,10],['crouch',crouch,12],['ready',ready,14],['travelX',travelX,9],['travelZ',travelZ,9]]) {
+            motion[key] = THREE.MathUtils.damp(motion[key], target, rate, dt);
+          }
+          motion.turn = THREE.MathUtils.damp(motion.turn, dt > 0 ? THREE.MathUtils.clamp(yawDelta/dt,-3,3) : 0, 8, dt);
+        }
+        motionTime = time;
+        lastYaw = yaw;
+        ({moving,crouch,ready,travelX,travelZ} = motion);
+        // A direction reversal shortens the stride before extending it again.
+        const directionLength = Math.hypot(travelX,travelZ);
+        if(directionLength > 1) { travelX /= directionLength; travelZ /= directionLength; }
         const breath = Math.sin(time * 2.15 + gait * .13);
         const idle = breath * (1 - moving);
         const armHit = zone === 'arm' || zone === 'shoulder';
@@ -514,6 +537,8 @@ export async function loadDockSoldiers() {
         const lateralStep = moving * travelX;
         body.rotation.z = side * .12 * flinch - lateralStep * .085;
         body.rotation.y = -.18 * lateralStep + (armHit ? side * .22 * flinch : 0);
+        body.rotation.y -= motion.turn * .035;
+        body.rotation.z -= motion.turn * .018 * moving;
         body.rotation.x += .045 * moving - .045 * recoil;
         const mid = gait - .52 * Math.PI;
         const rise = (Math.cos(2 * mid) * .022 * (1 - .4 * ready) - .02 - .035 * ready) * moving;
