@@ -132,7 +132,8 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     const p = b.player, t = b.match.time;
     const recon = b.match.reconUntil[p.team] > t;
     radar.classList.toggle('scanning', recon);
-    radar.lastElementChild.textContent = recon ? '侦察在线 · ' + Math.ceil(b.match.reconUntil[p.team] - t) + 's' : '战术雷达';
+    const caption = recon ? '侦察在线 · ' + Math.ceil(b.match.reconUntil[p.team] - t) + 's' : '战术雷达';
+    if (radar.lastElementChild.textContent !== caption) radar.lastElementChild.textContent = caption;
     map.clearRect(0, 0, 200, 200);
     map.save();
     map.translate(100, 114);
@@ -173,26 +174,45 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     map.fillStyle = '#fff8d8';
     map.beginPath(); map.moveTo(100,106); map.lineTo(105,120); map.lineTo(100,117); map.lineTo(95,120); map.fill();
   }
+  let cachedCompassWidth = 360;
+  const compassResize = new ResizeObserver(entries => {
+    const width = entries[0]?.contentRect.width;
+    if (width > 0) cachedCompassWidth = width;
+  });
+  compassResize.observe(compass);
   let squadSignature = '';
+  const squadRows = new Map();
   function updateSquad(b) {
     const mates = b.match.actors.filter(a => a.id !== 0 && a.team === b.player.team);
     const signature = mates.map(a => a.id + ':' + Math.ceil(a.hp) + ':' + Math.ceil(a.armor) + ':' + Number(a.alive)).join('|');
     if (signature === squadSignature) return;
     squadSignature = signature;
-    squad.replaceChildren();
+    const ids = new Set(mates.map(mate => mate.id));
+    for (const [id, entry] of squadRows) if (!ids.has(id)) {
+      entry.row.remove();
+      squadRows.delete(id);
+    }
     for (const mate of mates) {
-      const row = document.createElement('div');
-      row.className = 'squad-row' + (mate.alive ? '' : ' down');
-      const name = document.createElement('span');
-      name.textContent = mate.name;
-      const hp = document.createElement('i');
-      const fill = document.createElement('b');
-      fill.style.width = Math.max(0, Math.min(100, mate.hp)) + '%';
-      hp.append(fill);
-      const armor = document.createElement('em');
-      armor.style.width = Math.max(0, Math.min(100, mate.armor / 50 * 100)) + '%';
-      row.append(name, hp, armor);
-      squad.append(row);
+      let entry = squadRows.get(mate.id);
+      if (!entry) {
+        const row = document.createElement('div');
+        row.className = 'squad-row';
+        const name = document.createElement('span');
+        const hp = document.createElement('i');
+        const fill = document.createElement('b');
+        hp.append(fill);
+        const armor = document.createElement('em');
+        row.append(name, hp, armor);
+        squad.append(row);
+        entry = {row, name, fill, armor};
+        squadRows.set(mate.id, entry);
+      }
+      entry.row.classList.toggle('down', !mate.alive);
+      if (entry.name.textContent !== mate.name) entry.name.textContent = mate.name;
+      const hpWidth = Math.max(0, Math.min(100, mate.hp)) + '%';
+      const armorWidth = Math.max(0, Math.min(100, mate.armor / 50 * 100)) + '%';
+      if (entry.fill.style.width !== hpWidth) entry.fill.style.width = hpWidth;
+      if (entry.armor.style.width !== armorWidth) entry.armor.style.width = armorWidth;
     }
   }
   function updateFeed(b) {
@@ -603,7 +623,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       label('.battle-score strong', String(scores.red));
       updateObjective(b.match,p);
       const heading = ((-p.yaw * 180 / Math.PI) % 360 + 360) % 360;
-      const compassWidth = compass.clientWidth || 360;
+      const compassWidth = cachedCompassWidth || 360;
       compassStrip.style.transform = 'translateX(' + (compassWidth / 2 - 50 - heading * 10).toFixed(1) + 'px)';
       const pickup = b.nearestPickup?.(p.x, p.z, true);
       const pickupEl = hud.querySelector('.battle-pickup');
@@ -619,8 +639,8 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       const armor=Math.ceil(p.armor);
       label('.battle-health label:first-child b',String(hp));
       label('.battle-health .armor b',String(armor));
-      healthMeter.value=hp;
-      armorMeter.value=armor;
+      if (healthMeter.value !== hp) healthMeter.value=hp;
+      if (armorMeter.value !== armor) armorMeter.value=armor;
       health.classList.toggle('critical',hp<=30);
       health.classList.toggle('armor-broken',armor<=0);
       label('.battle-status span:nth-child(1) b',String(s.kills));

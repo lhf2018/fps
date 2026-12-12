@@ -2088,12 +2088,14 @@ let shellsInserted = 0;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
   });
 
+  let viewportHeight = range.clientHeight;
   let needsRender = true;
   setVariant(settings.get('rifle'));
   setPistolVariant(pistolModel);
   function resize() {
     needsRender = true;
     const { clientWidth, clientHeight } = range;
+    viewportHeight = clientHeight;
     // A windowed start that later goes fullscreen must still obey the tier's pixel
     // budget, so the cap is recomputed for the actual canvas size on every resize.
     scale = quality.dynamicResolution
@@ -2778,6 +2780,8 @@ let shellsInserted = 0;
   diagnostics.mark('gameplay');
   const reflectionPose=new THREE.Quaternion();
   let reflectionSceneAt=0,reflectionSceneHash=0;
+  let renderedSpread;
+  let nextFrameAt = 0;
   lastFrame = performance.now();
   animationLoop=now => {
     if(rendererContextLost)return;
@@ -2792,6 +2796,12 @@ let shellsInserted = 0;
       }).finally(()=>{resizeInFlight=false;});
       return;
     }
+    // Keep simulation at 60 Hz while allowing an independent display budget.
+    // Accumulate skipped time; never advance lastFrame on a skipped render.
+    const frameLimit = state === 'ready' ? 30 : gameplay.maxFps;
+    if (!needsRender && !resizePending && frameLimit > 0 && now + .5 < nextFrameAt) return;
+    const interval = frameLimit > 0 ? 1000 / frameLimit : 0;
+    nextFrameAt = interval ? now + interval - Math.min(interval, Math.max(0, now - nextFrameAt)) : now;
     const frameMs = Math.max(0, now - lastFrame);
     const dt = Math.min(frameMs / 1000, .10);
     lastFrame = now;
@@ -2842,8 +2852,12 @@ let shellsInserted = 0;
     const aimed = aim >= .8;
     const reticleHidden = aimed || elapsed < switchStarted + switchDuration;
     if (activeMode === 'battle' && !reticleHidden) {
-      const focal = range.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-      crosshair.style.setProperty('--spread', Math.min(60, 3 + currentSpread() * focal).toFixed(1) + 'px');
+      const focal = viewportHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      const spread = Math.min(60, 3 + currentSpread() * focal).toFixed(1) + 'px';
+      if (spread !== renderedSpread) {
+        crosshair.style.setProperty('--spread', spread);
+        renderedSpread = spread;
+      }
     }
     dot.visible = aimed && !deathTransition && !viewmodel.suppressSightDot;
     if (crosshair.hidden !== reticleHidden) crosshair.hidden = reticleHidden;
@@ -2914,7 +2928,7 @@ let shellsInserted = 0;
       getInputState(){return {fullscreen:document.fullscreenElement===range,
         pointerLocked:document.pointerLockElement===canvas,keyboardLocked};},
       getAudioState(){return {context:audio?.state ?? 'inactive',...sound?.diagnostics()};},
-      getPerformanceStats(){return {warmPrograms,warmRegistry:warmRegistry.names,programs:renderer.info.programs.length,...stats,quality:quality.name,gpu:quality.gpu,
+      getPerformanceStats(){return {warmPrograms,warmRegistry:warmRegistry.names,programs:renderer.info.programs.length,...stats,quality:quality.name,gpu:quality.gpu,maxFps:gameplay.maxFps,
         scale:renderer.getPixelRatio(),width:canvas.width,height:canvas.height,devicePixelRatio:window.devicePixelRatio,
         msaa:quality.msaa,effects:pipeline.effects,reflection:reflection.status};},
       getReplayState(){return {version:1,hz:30,frames:mission.active ? mission.history.replay.length : battle?.replay.length??0,falling:!!deathTransition,fallEye:deathTransition ? camera.position.y : null,playing:battleHud?.playing??false};},

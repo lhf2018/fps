@@ -31,6 +31,7 @@ const values = {
   ssao: ['', '1', '0'],
   reflection: ['1', '0'],
   volume: ['0', '1'],
+  maxFps: numeric(0, 240, 30),
   fov: numeric(60, 110, 1),
   sensitivity: numeric(.2, 2, .05),
   adsSensitivity: numeric(.2, 1.2, .05),
@@ -41,6 +42,7 @@ const values = {
 };
 
 const defaults = {
+  maxFps: '120',
   fov: '78',
   sensitivity: '1',
   adsSensitivity: '0.7',

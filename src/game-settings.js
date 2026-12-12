@@ -2,6 +2,7 @@
 // localStorage; the pause menu edits the same values live.
 
 export const gameplayFields = [
+  { key: 'maxFps', label: '帧率上限（0 为不限）', min: 0, max: 240, step: 30, value: 120, suffix: ' FPS' },
   { key: 'fov', label: '视野', min: 60, max: 110, step: 1, value: 78, suffix: '°' },
   { key: 'sensitivity', label: '鼠标灵敏度', min: .2, max: 2, step: .05, value: 1, suffix: '×', digits: 2 },
   { key: 'adsSensitivity', label: '开镜灵敏度', min: .2, max: 1.2, step: .05, value: .7, suffix: '×', digits: 2 },
