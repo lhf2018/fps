@@ -13,6 +13,7 @@ import {createKillerView} from './battle-killcam.js';
 import {battleTeamSize, describeRule, resolveBattle} from './battle-rules.js';
 import {createBattleMode} from './battle-mode.js';
 import {createBattleHud} from './battle-hud.js';
+import {createKillFeedback} from './kill-feedback.js';
 import * as THREE from 'three';
 import { RangeAudio, decodeGunshots } from './synth-audio.js';
 import { createDockReflection, directViewLayer, isPuddle } from './dock-reflection.js';
@@ -429,6 +430,7 @@ export async function startGame(settings, progress) {
   let nextHeartbeat = 0;
   let lowHealth = false;
   let battleHud;
+  let combatFeedback;
   let battle;
   let renderKillerView;
   let nextMissionWeapon = '';
@@ -643,19 +645,7 @@ export async function startGame(settings, progress) {
         }
         if (e.actor === 0 && (e.type === 'kill' || e.type === 'assist')) {
           battleHud.award(e, battle.match.actors[e.target]);
-          if (e.type === 'kill') {
-            const value = e.value ?? {};
-            const chain = Math.max(1, value.chain ?? 1);
-            const pitch = 1 + Math.min(.5, (chain - 1) * .09);
-            playSound('frontline-kill', .70, 0, pitch);
-            // 连杀音色只区分三档：2 连动机、3 连升调、4 杀及以上重击。
-            const sting = chain >= 4 ? 'kill-quad'
-              : chain > 1 ? 'kill-multikill'
-              : value.grenade ? 'kill-grenade'
-              : value.head ? 'kill-head' : 'kill-normal';
-            playSound(sting, sting === 'kill-head' ? .5 : .62, 0,
-              chain > 1 ? 1 + Math.min(.24, (chain - 2) * .05) : 1);
-          }
+          if (e.type === 'kill') playKillSting(e.value ?? {});
         }
         if (e.type === 'shot' && e.actor !== 0 && !battleHud.watchingKillcam) {
           const source = battle.match.actors[e.actor];
@@ -743,6 +733,7 @@ export async function startGame(settings, progress) {
   let worstWristError = 0;
   let score = 0;
   let best = null;
+  let trainingChain = 0, trainingLastKill = -Infinity;
   let slots = [primary, 'pistol', selectedMelee];
   let slotIndex = 0;
   let weaponId = primary;
@@ -1181,7 +1172,10 @@ let shellsInserted = 0;
       shakeTrauma = Math.min(1, shakeTrauma + 1.25 * Math.max(0, 1 - distance / 42));
       playSound('rocket-blast', 1.35 / (1 + distance * .07), pan, 1, false, { x, y, z });
       if (activeMode === 'battle') battle?.explode(x, y, z, weapons.rpg.rocketRadius, weapons.rpg.rocketDamage, owner, 'rpg');
-      if (mission.active) mission.explode(x, y, z, weapons.rpg.rocketRadius, weapons.rpg.rocketDamage);
+      if (mission.active) {
+        mission.explode(x, y, z, weapons.rpg.rocketRadius, weapons.rpg.rocketDamage);
+        flushMissionKills();
+      }
     } else if (kind === 'smoke') {
       playSound('smoke-hiss', .75 / (1 + distance * .1), pan, 1, false, { x, y, z });
     }
@@ -1373,6 +1367,8 @@ let shellsInserted = 0;
       impactFeedback(point, time);
       hit.dataset.result = killed ? 'kill' : 'hit';
       hitUntil = time + (killed ? 390 : 200);
+      if (activeMode === 'training') trainingKill(time);
+      flushMissionKills();
     }
     return true;
   }
@@ -1435,6 +1431,8 @@ let shellsInserted = 0;
     reflection.invalidate();
     boltStarted = -Infinity;
     lookPitch = lookYaw = recoilPitch = recoilYaw = shots = elapsed = score = refilledAt = nextShot = hitUntil = kick = targetIndex = 0;
+    trainingChain = 0;
+    trainingLastKill = -Infinity;
     gatlingSpin = 0;
     gatlingMotorWasLive = false;
     gatlingLatchUntil = 0;
@@ -1496,7 +1494,11 @@ let shellsInserted = 0;
     if (mode === 'training' && !tutorialDone && !debugEnabled) startTutorial();
     else tutorialEl.hidden = true;
     camera.rotation.set(0, 0, 0);
-    if(mode !== 'training') battleHud ??= createBattleHud(obstacles, playSound, clearControls);
+    // One kill-feedback layer for every mode. The battle HUD and the mission
+    // both render through it, so the glyphs and flashes cannot drift apart.
+    combatFeedback ??= createKillFeedback(document.querySelector('#range .hud'));
+    combatFeedback.reset();
+    if(mode !== 'training') battleHud ??= createBattleHud(obstacles, playSound, clearControls, combatFeedback);
     battleHud?.reset(mode === 'battle');
     if(mode === 'battle'){
       const arena=prepareBattle();
@@ -1699,6 +1701,7 @@ let shellsInserted = 0;
       targetIndex = (targetIndex + 1) % positions.length;
       updateTarget(time);
       playSound('ricochet');
+      trainingKill(time);
     } else if (impact) {
       impactSound(impact);
     }
@@ -1784,8 +1787,9 @@ let shellsInserted = 0;
       if(activeMode==='battle') {
         if (bestHit === 2 || bestHit === 4) playSound('frontline-head', .75);
         else if (!killed) playSound('battle-hit');
-      } else playSound(killed ? 'kill-confirm' : 'hit-confirm');
+      } else if (!killed) playSound('hit-confirm');
     }
+    flushMissionKills();
     if (!ammo && !cheat.infiniteAmmo) reload(time);
     return true;
   }
@@ -1802,6 +1806,69 @@ let shellsInserted = 0;
     range.style.setProperty('--impact-power', String(Math.min(1.48, 1 + impactCombo * .13)));
     impactFx.getAnimations().forEach(animation => animation.cancel());
     impactFx.animate([{ opacity: .55 }, { opacity: 0 }], { duration: 220, easing: 'ease-out' });
+  }
+
+  // All modes share one confirmation language. Battle resolves its own kill
+  // events; the mission queues kills per shot so a shotgun blast can produce a
+  // single 双杀/三杀 banner, and the range treats each broken target as one kill.
+  function playKillSting({chain = 1, head = false, grenade = false} = {}) {
+    const pitch = 1 + Math.min(.5, (chain - 1) * .09);
+    playSound('frontline-kill', .70, 0, pitch);
+    const sting = chain >= 4 ? 'kill-quad'
+      : chain > 1 ? 'kill-multikill'
+      : grenade ? 'kill-grenade'
+      : head ? 'kill-head' : 'kill-normal';
+    playSound(sting, sting === 'kill-head' ? .5 : .62, 0,
+      chain > 1 ? 1 + Math.min(.24, (chain - 2) * .05) : 1);
+  }
+
+  function flushMissionKills() {
+    if (!mission.active) return;
+    const kills = mission.drainKills();
+    if (!kills.length) return;
+    const last = kills[kills.length - 1];
+    const count = kills.length;
+    const chain = Math.max(1, last.streak ?? count);
+    const head = kills.some(kill => kill.head);
+    const grenade = kills.some(kill => kill.grenade);
+    const weak = kills.some(kill => kill.weak);
+    const single = count === 1;
+    combatFeedback.award({
+      head, grenade, chain,
+      points: count * 100,
+      targetName: single ? last.target : count + ' 个目标',
+      // A chained mission kill upgrades to the same 双杀/三杀 wording and
+      // glyph tier as team arena; the single-kill wording stays mission-specific.
+      headline: single && chain <= 1
+        ? grenade ? '高爆手雷 · 击破'
+          : weak && !head ? '弱点击破'
+          : head ? '爆头击杀' : '击倒敌兵'
+        : '',
+      label: single && chain <= 1
+        ? grenade ? '高爆手雷击破'
+          : weak && !head ? '弱点击破'
+          : head ? '爆头击杀' : '击杀'
+        : '',
+      detail: single && chain <= 1 && weak && !head && !grenade ? '弱点命中' : '',
+    });
+    playKillSting({chain, head, grenade});
+  }
+
+  function trainingKill(time) {
+    trainingChain = time - trainingLastKill < 4000 ? trainingChain + 1 : 1;
+    trainingLastKill = time;
+    hit.dataset.result = 'kill';
+    hitUntil = Math.max(hitUntil, time + 275);
+    hit.getAnimations().forEach(animation => animation.cancel());
+    hit.animate([{scale: 1.7}, {scale: 1}], {duration: 230, easing: 'ease-out'});
+    combatFeedback.award({
+      chain: trainingChain,
+      points: 1,
+      headline: trainingChain > 1 ? '连续击碎' : '靶标击碎',
+      label: trainingChain > 1 ? '连续击碎' : '靶标击碎',
+      detail: trainingChain > 1 ? trainingChain + ' 连击' : '',
+    });
+    playKillSting({chain: trainingChain});
   }
 
   function clearControls() {

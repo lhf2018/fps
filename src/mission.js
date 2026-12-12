@@ -91,6 +91,9 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
   let health = 100, armor = 50, kills = 0, weakHits = 0, streak = 0, bestStreak = 0;
   let nextReinforcement = 0, reinforcements = 0;
   let lastKill = -Infinity, message = '', messageUntil = 0;
+  // Kills are queued for the caller so a shotgun blast that drops several
+  // targets can be presented as one multi-kill instead of several banners.
+  const killQueue = [];
 
   function setMessage(text, duration = 2.5) {
     message = text;
@@ -107,6 +110,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     armor = 50;
     lastKill = -Infinity;
     messageUntil = 0;
+    killQueue.length = 0;
     status = 'playing';
     nextReinforcement = 4;
     reinforcements = 0;
@@ -384,6 +388,13 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
       streak = time - lastKill < 9 ? streak + 1 : 1;
       bestStreak = Math.max(streak, bestStreak);
       lastKill = time;
+      killQueue.push({
+        head: contact.weak,
+        weak: contact.weak,
+        grenade: false,
+        streak,
+        target: isSoldier ? '敌兵' : ({ drone: '无人机', armor: '重装无人机', scout: '侦察无人机' }[enemy.id] ?? '无人机'),
+      });
       setMessage((isSoldier ? '击倒敌兵' : contact.weak ? '弱点击破' : '击破') + (streak > 1 ? ' · ' + streak + ' 连杀' : ''));
     } else if (isSoldier) {
       if (contact.weak) setMessage('命中敌兵弱点', .65);
@@ -418,6 +429,13 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
         streak = time - lastKill < 9 ? streak + 1 : 1;
         bestStreak = Math.max(streak, bestStreak);
         lastKill = time;
+        killQueue.push({
+          head: false,
+          weak: false,
+          grenade: true,
+          streak,
+          target: isSoldier ? '敌兵' : ({ drone: '无人机', armor: '重装无人机', scout: '侦察无人机' }[enemy.id] ?? '无人机'),
+        });
         setMessage((isSoldier ? '击倒敌兵' : '击破') + (streak > 1 ? ' · ' + streak + ' 连杀' : ''));
       }
       hits++;
@@ -497,6 +515,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     ],
     soldierCount: soldiers.length, get hostileShots() { return hostiles.shotCount; },
     reset, spawn, tick, interact, shoot, explode, aimDistance:trace, snapshot, record, damage, blocksPlayer: hostiles.blocksPlayer,
+    drainKills: () => killQueue.splice(0),
     get active() { return active; },
     enemies: () => [
       ...drones.filter(enemy => enemy.phase !== 'dead').map(enemy => ({
