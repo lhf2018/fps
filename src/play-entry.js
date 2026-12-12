@@ -1,5 +1,6 @@
 import './style.css';
 import './loading-redesign.css';
+import './hud-redesign.css';
 import { pageUrl, readSettings } from './launch-settings.js';
 import { letBrowserPaint } from './loading-frame.js';
 

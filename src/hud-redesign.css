@@ -1,0 +1,1391 @@
+/* ==========================================================================
+   RANGE 60 · 对局内 HUD / UI 视觉升级
+   与启动页 launcher-redesign.css 共用同一套战术终端语言：
+   近黑底 + 细描边 + 琥珀主色 + 等宽微标签 + 窄体数字 + 直角切角。
+   仅覆盖对局 HUD、计分板、回放、暂停确认与结算，不改启动页/加载页。
+   ========================================================================== */
+
+#range {
+  --hud-ink: #e8efed;
+  --hud-ink2: #9badaf;
+  --hud-ink3: #64777b;
+  --hud-line: rgba(178, 203, 203, .18);
+  --hud-line2: rgba(178, 203, 203, .08);
+  --hud-amber: #f0b13e;
+  --hud-amber-soft: rgba(240, 177, 62, .12);
+  --hud-lime: #c9fa76;
+  --hud-red: #e04a38;
+  --hud-blue: #4aa3ff;
+  --hud-display: "Arial Narrow", "Barlow Condensed", "Oswald", sans-serif;
+  --hud-body: "Barlow", "Inter", "Microsoft YaHei", sans-serif;
+  --hud-cn: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  --hud-mono: Consolas, "JetBrains Mono", monospace;
+  --hud-ease: cubic-bezier(.2, .75, .2, 1);
+  --hud-glass: linear-gradient(160deg, rgba(11, 19, 22, .84), rgba(6, 11, 13, .66));
+  --hud-glass-solid: linear-gradient(160deg, rgba(11, 19, 22, .96), rgba(5, 10, 12, .97));
+  --hud-shadow: 0 18px 50px rgba(0, 0, 0, .46);
+}
+
+/* ---------- 基础排版 ---------- */
+#range .hud,
+#range #battle-hud,
+#range #settlement,
+#range #overlay {
+  font-family: var(--hud-body);
+}
+#range .hud,
+#range #battle-hud { text-shadow: 0 1px 4px rgba(0, 0, 0, .68); }
+#range .hud strong,
+#range #battle-hud strong { font-variant-numeric: tabular-nums; }
+#range .hud kbd,
+#range #battle-hud kbd,
+#range #settlement kbd {
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  line-height: 1.5;
+  border: 1px solid var(--hud-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--hud-ink2);
+  padding: 1px 4px;
+}
+
+/* ---------- 训练：品牌标识与顶部读数 ---------- */
+#range .identity {
+  top: 26px;
+  left: 30px;
+  font-family: var(--hud-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .28em;
+  color: var(--hud-ink2);
+  text-transform: uppercase;
+}
+#range .identity span {
+  width: 7px;
+  height: 7px;
+  margin-right: 10px;
+  background: var(--hud-amber);
+  transform: rotate(45deg) translateY(-1px);
+  box-shadow: 0 0 10px rgba(240, 177, 62, .55);
+}
+
+#range .stats {
+  top: 18px;
+  display: flex;
+  padding: 0;
+  background: rgba(4, 9, 11, .5);
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 0;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+#range .stats div {
+  position: relative;
+  width: auto;
+  min-width: 116px;
+  padding: 5px 20px 8px;
+  text-align: center;
+}
+#range .stats div + div { border-left: 1px solid var(--hud-line2); }
+#range .stats div::after {
+  content: "";
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--hud-amber), transparent);
+  opacity: .5;
+}
+#range .stats span {
+  display: block;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: .24em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .stats strong {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--hud-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: .04em;
+  color: var(--hud-ink);
+  text-shadow: none;
+}
+#range #timer { color: var(--hud-amber); }
+#range #score { color: var(--hud-ink); }
+
+/* ---------- 弹药 / 投掷物 ---------- */
+#range .ammo {
+  right: 44px;
+  bottom: 34px;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: end;
+  align-items: baseline;
+  column-gap: 8px;
+  min-width: 0;
+  padding: 0;
+  text-align: right;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, .7);
+}
+#range .ammo > span {
+  grid-column: 1 / -1;
+  justify-self: end;
+  display: block;
+  font-family: var(--hud-cn);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .06em;
+  color: var(--hud-ink2);
+}
+#range .ammo > span::before {
+  content: "AMMO / 弹药";
+  display: block;
+  margin-bottom: 5px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: .22em;
+  color: var(--hud-amber);
+  text-transform: uppercase;
+}
+#range .ammo strong {
+  grid-column: 1;
+  font-family: var(--hud-display);
+  font-size: 76px;
+  font-weight: 600;
+  line-height: .8;
+  letter-spacing: -.01em;
+  color: var(--hud-ink);
+  text-shadow: 0 3px 22px rgba(0, 0, 0, .55);
+}
+#range .ammo small {
+  grid-column: 2;
+  font-family: var(--hud-display);
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  color: var(--hud-ink3);
+}
+#range #ammo-mode {
+  grid-column: 1 / -1;
+  justify-self: end;
+  margin-top: 9px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: .18em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range #ammo-mode::before {
+  content: "MODE / ";
+  color: var(--hud-ink3);
+  opacity: .7;
+}
+#range #reload-hint {
+  grid-column: 1 / -1;
+  justify-self: end;
+  margin-top: 7px;
+  padding: 2px 7px;
+  border: 1px solid rgba(240, 177, 62, .4);
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .16em;
+  color: var(--hud-amber);
+  background: rgba(240, 177, 62, .08);
+}
+#range .ammo.low-ammo strong { color: #ff9d82; }
+#range .ammo.low-ammo > span::before { color: var(--hud-red); }
+
+#range .throwables {
+  right: 44px;
+  bottom: 190px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-family: var(--hud-cn);
+  font-size: 10px;
+  color: var(--hud-ink2);
+}
+#range .throwables span {
+  min-width: 22px;
+  padding: 2px 5px;
+  text-align: center;
+  border: 1px solid var(--hud-line);
+  border-radius: 0;
+  background: rgba(4, 9, 11, .5);
+  color: var(--hud-amber);
+  font-family: var(--hud-mono);
+  font-size: 9px;
+  line-height: 1.4;
+}
+#range .throwables b { font-weight: 400; letter-spacing: .04em; }
+#range .throwables small {
+  margin-left: 0;
+  font-family: var(--hud-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--hud-ink);
+  letter-spacing: .04em;
+}
+#range .throwables i {
+  margin-left: 2px;
+  font-style: normal;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .12em;
+  color: var(--hud-ink3);
+}
+
+/* ---------- 撤离 / 任务面板 ---------- */
+#range #objective-card {
+  top: 24px;
+  left: 30px;
+  width: min(336px, calc(100vw - 60px));
+  max-width: none;
+  padding: 14px 16px 13px;
+  background: linear-gradient(100deg, rgba(9, 16, 19, .92), rgba(9, 16, 19, .5));
+  border: 0;
+  border-left: 2px solid var(--hud-amber);
+  border-radius: 0;
+  box-shadow: var(--hud-shadow);
+  backdrop-filter: blur(10px) saturate(1.05);
+  -webkit-backdrop-filter: blur(10px) saturate(1.05);
+}
+#range #objective-card::after {
+  content: "";
+  display: block !important;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  border-right: 1px solid rgba(240, 177, 62, .55);
+  border-bottom: 1px solid rgba(240, 177, 62, .55);
+  pointer-events: none;
+}
+#range .operation-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .16em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .operation-meta span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--hud-amber);
+}
+#range .operation-meta span:first-child::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  flex: none;
+  background: var(--hud-amber);
+  animation: hud-blink 1.5s steps(2, end) infinite;
+}
+@keyframes hud-blink { 50% { opacity: .2; } }
+#range #mission-task {
+  margin: 9px 0 5px;
+  font-family: var(--hud-cn);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: .01em;
+  color: var(--hud-ink);
+}
+#range #mission-hint {
+  font-family: var(--hud-cn);
+  font-size: 11px;
+  line-height: 1.7;
+  letter-spacing: .01em;
+  color: var(--hud-ink2);
+}
+#range .route-key {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hud-line2);
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .16em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range #extract-meter {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin: 9px 0 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: rgba(255, 255, 255, .1);
+  accent-color: var(--hud-amber);
+}
+#range #extract-meter::-webkit-progress-bar { background: rgba(255, 255, 255, .1); }
+#range #extract-meter::-webkit-progress-value {
+  background: linear-gradient(90deg, rgba(240, 177, 62, .35), var(--hud-amber));
+  box-shadow: 0 0 10px rgba(240, 177, 62, .55);
+}
+#range #extract-meter::-moz-progress-bar {
+  background: linear-gradient(90deg, rgba(240, 177, 62, .35), var(--hud-amber));
+}
+
+#range #mission-map {
+  top: 24px;
+  right: 30px;
+  width: min(30vw, 320px);
+  padding: 12px 13px 11px;
+  background: var(--hud-glass);
+  border: 0;
+  border-top: 1px solid rgba(240, 177, 62, .55);
+  border-right: 1px solid var(--hud-line2);
+  border-radius: 0;
+  box-shadow: var(--hud-shadow);
+  backdrop-filter: blur(12px) saturate(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(1.05);
+}
+#range .map-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .2em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .map-heading span:first-child { color: var(--hud-amber); }
+#range #mission-map canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 9px 0 8px;
+  background: #091317;
+  border: 1px solid var(--hud-line2);
+}
+#range .map-legend {
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .08em;
+  color: var(--hud-ink3);
+}
+
+#range #mission-marker { color: var(--signal, var(--hud-amber)); }
+#range #mission-marker i {
+  width: 11px;
+  height: 11px;
+  background: rgba(8, 15, 18, .75);
+  border-width: 1px;
+  box-shadow: 0 0 12px color-mix(in srgb, currentColor 45%, transparent);
+}
+#range #mission-marker span {
+  padding: 4px 9px;
+  background: rgba(6, 12, 14, .86);
+  border: 1px solid color-mix(in srgb, currentColor 36%, transparent);
+  border-bottom: 1px solid currentColor;
+  border-radius: 0;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+
+#range #supply-hint {
+  bottom: 20%;
+  padding: 6px 12px;
+  background: rgba(5, 11, 13, .86);
+  border-left: 2px solid var(--hud-amber);
+  font-family: var(--hud-cn);
+  font-size: 10px;
+  letter-spacing: .06em;
+  color: var(--hud-ink2);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+}
+#range #mission-feedback {
+  top: 59%;
+  font-family: var(--hud-display);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: .18em;
+  color: var(--hud-amber);
+  text-transform: uppercase;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, .75), 0 0 26px rgba(240, 177, 62, .28);
+}
+
+/* ---------- 生命 / 护甲 ---------- */
+#range #mission-vitals {
+  bottom: 34px;
+  left: 30px;
+  display: grid;
+  gap: 9px;
+  width: 272px;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+#range #mission-vitals div {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  font-size: inherit;
+}
+#range #mission-vitals div + div { margin-top: 0; }
+#range #mission-vitals span {
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .16em;
+  color: var(--hud-ink3);
+}
+#range #mission-vitals strong {
+  grid-column: 3;
+  font-family: var(--hud-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: .9;
+  text-align: right;
+  color: var(--hud-ink);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .65);
+}
+#range #mission-vitals div:nth-child(2) strong { color: #a8d0ff; }
+#range #mission-vitals meter,
+#range .battle-health meter {
+  grid-column: 2;
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: rgba(255, 255, 255, .1);
+}
+#range #mission-vitals meter::-webkit-meter-bar,
+#range .battle-health meter::-webkit-meter-bar {
+  background: rgba(255, 255, 255, .1);
+  border: 0;
+  border-radius: 0;
+}
+#range #mission-vitals meter::-webkit-meter-optimum-value,
+#range #mission-vitals meter::-webkit-meter-suboptimum-value,
+#range #mission-vitals meter::-webkit-meter-even-less-good-value,
+#range .battle-health meter::-webkit-meter-optimum-value,
+#range .battle-health meter::-webkit-meter-suboptimum-value,
+#range .battle-health meter::-webkit-meter-even-less-good-value {
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, var(--hud-lime) 0 14px, rgba(4, 9, 11, .66) 14px 17px);
+}
+#range #health-bar::-webkit-meter-optimum-value { background: repeating-linear-gradient(90deg, var(--hud-lime) 0 14px, rgba(4, 9, 11, .66) 14px 17px); }
+#range #armor-bar::-webkit-meter-optimum-value,
+#range .battle-health .armor meter::-webkit-meter-optimum-value {
+  background: repeating-linear-gradient(90deg, var(--hud-blue) 0 14px, rgba(4, 9, 11, .66) 14px 17px);
+  opacity: .82;
+}
+#range #mission-vitals meter::-moz-meter-bar,
+#range .battle-health meter::-moz-meter-bar {
+  background: repeating-linear-gradient(90deg, var(--hud-lime) 0 14px, rgba(4, 9, 11, .66) 14px 17px);
+}
+#range #armor-bar::-moz-meter-bar,
+#range .battle-health .armor meter::-moz-meter-bar {
+  background: repeating-linear-gradient(90deg, var(--hud-blue) 0 14px, rgba(4, 9, 11, .66) 14px 17px);
+}
+
+/* ---------- 新手教学 ---------- */
+#range #tutorial {
+  bottom: 118px;
+  width: min(460px, calc(100vw - 40px));
+  padding: 13px 16px 12px;
+  background: var(--hud-glass-solid);
+  border: 1px solid var(--hud-line2);
+  border-top: 1px solid var(--hud-amber);
+  border-left: 1px solid var(--hud-line2);
+  border-radius: 0;
+  color: var(--hud-ink2);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, .62);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+#range .tutorial-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .24em;
+  color: var(--hud-amber);
+  text-transform: uppercase;
+}
+#range .tutorial-head b { font-family: var(--hud-display); font-size: 12px; font-weight: 600; letter-spacing: .1em; color: var(--hud-ink2); }
+#range #tutorial p { margin: 8px 0 5px; font-family: var(--hud-cn); font-size: 13px; line-height: 1.65; color: var(--hud-ink); }
+#range #tutorial small { font-family: var(--hud-mono); font-size: 8px; letter-spacing: .12em; color: var(--hud-ink3); }
+
+/* ---------- 命中反馈 ---------- */
+#range #hit[data-result$="kill"] { color: #ffd48f; }
+#range #hit[data-result="weak"] { color: #ff6b5e; }
+#range #hit[data-result="weak-kill"] { color: var(--hud-amber); }
+
+/* ---------- 团队竞技：顶部比分与罗盘 ---------- */
+#range .battle-score {
+  top: 16px;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+  background: rgba(4, 9, 11, .55);
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .34);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+#range .battle-score .team {
+  min-width: 112px;
+  padding: 5px 18px 7px;
+  height: auto;
+  gap: 10px;
+}
+#range .battle-score .blue {
+  justify-content: flex-end;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid var(--hud-blue);
+}
+#range .battle-score .red {
+  justify-content: flex-start;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid var(--hud-red);
+}
+#range .battle-score .team small {
+  font-family: var(--hud-cn);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: .16em;
+  color: var(--hud-ink3);
+}
+#range .battle-score .team b,
+#range .battle-score .team strong {
+  min-width: 0;
+  font-family: var(--hud-display);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: .04em;
+  color: var(--hud-ink);
+  text-shadow: none;
+}
+#range .battle-score .blue b { color: #8fd0ff; }
+#range .battle-score .red strong { color: #ff9c8b; }
+#range .match-clock {
+  min-width: 104px;
+  padding: 5px 18px 7px;
+  background: rgba(255, 255, 255, .03);
+}
+#range .match-clock small {
+  font-family: var(--hud-mono);
+  font-size: 7px;
+  letter-spacing: .2em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .match-clock time {
+  font-family: var(--hud-mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: .08em;
+  color: var(--hud-ink);
+  text-shadow: none;
+}
+
+#range .battle-compass {
+  top: 68px;
+  width: min(430px, 46vw);
+  height: 30px;
+  border-bottom: 0;
+  color: var(--hud-ink2);
+  background: linear-gradient(180deg, rgba(3, 8, 10, .42), transparent);
+}
+#range .battle-compass::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 7px;
+  height: 8px;
+  opacity: .7;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .5) 0 1px, transparent 1px 26px);
+}
+#range .compass-strip span {
+  flex: 0 0 100px;
+  font-family: var(--hud-mono);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.6;
+  letter-spacing: .1em;
+  color: rgba(235, 245, 244, .5);
+}
+#range .compass-strip span.major { color: var(--hud-ink2); }
+#range .compass-strip span.cardinal { color: var(--hud-amber); font-size: 10px; }
+#range .battle-compass .compass-mark {
+  bottom: 0;
+  width: 0;
+  height: 0;
+  background: none;
+  border: 5px solid transparent;
+  border-top-color: var(--hud-amber);
+  border-bottom: 0;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 0 6px rgba(240, 177, 62, .6));
+}
+
+/* ---------- 团队竞技：雷达 / 小队 / 击杀信息 ---------- */
+#range .battle-radar {
+  top: 20px;
+  left: 30px;
+  width: clamp(102px, 12vw, 150px);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--hud-line2);
+  border-top: 1px solid rgba(240, 177, 62, .55);
+  border-radius: 0;
+  background: rgba(4, 10, 12, .62);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, .38);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+#range .battle-radar::before { border-color: rgba(240, 177, 62, .55); }
+#range .battle-radar canvas {
+  background:
+    repeating-linear-gradient(0deg, transparent 0 19px, rgba(240, 177, 62, .08) 19px 20px),
+    repeating-linear-gradient(90deg, transparent 0 19px, rgba(240, 177, 62, .08) 19px 20px),
+    #071014;
+}
+#range .battle-radar figcaption {
+  padding: 5px 8px;
+  border-top: 1px solid var(--hud-line2);
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: .16em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .battle-radar.scanning figcaption {
+  background: rgba(240, 177, 62, .12);
+  color: var(--hud-amber);
+}
+
+#range .battle-squad {
+  top: 210px;
+  left: 30px;
+  width: 190px;
+  display: grid;
+  gap: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+#range .battle-squad::before {
+  content: "小队 · SQUAD";
+  display: block;
+  margin-bottom: 5px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--hud-line2);
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .26em;
+  color: var(--hud-amber);
+}
+#range .squad-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px;
+  grid-template-rows: 4px 2px;
+  align-items: center;
+  gap: 3px 9px;
+  height: 27px;
+  font-size: 10px;
+  color: var(--hud-ink2);
+}
+#range .squad-row span {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--hud-cn);
+  font-size: 10px;
+  letter-spacing: .04em;
+  color: var(--hud-ink2);
+}
+#range .squad-row i {
+  grid-column: 2;
+  grid-row: 1;
+  height: 3px;
+  background: rgba(255, 255, 255, .1);
+  border-radius: 0;
+  overflow: hidden;
+}
+#range .squad-row i b { display: block; height: 100%; background: var(--hud-lime); opacity: .85; }
+#range .squad-row em {
+  grid-column: 2;
+  grid-row: 2;
+  height: 2px;
+  background: var(--hud-blue);
+  border-radius: 0;
+  opacity: .6;
+}
+#range .squad-row.down { opacity: .3; }
+
+#range .battle-feed {
+  top: 78px;
+  right: 30px;
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#range .battle-feed div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 10px;
+  background: linear-gradient(90deg, rgba(3, 8, 10, .1), rgba(3, 8, 10, .82));
+  border: 0;
+  border-right: 2px solid var(--hud-line);
+  font-family: var(--hud-cn);
+  font-size: 10.5px;
+  letter-spacing: .02em;
+  color: var(--hud-ink2);
+  opacity: .58;
+}
+#range .battle-feed div:first-child { opacity: 1; border-right-color: var(--hud-amber); }
+#range .battle-feed b { font-family: var(--hud-cn); font-size: 10.5px; font-weight: 700; }
+#range .battle-feed b.blue { color: #8fd0ff; }
+#range .battle-feed b.red { color: #ff9c8b; }
+#range .battle-feed small {
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .06em;
+  color: var(--hud-ink3);
+}
+#range .battle-feed .personal {
+  border-right-color: var(--hud-amber);
+  background: linear-gradient(90deg, rgba(240, 177, 62, .1), rgba(3, 8, 10, .88));
+}
+#range .battle-feed .grenade { border-right-color: #ff8a4d; }
+
+/* ---------- 团队竞技：生命 / 状态 ---------- */
+#range .battle-health {
+  bottom: 94px;
+  left: 30px;
+  width: 258px;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+#range .battle-health label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 3px 8px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .16em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .battle-health label + label { margin-top: 7px; }
+#range .battle-health b {
+  font-family: var(--hud-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: .9;
+  color: var(--hud-ink);
+}
+#range .battle-health .armor b { color: #a8d0ff; }
+#range .battle-health meter { grid-column: 1 / -1; }
+#range .battle-health.critical label:first-child b { color: #ff9d82; }
+#range .battle-health.armor-broken .armor b { color: #ff9d82; }
+
+#range .battle-status {
+  bottom: 30px;
+  left: 30px;
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  max-width: none;
+  padding: 0 0 3px;
+  background: linear-gradient(90deg, rgba(3, 8, 10, .55), transparent);
+  border: 0;
+  border-left: 2px solid var(--hud-amber);
+  box-shadow: none;
+  color: var(--hud-ink3);
+}
+#range .battle-status span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-left: 12px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .14em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .battle-status b {
+  margin-left: 0;
+  font-family: var(--hud-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--hud-ink);
+}
+#range .battle-status em {
+  font-family: var(--hud-cn);
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: .1em;
+  color: var(--hud-amber);
+}
+#range .battle-status em:empty { display: none; }
+
+/* ---------- 团队竞技：热点目标 ---------- */
+#range .battle-objective {
+  top: 102px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 214px;
+  padding: 8px 14px 9px 10px;
+  background: linear-gradient(100deg, rgba(9, 16, 19, .92), rgba(9, 16, 19, .48));
+  border: 0;
+  border-left: 2px solid var(--hud-amber);
+  color: var(--hud-ink);
+  box-shadow: var(--hud-shadow);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+#range .battle-objective > b {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--signal);
+  color: var(--signal);
+  font-family: var(--hud-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+}
+#range .battle-objective strong {
+  font-family: var(--hud-cn);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+#range .battle-objective small {
+  margin-top: 2px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .1em;
+  color: var(--signal);
+}
+#range .battle-objective time {
+  margin-left: auto;
+  align-self: flex-start;
+  font-family: var(--hud-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: .06em;
+  color: var(--hud-ink2);
+}
+#range .battle-objective i { height: 2px; background: var(--signal); opacity: .85; }
+
+/* ---------- 团队竞技：计分板 ---------- */
+#range .battle-board {
+  z-index: 5;
+  width: min(1040px, 94vw);
+  max-height: min(88vh, 900px);
+  padding: 22px 24px 24px;
+  overflow: auto;
+  background: var(--hud-glass-solid);
+  border: 1px solid var(--hud-line2);
+  border-top: 1px solid var(--hud-amber);
+  border-radius: 0;
+  box-shadow: 0 40px 120px rgba(0, 0, 0, .7);
+  backdrop-filter: blur(20px) saturate(1.1);
+  -webkit-backdrop-filter: blur(20px) saturate(1.1);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(240, 177, 62, .35) transparent;
+}
+#range .battle-board::after { display: none !important; }
+#range .battle-board h2 {
+  margin: 0 0 15px;
+  font-family: var(--hud-cn);
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: .01em;
+  color: var(--hud-ink);
+}
+#range .battle-board h2::before {
+  content: "SCOREBOARD / 战场计分";
+  display: block;
+  margin-bottom: 7px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: .26em;
+  color: var(--hud-amber);
+  text-transform: uppercase;
+}
+#range .board-columns table {
+  background: rgba(8, 15, 18, .66);
+  border-top: 2px solid var(--hud-blue);
+}
+#range .board-columns table[data-team="red"] {
+  background: rgba(22, 11, 13, .5);
+  border-top-color: var(--hud-red);
+}
+#range .board-columns th {
+  font-family: var(--hud-mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: .11em;
+  color: var(--hud-ink3);
+  text-transform: uppercase;
+}
+#range .board-columns td {
+  font-family: var(--hud-cn);
+  font-size: 12px;
+  color: var(--hud-ink2);
+  border-color: var(--hud-line2);
+}
+#range .board-columns td:first-child {
+  font-family: var(--hud-cn);
+  font-weight: 600;
+  color: var(--hud-ink);
+}
+#range .battle-board .board-columns tr.my-score td {
+  background: rgba(240, 177, 62, .16);
+  color: var(--hud-ink);
+  font-weight: 700;
+  border-color: transparent;
+}
+#range .battle-board .board-columns tr.my-score td:first-child { color: var(--hud-amber); }
+#range .battle-board .board-columns tbody tr:nth-child(odd) td { background-color: rgba(143, 168, 177, .04); }
+#range .battle-board .board-columns tr.my-score td { background-color: rgba(240, 177, 62, .16); }
+#range #battle-hud:has(.battle-board:not([hidden])) .battle-radar,
+#range #battle-hud:has(.battle-board:not([hidden])) .battle-squad,
+#range #battle-hud:has(.battle-board:not([hidden])) .battle-feed,
+#range #battle-hud:has(.battle-board:not([hidden])) .battle-keys {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- 团队竞技：提示 / 播报 / 拾取 ---------- */
+#range .battle-keys {
+  bottom: 24px;
+  font-family: var(--hud-mono);
+  font-size: 10px;
+  letter-spacing: .08em;
+  color: var(--hud-ink3);
+}
+#range .battle-keys p {
+  padding: 4px 9px;
+  background: rgba(5, 11, 13, .7);
+  border: 1px solid var(--hud-line2);
+}
+#range .battle-keys kbd { color: var(--hud-amber); font-weight: 400; }
+#range .battle-keys dl {
+  padding: 14px 18px;
+  background: var(--hud-glass-solid);
+  border: 1px solid var(--hud-line2);
+  border-top: 1px solid var(--hud-amber);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .6);
+}
+#range .battle-keys dt {
+  font-family: var(--hud-mono);
+  font-size: 9px;
+  letter-spacing: .06em;
+  color: var(--hud-amber);
+}
+#range .battle-keys dd {
+  font-family: var(--hud-cn);
+  font-size: 10px;
+  color: var(--hud-ink2);
+}
+
+#range .battle-callout {
+  bottom: 96px;
+  padding: 6px 12px;
+  background: rgba(5, 11, 13, .84);
+  border-left: 2px solid var(--hud-amber);
+  font-family: var(--hud-cn);
+  font-size: 11px;
+  letter-spacing: .06em;
+  color: var(--hud-ink2);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .4);
+}
+
+#range .battle-pickup {
+  position: absolute;
+  left: 50%;
+  bottom: 20%;
+  transform: translateX(-50%);
+  padding: 7px 13px;
+  background: rgba(5, 11, 13, .86);
+  border-left: 2px solid var(--hud-amber);
+  font-family: var(--hud-cn);
+  font-size: 11px;
+  letter-spacing: .06em;
+  color: var(--hud-ink2);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .45);
+  white-space: nowrap;
+}
+#range .battle-pickup[hidden] { display: none; }
+
+#range .battle-countdown {
+  font-family: var(--hud-display);
+  font-size: clamp(58px, 9vw, 112px);
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: var(--hud-ink);
+  text-shadow: 0 0 30px rgba(240, 177, 62, .35), 0 4px 30px rgba(0, 0, 0, .8);
+}
+#range .battle-countdown::before {
+  content: "MATCH START / 比赛开始";
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--hud-mono);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: .3em;
+  text-align: center;
+  color: var(--hud-amber);
+}
+
+#range .battle-awards {
+  left: calc(50% + 38px);
+  bottom: 46%;
+  gap: 3px;
+}
+#range .battle-awards div {
+  padding: 3px 14px 3px 8px;
+  background: linear-gradient(90deg, rgba(240, 177, 62, .14), transparent);
+  font-family: var(--hud-cn);
+}
+#range .battle-awards b {
+  font-family: var(--hud-display);
+  font-style: normal;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+#range .battle-awards span { font-family: var(--hud-cn); font-size: 11px; font-weight: 500; letter-spacing: .04em; }
+
+/* ---------- 回放 / 击杀回放 ---------- */
+#range .battle-viewer.full {
+  padding: 14px;
+  background: var(--hud-glass-solid);
+  border: 1px solid var(--hud-line2);
+  border-top: 1px solid var(--hud-amber);
+  border-radius: 0;
+  box-shadow: 0 40px 110px rgba(0, 0, 0, .7);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+#range .battle-viewer header {
+  padding: 2px 0 10px;
+  font-family: var(--hud-cn);
+  font-size: 12px;
+  letter-spacing: .1em;
+  color: var(--hud-ink2);
+}
+#range .battle-viewer.full header::before {
+  content: "REPLAY / 战术回放";
+  display: block;
+  margin-bottom: 5px;
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .26em;
+  color: var(--hud-amber);
+}
+#range .battle-viewer.full canvas {
+  background: #071014;
+  border: 1px solid var(--hud-line2);
+}
+#range .battle-viewer footer { gap: 8px; margin-top: 10px; }
+#range .battle-viewer footer button {
+  min-height: 32px;
+  padding: 4px 12px;
+  background: transparent;
+  border: 1px solid var(--hud-line);
+  border-radius: 0;
+  font-family: var(--hud-cn);
+  font-size: 10px;
+  letter-spacing: .12em;
+  color: var(--hud-ink2);
+  box-shadow: none;
+}
+#range .battle-viewer footer button:hover {
+  border-color: var(--hud-amber);
+  color: var(--hud-amber);
+  background: transparent;
+}
+#range .killcam .respawn-loadout {
+  border-left: 2px solid var(--hud-amber);
+  background: rgba(6, 12, 14, .92);
+}
+#range .killcam .respawn-loadout legend {
+  background: rgba(6, 12, 14, .92);
+  font-family: var(--hud-mono);
+  font-size: 8px;
+  letter-spacing: .2em;
+  color: var(--hud-amber);
+  text-transform: uppercase;
+}
+#range .killcam .respawn-loadout button {
+  background: rgba(10, 18, 21, .8);
+  border: 1px solid var(--hud-line2);
+  border-radius: 0;
+  font-family: var(--hud-cn);
+  font-size: 10px;
+  letter-spacing: .06em;
+  color: var(--hud-ink2);
+}
+#range .killcam .respawn-loadout button[aria-pressed="true"] {
+  background: var(--hud-amber);
+  border-color: var(--hud-amber);
+  color: #080c0d;
+}
+
+/* ---------- 暂停 / 退出确认 ---------- */
+#range #overlay .exit-confirm {
+  background: rgba(2, 5, 6, .86);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+#range #overlay .exit-confirm .confirm-panel {
+  width: min(100%, 460px);
+  padding: 26px 28px 22px;
+  background: linear-gradient(160deg, rgba(24, 14, 15, .96), rgba(6, 9, 10, .97));
+  border: 1px solid var(--hud-line);
+  border-top: 1px solid var(--hud-red);
+  border-left: 1px solid var(--hud-line2);
+  border-radius: 0;
+  box-shadow: 0 34px 100px rgba(0, 0, 0, .7);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+}
+#range #exit-confirm h1 {
+  margin: 0 0 10px;
+  font-family: var(--hud-cn);
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 900;
+  letter-spacing: -.01em;
+  color: var(--hud-ink);
+}
+#range #exit-confirm p {
+  margin: 0 0 18px;
+  font-family: var(--hud-cn);
+  font-size: 11px;
+  line-height: 1.85;
+  letter-spacing: .02em;
+  color: var(--hud-ink2);
+}
+#range #exit-confirm .menu-actions { margin-bottom: 0; }
+#range #exit-cancel {
+  background: transparent;
+  border: 1px solid var(--hud-line);
+  border-radius: 0;
+  font-family: var(--hud-cn);
+  font-size: 10px;
+  letter-spacing: .14em;
+  color: var(--hud-ink2);
+}
+#range #exit-cancel:hover { border-color: var(--hud-amber); color: var(--hud-amber); background: transparent; }
+#range #exit-accept {
+  background: var(--hud-red);
+  border: 0;
+  border-radius: 0;
+  font-family: var(--hud-cn);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .2em;
+  color: #120607;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+#range #exit-accept:hover { background: #f16a57; }
+
+/* ---------- 键盘焦点：沿用菜单的琥珀描边 ---------- */
+#range #overlay button:focus-visible,
+#range #overlay a:focus-visible,
+#range #settlement button:focus-visible,
+#range #settlement a:focus-visible,
+#range .battle-viewer button:focus-visible {
+  outline: 1px solid var(--hud-amber);
+  outline-offset: 2px;
+}
+
+/* ---------- 结算：统一到启动页主色 ---------- */
+#range #settlement[data-tone="win"] {
+  --st-accent: #f0b13e;
+  --st-accent-soft: rgba(240, 177, 62, .12);
+  --st-glow: rgba(240, 177, 62, .3);
+  --st-watermark: rgba(240, 177, 62, .16);
+  --st-title: #fff8ec;
+  --st-title-2: #d6c3a2;
+  --st-panel: linear-gradient(158deg, rgba(20, 22, 17, .95), rgba(6, 10, 12, .97));
+}
+#range #settlement[data-tone="team-blue"] {
+  --st-accent: #5aa7e8;
+  --st-accent-soft: rgba(90, 167, 232, .12);
+  --st-glow: rgba(90, 167, 232, .3);
+  --st-watermark: rgba(90, 167, 232, .18);
+  --st-title: #f2faff;
+  --st-title-2: #a9c9db;
+  --st-panel: linear-gradient(158deg, rgba(14, 23, 30, .96), rgba(5, 10, 14, .97));
+}
+#range #settlement[data-tone="defeat"] {
+  --st-accent: #e04a38;
+  --st-accent-soft: rgba(224, 74, 56, .12);
+  --st-glow: rgba(224, 74, 56, .3);
+  --st-watermark: rgba(224, 74, 56, .16);
+  --st-title: #fff1ee;
+  --st-title-2: #d9b0a9;
+  --st-panel: linear-gradient(158deg, rgba(29, 18, 19, .96), rgba(8, 7, 8, .97));
+}
+#range #settlement[data-tone="draw"] {
+  --st-accent: #b9c6c2;
+  --st-accent-soft: rgba(185, 198, 194, .1);
+  --st-glow: rgba(185, 198, 194, .22);
+  --st-watermark: rgba(185, 198, 194, .14);
+}
+#range #settlement .panel {
+  border-top-color: var(--st-accent);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+#range #settlement .settle-kicker { letter-spacing: .28em; }
+#range #settlement #settlement-title { letter-spacing: -.005em; }
+#range #settlement .settle-grade { background: linear-gradient(160deg, var(--st-accent-soft), transparent 80%); }
+#range #settlement .settle-foot { border-top: 1px solid var(--st-line-soft); padding-top: 10px; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 900px) {
+  #range .battle-radar { width: 104px; }
+  #range .battle-squad { width: 164px; }
+  #range .battle-feed { max-width: 46vw; }
+  #range .battle-health { width: 220px; }
+}
+
+@media (max-width: 760px) {
+  #range .identity { top: 18px; left: 18px; font-size: 11px; }
+  #range .stats { top: 12px; }
+  #range .stats div { min-width: 92px; padding: 4px 12px 7px; }
+  #range .stats span { font-size: 7px; letter-spacing: .18em; }
+  #range .stats strong { font-size: 22px; }
+  #range .ammo { right: 18px; bottom: 18px; }
+  #range .ammo strong { font-size: 54px; }
+  #range .ammo small { font-size: 15px; }
+  #range .ammo > span { font-size: 10px; }
+  #range .ammo > span::before { font-size: 7px; letter-spacing: .18em; }
+  #range .throwables { right: 18px; bottom: 146px; }
+  #range #objective-card { top: 14px; left: 14px; width: calc(100vw - 28px); padding: 12px 13px 11px; }
+  #range #mission-task { font-size: 15px; }
+  #range #mission-map { top: 152px; right: 14px; width: min(62vw, 236px); }
+  #range #mission-vitals { left: 18px; bottom: 18px; width: 210px; gap: 7px; }
+  #range #mission-vitals strong { font-size: 21px; }
+  #range #mission-vitals div { grid-template-columns: 32px minmax(0, 1fr) 36px; gap: 7px; }
+  #range #supply-hint { bottom: 24%; font-size: 9px; }
+  #range #mission-feedback { font-size: 20px; letter-spacing: .14em; }
+  #range #tutorial { bottom: 132px; }
+
+  #range .battle-score { top: 10px; }
+  #range .battle-score .team { min-width: 76px; padding: 4px 10px 6px; gap: 6px; }
+  #range .battle-score .team b,
+  #range .battle-score .team strong { font-size: 20px; }
+  #range .battle-score .team small { font-size: 8px; letter-spacing: .1em; }
+  #range .match-clock { min-width: 76px; padding: 4px 10px 6px; }
+  #range .battle-compass { top: 58px; width: 82vw; height: 26px; }
+  #range .battle-radar { top: 62px; left: 14px; width: 84px; }
+  #range .battle-squad { top: 158px; left: 14px; width: 146px; }
+  #range .battle-feed { top: 62px; right: 14px; max-width: 50vw; }
+  #range .battle-feed div { padding: 4px 8px; font-size: 9.5px; }
+  #range .battle-feed b { font-size: 9.5px; }
+  #range .battle-health { bottom: 84px; left: 14px; width: 190px; }
+  #range .battle-health b { font-size: 21px; }
+  #range .battle-status { bottom: 16px; left: 14px; gap: 10px; }
+  #range .battle-status span { padding-left: 8px; gap: 4px; font-size: 7px; }
+  #range .battle-status b { font-size: 16px; }
+  #range .battle-keys { bottom: 72px; left: auto; right: 14px; transform: none; }
+  #range .battle-keys dl { left: auto; right: 0; transform: none; }
+  #range .battle-objective { top: 90px; min-width: 0; max-width: calc(100vw - 24px); padding: 6px 10px; }
+  #range .battle-board { width: 96vw; padding: 14px 12px 16px; }
+  #range .battle-board h2 { font-size: 17px; }
+  #range .board-columns { grid-template-columns: 1fr; }
+  #range .battle-awards { left: calc(50% + 12px); bottom: 42%; }
+  #range .battle-awards b { font-size: 18px; }
+  #range #settlement .settle-foot { display: none; }
+}
+
+@media (max-height: 820px) and (min-width: 761px) {
+  #range .stats { top: 12px; }
+  #range .battle-score { top: 12px; }
+  #range .battle-compass { top: 60px; }
+  #range .battle-radar { top: 14px; width: clamp(92px, 10vw, 128px); }
+  #range .battle-squad { top: 184px; }
+  #range .battle-feed { top: 66px; }
+  #range #objective-card { top: 16px; padding: 11px 14px 10px; }
+  #range #mission-map { top: 16px; }
+  #range #mission-task { font-size: 15px; margin: 7px 0 4px; }
+  #range #mission-hint { font-size: 10px; }
+  #range .ammo { bottom: 22px; }
+  #range .ammo strong { font-size: 58px; }
+  #range .throwables { bottom: 172px; }
+  #range #mission-vitals { bottom: 22px; }
+  #range .battle-health { bottom: 82px; }
+  #range .battle-status { bottom: 20px; }
+  #range #tutorial { bottom: 96px; }
+}
+
+@media (max-height: 660px) {
+  #range .battle-squad { display: none; }
+  #range .battle-radar { width: 84px; }
+  #range .ammo strong { font-size: 48px; }
+  #range #mission-vitals { gap: 5px; }
+  #range #mission-vitals strong { font-size: 20px; }
+}

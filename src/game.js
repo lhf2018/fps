@@ -39,6 +39,7 @@ import {
   assignKeybind, keybindActions, keybindDefaults, keyLabel, readKeybinds, saveKeybinds,
 } from './keybinds.js';
 import { levelColors, profileSummary, unlockedCrosshair } from './progression.js';
+import { nextSniperScope, sniperFov, sniperLookScale, sniperScopeLabel } from './sniper-scope.js';
 
 const range = document.querySelector('#range');
 const overlay = document.querySelector('#overlay');
@@ -99,6 +100,9 @@ const switchDuration = 390;
 const stowDuration = 165;
 const debugEnabled = import.meta.env.DEV && new URLSearchParams(location.search).has('debug');
 const crosshair = document.querySelector('#crosshair');
+const scopeView = document.querySelector('#scope-view');
+const scopeMag = scopeView?.querySelector('.scope-mag');
+const scopeHint = scopeView?.querySelector('.scope-hint');
 const standingHeight = world.eye;
 const crouchingHeight = world.crouchEye;
 const jumpSpeed = 5.2;
@@ -424,13 +428,33 @@ export async function startGame(settings, progress) {
   let renderKillerView;
   let nextMissionWeapon = '';
   let deathTransition = null;
+  // Death releases pointer lock so the respawn loadout can be clicked. The
+  // flag tells pointerlockchange that this unlock is deliberate, not the pause
+  // menu's "lock was lost" path.
+  let loadoutCursorUnlocked = false;
   // Incremented on every death and every skip, so a killcam scheduled for one
   // death can never open after the player already skipped it.
   let deathSequence = 0;
   const sampleFall = firstPersonFall.sampler();
   const fallFrame = [];
+  function releasePointerForLoadout() {
+    if (document.pointerLockElement !== canvas) return;
+    loadoutCursorUnlocked = true;
+    document.exitPointerLock();
+  }
+  function resumePointerLockFromGesture() {
+    if (state !== 'playing' || document.pointerLockElement === canvas) return;
+    try {
+      const pending = canvas.requestPointerLock();
+      pending?.catch?.(() => {});
+    } catch { /* The click-to-resume hint remains as a fallback. */ }
+  }
   function beginDeath(clip, side) {
     clearControls();
+    // The respawn picker lives under the mouse cursor. Holding pointer lock
+    // hides it and routes every click to the canvas, which made the cards
+    // impossible to choose by mouse.
+    releasePointerForLoadout();
     deathSequence++;
     throwAction = null;
     cancelThrow();
@@ -622,7 +646,18 @@ export async function startGame(settings, progress) {
         }
         if (e.actor === 0 && (e.type === 'kill' || e.type === 'assist')) {
           battleHud.award(e, battle.match.actors[e.target]);
-          if (e.type === 'kill') playSound('frontline-kill', .95, 0, 1 + Math.min(4, e.value.chain - 1) * .10);
+          if (e.type === 'kill') {
+            const value = e.value ?? {};
+            const chain = Math.max(1, value.chain ?? 1);
+            const pitch = 1 + Math.min(4, chain - 1) * .09;
+            playSound('frontline-kill', .70, 0, pitch);
+            // Layered signature stingers give each kill class its own read:
+            // clean kill, skull-snap headshot, rising multikill, frag blast.
+            const sting = value.grenade ? 'kill-grenade'
+              : chain > 1 ? 'kill-multikill'
+              : value.head ? 'kill-head' : 'kill-normal';
+            playSound(sting, sting === 'kill-head' ? .5 : .62, 0, chain > 1 ? 1 + Math.min(.24, (chain - 2) * .05) : 1);
+          }
         }
         if (e.type === 'shot' && e.actor !== 0 && !battleHud.watchingKillcam) {
           const source = battle.match.actors[e.actor];
@@ -737,6 +772,9 @@ export async function startGame(settings, progress) {
   let fireHeld = false;
   let firePressed = false;
   let aimHeld = false;
+  let rightHeld = false;
+  let sniperScope = 0; // 0 = hip, 2 = 2x optic, 4 = 4x optic. Never 6x.
+  let scopeZoom = 1;
   let aim = 0;
   const aimedPosition = new THREE.Vector3();
   let hitUntil = 0;
@@ -746,6 +784,9 @@ export async function startGame(settings, progress) {
   let flashStarted = -Infinity;
   let kickVelocity = 0;
   let burstHeat = 0, burstShots = 0, bufferedTriggerUntil = 0;
+  // Six barrels take time to accelerate; the motor coasts down after the
+  // trigger is released. This value also drives the rotor and the motion blur.
+  let gatlingSpin = 0, gatlingMotorWasLive = false, gatlingLatchUntil = 0;
   const throwableOrder = ['frag', 'smoke', 'flash'];
   // One of each per life. Respawn refills all three (see onSpawn and beginDeath).
   const throwableCounts = { frag: 1, smoke: 1, flash: 1 };
@@ -810,6 +851,52 @@ let shellsInserted = 0;
       }
     }
     playSound(name, gain);
+  }
+
+  let scopePulseTimer = 0;
+  function resetSniperScope() {
+    sniperScope = 0;
+    aimHeld = false;
+    rightHeld = false;
+    delete range.dataset.scope;
+  }
+
+  function pulseScope() {
+    if (!scopeView) return;
+    scopeView.classList.remove('swap');
+    void scopeView.offsetWidth;
+    scopeView.classList.add('swap');
+    clearTimeout(scopePulseTimer);
+    scopePulseTimer = setTimeout(() => scopeView.classList.remove('swap'), 520);
+  }
+
+  // The AWM is a click-to-toggle optic rather than a hold-to-aim sight:
+  // 2x on the first press, 4x on the second, and back to the hip on the third.
+  function cycleSniperScope() {
+    if (weaponId !== 'l96' || state !== 'playing' || deathTransition || battleHud?.watchingKillcam) return false;
+    const next = nextSniperScope(sniperScope);
+    sniperScope = next;
+    if (next) {
+      aimHeld = true;
+      if (next === 4) {
+        playSound('scope-zoom', .55);
+        pulseScope();
+      }
+    } else {
+      aimHeld = false;
+    }
+    return true;
+  }
+
+  function updateScopeHud(scoped) {
+    if (!scopeView) return;
+    if (!scoped || !sniperScope) {
+      delete range.dataset.scope;
+      return;
+    }
+    range.dataset.scope = String(sniperScope);
+    writeText(scopeMag, sniperScopeLabel(sniperScope));
+    writeText(scopeHint, sniperScope >= 4 ? '右键退出瞄准' : '右键切换 4×');
   }
 
   function writeText(element, value) {
@@ -962,7 +1049,7 @@ let shellsInserted = 0;
     const name = !weaponId ? '空手' : activeMode !== 'training' ? weapon.label : '弹匣';
     writeText(ammoLabel.previousElementSibling, name);
     const mode = !weaponId || weapon.melee ? '近战'
-      : weapon.boltCycle ? '栓动' : weapon.pumpCycle ? '泵动' : weapon.automatic ? '自动' : '半自动';
+      : weapon.boltCycle ? '栓动' : weapon.pumpCycle ? '泵动' : weapon.spinUp ? '电动' : weapon.automatic ? '自动' : '半自动';
     writeText(ammoMode, mode);
     const low = Boolean(weaponId) && !weapon.melee && ammo <= Math.ceil(weapon.capacity * .25);
     ammoLabel.closest('.ammo')?.classList.toggle('low-ammo', low);
@@ -978,7 +1065,7 @@ let shellsInserted = 0;
   const tutorialSteps = [
     { text: '用 WASD 移动，走到掩体后再继续。', done: () => player.distanceTo(tutorialOrigin) > 1.6 },
     { text: '向靶子射击：鼠标左键开火。', done: () => shots > 0 },
-    { text: '按住鼠标右键进入瞄准，准星会收拢。', done: () => aim > .72 },
+    { text: '按住鼠标右键瞄准；AWM 为点按切换 2× / 4× 倍镜。', done: () => aim > .72 },
     { text: '按 R 换弹；实战中弹匣打空会自动换弹。', done: () => tutorialReloads > 0 },
     { text: '击碎 3 个悬浮靶，完成本轮基础训练。', done: () => score >= 3 },
   ];
@@ -1149,6 +1236,7 @@ let shellsInserted = 0;
       slotIndex = Math.max(0,slots.indexOf(weaponId));
       ammo = weaponId ? (magazines[weaponId] ?? weapon.capacity) : 0;
       setWeapon(weaponId);
+      resetSniperScope();
       if(mission.active) mission.history.event('weapon',0,null,null,weaponId);
       if(activeMode==='battle') battle.replay.record({type:'weapon',time:battle.match.time,actor:0,weapon:weaponId});
       updateAmmo();
@@ -1324,9 +1412,11 @@ let shellsInserted = 0;
     clearControls();
     autoPickupContact = -1;
     deathTransition = null;
+    loadoutCursorUnlocked = false;
     range.classList.remove('player-falling');
     pendingWeapon = queuedWeapon = '';pendingSlotTransition=false;
     switchStarted = -Infinity;
+    resetSniperScope();
     aim = weaponClearance = 0;
     flash.clearSmoke();
     fragments.clear();
@@ -1338,6 +1428,9 @@ let shellsInserted = 0;
     reflection.invalidate();
     boltStarted = -Infinity;
     lookPitch = lookYaw = recoilPitch = recoilYaw = shots = elapsed = score = refilledAt = nextShot = hitUntil = kick = targetIndex = 0;
+    gatlingSpin = 0;
+    gatlingMotorWasLive = false;
+    gatlingLatchUntil = 0;
     suppression = 0;
     shotFresh = false;
     lastShotTime = -Infinity;
@@ -1482,7 +1575,7 @@ let shellsInserted = 0;
     else if (mission.active) {
       if (outcome === 'dead') {
         nextMissionWeapon = weaponId;
-        battleHud.openLoadout(weaponId, ['carbine', 'm4a1', 'l96', 'shotgun', 'smg'].includes(weaponId));
+        battleHud.openLoadout(weaponId, ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling'].includes(weaponId));
         document.querySelector('#mission-replay').hidden = !mission.history.clip;
         beginDeath(mission.history.clip, 1);
       }
@@ -1545,6 +1638,10 @@ let shellsInserted = 0;
     if(activeMode === 'battle' && (!battle.player.alive || battle.match.result || battle.match.countdown > 0)) return false;
     if (!weaponId) return false;
     if (weapon.melee) return meleeSwing(time);
+    // The M134 cannot fire until its motor has spun the cluster up to speed.
+    // Holding the trigger is the correct way to use it; a quick tap latches the
+    // motor briefly so the weapon still feels responsive in training.
+    if (weapon.spinUp && gatlingSpin < .955) return false;
     shotFresh = time - lastShotTime > .32;
     lastShotTime = time;
     if (!ammo) {
@@ -1681,12 +1778,20 @@ let shellsInserted = 0;
   function clearControls() {
     bufferedTriggerUntil = 0;
     fireHeld = firePressed = aimHeld = nextJump = nextReload = nextInteract = nextDrop = nextPickup = nextWeaponAction = nextThrowable = nextCycleThrowable = false;
+    rightHeld = false;
+    sniperScope = 0;
+    delete range.dataset.scope;
     nextWeapon = '';
     mouseX = mouseY = 0;
     keys.clear();
     battleHud?.board(false);
   }
   canvas.addEventListener('contextmenu', event => event.preventDefault());
+  // The killcam's own skip button is another mouse gesture that should hand
+  // the cursor back immediately, without a second click on the game.
+  range.addEventListener('click', event => {
+    if (event.target.closest('.skip-killcam')) resumePointerLockFromGesture();
+  });
   // If pointer lock was dropped during death we keep the match running so the
   // killcam cannot freeze behind the pause menu. One click on the canvas relocks.
   canvas.addEventListener('click', () => {
@@ -1697,11 +1802,19 @@ let shellsInserted = 0;
   window.addEventListener('mousedown', event => {
     if (deathTransition || battleHud?.watchingKillcam) return;
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
-    if (event.button === 2) aimHeld = true;
+    if (event.button === 2) {
+      rightHeld = true;
+      if (weaponId === 'l96') cycleSniperScope();
+      else aimHeld = true;
+    }
     if (event.button === 0) fireHeld = firePressed = true;
   });
   window.addEventListener('mouseup', event => {
-    if (event.button === 2) aimHeld = false;
+    if (event.button === 2) {
+      rightHeld = false;
+      // Rifles and pistols are hold-to-aim; the AWM optic stays latched.
+      if (weaponId !== 'l96') aimHeld = false;
+    }
     if (event.button === 0) fireHeld = false;
   });
 
@@ -1826,6 +1939,14 @@ let shellsInserted = 0;
         sound.startMusic();
       }
     } else if (state === 'playing' && !simulatedInput) {
+      if (loadoutCursorUnlocked) {
+        // Deliberate release from beginDeath: keep the match alive so the
+        // player can point at the respawn cards.
+        loadoutCursorUnlocked = false;
+        needsRender = true;
+        void syncKeyboardLock();
+        return;
+      }
       // Pointer lock can drop exactly when the death sequence opens (browser
       // focus change, an early Esc, fullscreen transition). Opening the pause
       // menu on top of the fall/killcam left the match stuck behind an overlay,
@@ -1858,7 +1979,10 @@ let shellsInserted = 0;
     mouseY += event.movementY;
   });
   function applyLook() {
-    const sensitivity = .0021 * gameplay.sensitivity * (1 + (gameplay.adsSensitivity - 1) * aim);
+    const opticScale = weaponId === 'l96'
+      ? 1 + (sniperLookScale(sniperScope) - 1) * aim
+      : 1;
+    const sensitivity = .0021 * gameplay.sensitivity * (1 + (gameplay.adsSensitivity - 1) * aim) * opticScale;
     lookYaw -= mouseX * sensitivity;
     camera.rotation.y = lookYaw + recoilYaw;
     lookPitch = THREE.MathUtils.clamp(lookPitch - mouseY * sensitivity, -1.42, 1.42);
@@ -1868,7 +1992,7 @@ let shellsInserted = 0;
     updatePitch();
   }
   function updatePitch() {
-    const sway = aim * (1 + .9 * (suppression ?? 0));
+    const sway = aim * (1 + .9 * (suppression ?? 0)) * (weaponId === 'l96' && sniperScope === 4 ? 1.3 : 1);
     const swayPitch = Math.sin(breath * 1.7) * .0016 * sway;
     const swayYaw = Math.cos(breath * 1.3) * .0010 * sway;
     camera.rotation.x = THREE.MathUtils.clamp(lookPitch + recoilPitch + swayPitch, -1.42, 1.42);
@@ -1899,6 +2023,9 @@ let shellsInserted = 0;
       if ((event.code === 'KeyF' || event.code === 'Space') && !event.repeat
           && !event.ctrlKey && !event.altKey && !event.metaKey) {
         skipDeathSequence();
+        // Skipping is a keyboard gesture: use its transient activation to take
+        // the cursor straight back, instead of making the player click again.
+        resumePointerLockFromGesture();
       }
       return;
     }
@@ -2272,7 +2399,16 @@ let shellsInserted = 0;
     if (activeMode === 'battle' && aimGoal && aim === 0) playerFoley('aim-in', .4);
     aim = THREE.MathUtils.damp(aim, aimGoal, weapon.adsRate, dt);
     if (Math.abs(aim - aimGoal) < 0.001) aim = aimGoal;
-    const fov = baseFov - (weaponId === 'l96' ? 53 : 24) * aim;
+    // The AWM uses a real optical ladder: the camera FOV is divided by the
+    // selected magnification. scopeZoom is damped so 2x -> 4x glides instead
+    // of snapping to the narrower view.
+    const scopeTarget = weaponId === 'l96' && sniperScope ? sniperScope : 1;
+    scopeZoom = THREE.MathUtils.damp(scopeZoom, scopeTarget, 13, dt);
+    if (Math.abs(scopeZoom - scopeTarget) < 0.002) scopeZoom = scopeTarget;
+    const effectiveZoom = 1 + (scopeZoom - 1) * aim;
+    const fov = weaponId === 'l96'
+      ? sniperFov(baseFov, effectiveZoom)
+      : baseFov - (weaponId === 'gatling' ? 16 : 24) * aim;
     if (camera.fov !== fov) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -2292,6 +2428,23 @@ let shellsInserted = 0;
     burstHeat = Math.max(0, burstHeat - dt*1.9);
     // Preserve a quick tap just before a weapon is ready, including the end of sprint.
     if(inBattle && firePressed) bufferedTriggerUntil=time+95;
+    const gatling = weaponId === 'gatling';
+    if(gatling && firePressed) gatlingLatchUntil = Math.max(gatlingLatchUntil, time + 900);
+    const gatlingTriggered = gatling && active
+      && (fireHeld || time < gatlingLatchUntil)
+      && !refilledAt && sprint <= .52 && time >= switchStarted + switchDuration;
+    if (gatling) {
+      const canSpin = gatlingTriggered && ammo > 0 && weaponClearance < .72;
+      const rate = canSpin ? 1000 / Math.max(120, weapon.spinUp ?? 420)
+        : -1000 / Math.max(160, weapon.spinDown ?? 680);
+      gatlingSpin = THREE.MathUtils.clamp(gatlingSpin + dt * rate, 0, 1);
+      if (canSpin && !gatlingMotorWasLive) playSound('gatling-spin-up', .55);
+      if (!canSpin && gatlingMotorWasLive) playSound('gatling-spin-down', .38);
+      gatlingMotorWasLive = canSpin;
+    } else if (gatlingSpin > 0) {
+      gatlingSpin = Math.max(0, gatlingSpin - dt * 1000 / 680);
+      gatlingMotorWasLive = false;
+    }
     const fired = active && (firePressed || (inBattle && time<bufferedTriggerUntil) || (fireHeld && weapon.automatic)) && fire(time);
     firePressed = false;
     recoilPitch *= Math.exp(-8 * recoilDt);
@@ -2356,6 +2509,7 @@ let shellsInserted = 0;
     // carbine's optic so the comb does not swallow the sight picture.
     const shotgunFraming = weaponId === 'shotgun';
     const smgFraming = weaponId === 'smg';
+    const gatlingFraming = weaponId === 'gatling';
     const hipBias = 1 - sightWeight;
     if (shotgunFraming) {
       blaster.position.x += .046 * hipBias;
@@ -2371,10 +2525,31 @@ let shellsInserted = 0;
       blaster.position.y -= .004 * hipBias;
       blaster.position.z -= .112 * hipBias;
       blaster.rotation.y += .012 * hipBias;
+    } else if (gatlingFraming) {
+      // A loaded M134 weighs more than a rifle and its mass sits forward of the
+      // hands. The carry pose therefore drops the receiver onto the hip, rolls
+      // the top of the gun slightly outward, tucks both elbows and keeps the
+      // optic clear of the eye line. The support hand stays under the fixed
+      // handguard, never near the spinning barrels. At aim the weapon squares
+      // up around the optic and the support hand braces down.
+      blaster.position.x += .074 * hipBias;
+      blaster.position.y -= .068 * hipBias;
+      blaster.position.z -= .175 * hipBias;
+      blaster.rotation.x -= .028 * hipBias;
+      blaster.rotation.y += .420 * hipBias;
+      blaster.rotation.z -= .074 * hipBias;
+      // A hint of muzzle-heavy sag keeps the optic below the horizon at hip.
+      blaster.rotation.x -= (1 - aim) * .022;
+      // Slow, heavy breathing and a visible inertial lag on turns sell the
+      // weight; the values are small enough to keep the dot steady at aim.
+      blaster.position.x += Math.sin(breath * .72) * .0024 * hipBias;
+      blaster.position.y += Math.cos(breath * .91) * .0038 * hipBias - turnLag.y * .004;
+      blaster.rotation.z += Math.sin(breath * .72) * .009 * hipBias;
+      blaster.rotation.y += turnLag.x * .055 * hipBias;
     }
     // Rotate around the optic center so the dot stays on the camera's hit ray.
     aimedPosition.copy(sightCenter).applyQuaternion(blaster.quaternion).negate();
-    const eyeRelief = smgFraming ? .300 : .235;
+    const eyeRelief = smgFraming ? .300 : gatlingFraming ? .405 : .235;
     aimedPosition.z -= (shotgunFraming ? adsReliefValue : eyeRelief) - kick * 0.058;
     blaster.position.lerp(aimedPosition, sightWeight);
     if (boltTilt) {
@@ -2411,8 +2586,9 @@ let shellsInserted = 0;
     }
     const scoped = weaponId === 'l96' && aim >= .85 && (state === 'playing' || deathTransition);
     range.classList.toggle('scoped', scoped);
+    updateScopeHud(scoped);
     blaster.visible = lowered < .96 && !scoped;
-    if (!deathTransition) poseReload(renderReload, aim, kick, time / 1000, cycle, lowered);
+    if (!deathTransition) poseReload(renderReload, aim, kick, time / 1000, cycle, lowered, gatlingSpin);
     if (daylightMode === 'day') {
       for (let i = 0; i < weaponLightRig.length; i++) weaponLightRig[i].intensity = weaponLightBase[i];
     } else {
@@ -2446,8 +2622,17 @@ let shellsInserted = 0;
     if(activeMode === 'battle' && state === 'playing') battleHud.update(battle);
     updateTutorial();
     const canReload = !weapon.melee && (activeMode === 'training' || reserves[weaponId] > 0);
-    const ammoPrompt = elapsed < meleeLockedUntil ? '匕首已锁定 · 无法丢弃' : refilledAt ? '正在换弹' : boltProgress(weapon,elapsed-boltStarted) ? '拉栓上膛' : state !== 'playing' || !weaponId || weapon.melee || ammo > Math.ceil(weapon.capacity * .2) ? ''
-      : canReload ? 'R  换弹' : '备弹耗尽';
+    const spinningUp = weaponId === 'gatling' && ammo > 0 && (fireHeld || elapsed < gatlingLatchUntil)
+      && gatlingSpin < .93 && !refilledAt;
+    // Death deliberately releases pointer lock for the mouse loadout. Once
+    // the killcam is gone the player must be told how to regain mouse look;
+    // the canvas click already asks for pointer lock again.
+    const pointerPrompt = !simulatedInput && state === 'playing'
+      && !document.pointerLockElement && !deathTransition && !battleHud?.watchingKillcam
+      && (activeMode !== 'battle' || battle?.player?.alive) ? '点击画面继续' : '';
+    const ammoPrompt = pointerPrompt || (elapsed < meleeLockedUntil ? '匕首已锁定 · 无法丢弃' : spinningUp ? '电机预转…'
+      : refilledAt ? '正在换弹' : boltProgress(weapon,elapsed-boltStarted) ? '拉栓上膛' : state !== 'playing' || !weaponId || weapon.melee || ammo > Math.ceil(weapon.capacity * .2) ? ''
+      : canReload ? 'R  换弹' : '备弹耗尽');
     writeText(reloadHint, ammoPrompt);
     const hideReloadHint = !ammoPrompt;
     if (reloadHint.hidden !== hideReloadHint) reloadHint.hidden = hideReloadHint;
@@ -2712,7 +2897,7 @@ let shellsInserted = 0;
       spawnBot(team){return activeMode==='battle' && battle.spawnBot(team);},
       forceKill(id){return activeMode==='battle' && battle.forceKill(id);},
       explode(x,y,z,radius=8.5,damage=210,by=0){return activeMode==='battle' && battle?.explode(x,y,z,radius,damage,by);},
-      damageActor(id,by,amount,zone){return activeMode==='battle' && battle.damageActor(id,by,amount,zone);},
+      damageActor(id,by,amount,zone,weapon){return activeMode==='battle' && battle.damageActor(id,by,amount,zone,weapon);},
       getScoreboard(){return battle?.getScoreboard();},
       navigation(){return battle?.navigationDebug();},
       getMatchState(){return battle?.getMatchState();},
@@ -2766,12 +2951,12 @@ let shellsInserted = 0;
       stats() {
         const rendered = renderer.info.render;
         return { ...stats, threeRevision: THREE.REVISION, calls: rendered.calls, triangles: rendered.triangles,
-          shaders: renderer.info.programs.length, scale: renderer.getPixelRatio(), state, elapsed, aim, shots,
+          shaders: renderer.info.programs.length, scale: renderer.getPixelRatio(), state, elapsed, aim, scope: sniperScope, scopeZoom, fov: camera.fov, shots,
           confirmedHits, ammo, weapon: weaponId, reserve: reserves[weaponId], reloadProgress, boltProgress: boltProgress(weapon,elapsed-boltStarted),
           position: player.toArray(), grounded, feet: jumpHeight, switching: elapsed < switchStarted + switchDuration,
           clearance: weaponClearance, weaponVisible: blaster.visible, target: target.position.toArray(), recoil: kick,
           contact:{palmGap:rig.palmGap,penetration:rig.penetration,wristAngleJump:rig.wristAngleJump,shoulderCompensation:rig.shoulderCompensation,elbowDirection:rig.elbowDirection},
-          wrist: rig.wristError, elbow: rig.elbowError, worstWristError, phase: rig.phase, oldMagazine: rig.oldMagazine, spareMagazine: rig.spareMagazine,
+          wrist: rig.wristError, elbow: rig.elbowError, worstWristError, phase: rig.phase, oldMagazine: rig.oldMagazine, spareMagazine: rig.spareMagazine, spin: gatlingSpin,
           light: daylightMode, reflection: reflection.status, antialias: quality.antialias, msaa: quality.msaa,
           killcamRigs: renderKillerView?.rigs ?? 0,
           soldiers: mission.active ? mission.soldierCount : 0, hostileShots: mission.hostileShots, soldierBursts: impacts.soldierBursts, explosions: explosions.ages(), waterImpacts: impacts.waterEffects(), mission: mission.active ? mission.snapshot(player) : null };
@@ -2779,7 +2964,13 @@ let shellsInserted = 0;
       debugViewmodel() { return { model: blaster, scene, camera, renderer, sight: sightCenter, THREE }; },
       setAdsRelief(v) { adsReliefValue = v; },
       move(code, pressed) { if (pressed) keys.add(code); else keys.delete(code); },
-      ads(held) { aimHeld = held; },
+      ads(held) {
+        if (weaponId === 'l96') {
+          if (held && !sniperScope) { sniperScope = 2; aimHeld = true; }
+          else if (!held) { sniperScope = 0; aimHeld = false; }
+        } else aimHeld = !!held;
+      },
+      cycleScope() { return cycleSniperScope(); },
       switchWeapon(id) { nextWeapon = id; },
       setMelee(id) {
         if (!simulatedInput || activeMode === 'training' || !meleeWeapons.includes(id)) return false;

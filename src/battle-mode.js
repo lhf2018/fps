@@ -577,8 +577,8 @@ export function createBattleMode({
         )
       );
     },
-    damageActor(id, by, amount, zone='body') {
-      return damageActor(match, match.actors[id], match.actors[by], amount, zone, recordCombatEvent);
+    damageActor(id, by, amount, zone='body', weapon) {
+      return damageActor(match, match.actors[id], match.actors[by], amount, zone, recordCombatEvent, weapon);
     },
     get latestEvent() {
       return latestEvent;

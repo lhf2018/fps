@@ -5,7 +5,7 @@ import {gripShape,gripSdf} from '../src/riposte/grip.js';
 import {navLinkClear} from '../src/riposte/navigation.js';
 import {createP9} from '../src/riposte/p9.js';
 import {createMeleeWeapon, meleeWeapons} from '../src/melee.js';
-import {replayWeapons, weapons} from '../src/weapons.js';
+import {primaryWeapons, replayWeapons, shotSound, weapons} from '../src/weapons.js';
 test('radius sweep rejects a thin wall between otherwise clear cells',()=>{
  const wall=new Box3(new Vector3(.35,0,-1),new Vector3(.37,2,1));
  assert.equal(navLinkClear([wall],0,0,0,.72,0,0),false);
@@ -28,6 +28,17 @@ test('P9 variants preserve metre scale, open guard, independent slide and magazi
   assert.equal(gun.getObjectByName('p9-tactical').visible,tactical);
   assert.ok(data.muzzle[2]<-.14);assert.ok(data.gripDef.R.length>3);
  }
+});
+test('gatling is a selectable primary with spin-up and a unique report',()=>{
+  const g=weapons.gatling;
+  assert.ok(primaryWeapons.includes('gatling'));
+  assert.ok(replayWeapons.includes('gatling'));
+  assert.equal(g.automatic,true);
+  assert.equal(g.capacity,200);
+  assert.ok(g.spinUp>250 && g.spinUp<900,'motor needs a believable spool-up');
+  assert.ok(g.spinDown>=g.spinUp*.8,'coast-down must not snap');
+  assert.ok(g.interval<60,'six barrels should exceed 1000 rpm');
+  assert.equal(shotSound('gatling'),'shot-gatling');
 });
 test('three melee blades share a grip frame and stay in the kit',()=>{
   assert.deepEqual(meleeWeapons,['knife','stiletto','bowie']);

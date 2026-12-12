@@ -63,25 +63,83 @@ strong { font-size: 31px; font-variant-numeric: tabular-nums; }
 #range.low-hp #low-hp { animation: lowhp-pulse 1.1s ease-in-out infinite; }
 @keyframes lowhp-pulse { 0%, 100% { opacity: .12; } 50% { opacity: .5; } }
 .battle-banner {
+  --banner-accent: #dff1e7;
+  --banner-glow: #c9fa7640;
   position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
-  font-size: 46px; font-weight: 800; letter-spacing: .08em; text-align: center;
-  pointer-events: none; opacity: 0; text-shadow: 0 2px 18px #101711;
-  white-space: nowrap; z-index: 2;
+  display: flex; align-items: center; gap: 15px; min-width: 230px;
+  padding: 10px 24px 11px 11px; pointer-events: none; opacity: 0;
+  color: var(--banner-accent); white-space: nowrap; z-index: 2;
+  background: linear-gradient(100deg, #0a1417f2 0%, #0a1417d9 58%, #0a141700 100%);
+  border-left: 2px solid var(--banner-accent);
+  clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%);
+  box-shadow: inset 0 0 0 1px #c9d8d21c, 0 10px 30px #02070880;
+  text-shadow: 0 2px 14px #020706;
 }
-.battle-banner.show { animation: banner-pop 1.05s ease-out; }
+.battle-banner.show { animation: banner-pop 1.15s ease-out; }
 @keyframes banner-pop {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(.68); }
-  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
-  22% { transform: translate(-50%, -50%) scale(1); }
-  68% { opacity: 1; }
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.78) translateX(14px); clip-path: polygon(0 0, 78% 0, 88% 20px, 88% 100%, 0 100%); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.025); clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%); }
+  24%, 72% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
 }
-.battle-banner[data-kind="head"] { color: #ff5a47; }
-.battle-banner[data-kind="streak"] { color: var(--accent); }
-.battle-banner[data-kind="kill"] { color: #f5f5e9; }
-.battle-banner[data-kind="assist"] { color: #8fd7ff; }
-.battle-banner[data-kind="multikill"] { color: #ffb454; }
-.battle-banner[data-kind="grenade"] { color: #ff9b57; text-shadow: 0 0 16px #ff6a2b88, 0 2px 10px #1a0e08; }
+.battle-banner-icon {
+  position: relative; display: grid; place-items: center; flex: 0 0 62px;
+  width: 62px; height: 62px; color: var(--banner-accent);
+  background: radial-gradient(circle at 50% 48%, var(--banner-glow), #0b171ae8 66%);
+  border: 1px solid color-mix(in srgb, var(--banner-accent) 58%, transparent);
+  clip-path: polygon(14% 0, 86% 0, 100% 14%, 100% 86%, 86% 100%, 14% 100%, 0 86%, 0 14%);
+  box-shadow: inset 0 0 18px var(--banner-glow), 0 0 22px var(--banner-glow);
+  animation: banner-icon-in .95s cubic-bezier(.2,.9,.25,1.15) both;
+}
+.battle-banner-icon::before {
+  content: ''; position: absolute; inset: 8px; border: 1px solid var(--banner-glow);
+  clip-path: inherit; opacity: .8;
+}
+.battle-banner-icon svg { width: 43px; height: 43px; filter: drop-shadow(0 0 7px var(--banner-glow)); }
+.battle-banner-copy { display: grid; gap: 2px; min-width: 0; }
+.battle-banner-copy b { font: 800 34px/1.02 "Arial Narrow", "Microsoft YaHei", system-ui, sans-serif; letter-spacing: .09em; }
+.battle-banner-copy small { color: #a7c0ba; font: 600 9px/1.35 Consolas, "Microsoft YaHei", monospace; letter-spacing: .21em; text-transform: uppercase; }
+.battle-banner-ring {
+  position: absolute; left: 42px; top: 50%; width: 62px; height: 62px;
+  border: 1px solid var(--banner-accent); border-radius: 50%;
+  transform: translate(-50%, -50%); opacity: 0;
+  animation: banner-ring 1s ease-out both;
+}
+@keyframes banner-icon-in {
+  0% { opacity: 0; transform: scale(.35) rotate(-24deg); filter: brightness(2.4); }
+  45% { opacity: 1; transform: scale(1.08) rotate(2deg); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes banner-ring {
+  0% { opacity: .9; transform: translate(-50%, -50%) scale(.55); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.1); }
+}
+.battle-banner[data-kind="kill"] { --banner-accent: #e3f6ea; --banner-glow: rgba(201,250,118,.23); }
+.battle-banner[data-kind="head"] { --banner-accent: #ff6f59; --banner-glow: rgba(255,90,71,.33); }
+.battle-banner[data-kind="streak"] { --banner-accent: var(--accent); --banner-glow: rgba(201,250,118,.3); }
+.battle-banner[data-kind="assist"] { --banner-accent: #8fd7ff; --banner-glow: rgba(143,215,255,.26); }
+.battle-banner[data-kind="multikill"] { --banner-accent: #ffc46b; --banner-glow: rgba(255,180,84,.36); }
+.battle-banner[data-kind="grenade"] { --banner-accent: #ff9b57; --banner-glow: rgba(255,106,43,.4); }
+
+.battle-killflash {
+  --flash-color: rgba(201,250,118,.26);
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 1;
+  background:
+    radial-gradient(circle at 50% 40%, var(--flash-color), transparent 32%),
+    radial-gradient(ellipse at 50% 45%, transparent 46%, color-mix(in srgb, var(--flash-color) 60%, transparent) 100%);
+  mix-blend-mode: screen;
+}
+.battle-killflash.show { animation: killflash 480ms ease-out both; }
+@keyframes killflash {
+  0% { opacity: 0; }
+  10% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.battle-killflash[data-kind="kill"] { --flash-color: rgba(201,250,118,.2); }
+.battle-killflash[data-kind="head"] { --flash-color: rgba(255,90,71,.42); }
+.battle-killflash[data-kind="multikill"] { --flash-color: rgba(255,180,84,.4); }
+.battle-killflash[data-kind="grenade"] { --flash-color: rgba(255,120,55,.48); }
+.battle-killflash[data-kind="assist"] { --flash-color: rgba(143,215,255,.22); }
 #mission-hud { font-size: 14px; }
 #mission-feedback, #supply-hint {
   position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
@@ -369,6 +427,16 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 .battle-awards div {display:flex;align-items:baseline;gap:8px;padding:2px 12px 2px 7px;color:#ffdf95;text-shadow:0 1px 4px #000;background:linear-gradient(90deg,#171e26bd,transparent);animation:battle-award 1.8s both}
 .battle-awards b {font:italic 800 23px/1.2 system-ui}
 .battle-awards span {font-size:12px;font-weight:700}
+.battle-award-icon {display:grid;place-items:center;flex:0 0 19px;width:19px;height:19px;color:#ffdf95}
+.battle-award-icon svg {width:19px;height:19px;filter:drop-shadow(0 0 5px currentColor)}
+.battle-awards .award-head {color:#ff9d8a;background:linear-gradient(90deg,#2a1715c4,transparent)}
+.battle-awards .award-head .battle-award-icon {color:#ff7b64}
+.battle-awards .award-multikill {color:#ffc46b;background:linear-gradient(90deg,#2a2313c4,transparent)}
+.battle-awards .award-multikill .battle-award-icon {color:#ffc46b}
+.battle-awards .award-grenade {color:#ffb37c;background:linear-gradient(90deg,#2c1c10d9,transparent)}
+.battle-awards .award-grenade .battle-award-icon {color:#ff9b57}
+.battle-awards .award-assist {color:#9fdcff}
+.battle-awards .award-assist .battle-award-icon {color:#8fd7ff}
 @keyframes battle-award {0%{opacity:0;transform:translateX(-8px)}8%,78%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-5px)}}
 .battle-feed {padding:0;border:0;line-height:1.5;background:none;display:grid;justify-items:end;gap:3px}
 .battle-feed div {display:flex;align-items:center;gap:9px;padding:4px 9px;background:#10202adc;border-right:2px solid #637582}
@@ -404,7 +472,78 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 .battle-viewer.killcam.fatal::after {color:#ffa074;font-size:34px}
 .battle-report .final-kill {margin-left:8px}
 
-.scoped .hud::before {content:'';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(82vmin,820px);aspect-ratio:1;border-radius:50%;box-shadow:0 0 0 150vmax #080d10,inset 0 0 28px #020406bf;background:linear-gradient(90deg,transparent calc(50% - .7px),#161719 50%,transparent calc(50% + .7px)),linear-gradient(0deg,transparent calc(50% - .7px),#161719 50%,transparent calc(50% + .7px))}
+/* ---------- AWM 倍镜：2x / 4x 共用同一镜筒，刻度与读数随倍率切换 ---------- */
+.scoped .hud::before {
+  content:'';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(82vmin,820px);aspect-ratio:1;border-radius:50%;
+  box-shadow:0 0 0 150vmax #080d10,inset 0 0 28px #020406bf,inset 0 0 0 1px #b8c8bd24;
+  background:radial-gradient(circle, transparent 0 56%, #02040614 76%, #02040680 100%);
+  transition:opacity .12s ease-out;
+}
+#scope-view {
+  position:absolute;inset:0;opacity:0;pointer-events:none;z-index:3;
+  transition:opacity .13s ease-out;
+  --scope-accent:#d9f5e4;
+  --scope-warm:#f0b13e;
+}
+.scoped #scope-view {opacity:1}
+.scope-lens {
+  position:absolute;left:50%;top:50%;width:min(82vmin,820px);aspect-ratio:1;
+  transform:translate(-50%,-50%);
+  color:var(--scope-accent);
+}
+.scope-lens::before,.scope-lens::after {
+  content:'';position:absolute;border-radius:50%;pointer-events:none;
+}
+.scope-lens::before {inset:7%;border:1px solid #b7cdc21f;box-shadow:inset 0 0 44px #0000008a}
+.scope-lens::after {inset:13.5%;border:1px dashed #a9c2b51c}
+.scope-axis {position:absolute;opacity:.82;background:linear-gradient(90deg,transparent,currentColor 18%,currentColor 82%,transparent)}
+.scope-axis-x {left:30%;right:30%;top:50%;height:1px;transform:translateY(-50%)}
+.scope-axis-y {top:30%;bottom:30%;left:50%;width:1px;transform:translateX(-50%);background:linear-gradient(0deg,transparent,currentColor 18%,currentColor 82%,transparent)}
+.scope-tick {position:absolute;background:currentColor;opacity:.68}
+.tick-n,.tick-s {left:50%;width:1px;height:4.2%;transform:translateX(-50%)}
+.tick-n {top:16%}.tick-s {bottom:16%}
+.tick-e,.tick-w {top:50%;height:1px;width:4.2%;transform:translateY(-50%)}
+.tick-w {left:16%}.tick-e {right:16%}
+.scope-mil {position:absolute;left:50%;width:3px;height:3px;border-radius:50%;background:currentColor;transform:translate(-50%,-50%);opacity:.5}
+.scope-mil.m1 {top:57%}.scope-mil.m2 {top:61%}.scope-mil.m3 {top:65%}.scope-mil.m4 {top:69%}
+.scope-dot {
+  position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;
+  transform:translate(-50%,-50%);background:var(--scope-warm);
+  box-shadow:0 0 0 1px #1a1007aa,0 0 9px #ffbf5bcc;
+}
+.scope-readout {
+  position:absolute;left:calc(50% + min(31vmin, 312px));top:50%;transform:translateY(-50%);
+  display:grid;gap:2px;padding:10px 17px 10px 13px;
+  background:linear-gradient(90deg,#081316f2,#081316a6 72%,#08131600);
+  border-left:2px solid var(--scope-accent);
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);
+  box-shadow:inset 0 0 0 1px #c8ded31a;
+}
+.scope-readout small {color:#849b97;font:600 8px/1.4 Consolas,"Microsoft YaHei",monospace;letter-spacing:.24em}
+.scope-readout b {color:var(--scope-accent);font:800 30px/1 "Arial Narrow",system-ui,sans-serif;letter-spacing:.04em}
+.scope-readout em {color:#a9bdb8;font:500 9px/1.5 "Microsoft YaHei",system-ui,sans-serif;font-style:normal;letter-spacing:.08em}
+#range[data-scope="4"] #scope-view {--scope-accent:#ffc46b}
+#range[data-scope="4"] .scope-readout {border-left-color:var(--scope-warm)}
+#range[data-scope="4"] .scope-readout b {color:var(--scope-warm)}
+#range[data-scope="4"] .scope-dot {background:#ffd28a;box-shadow:0 0 0 1px #1a1007aa,0 0 12px #ffb454e6}
+#scope-view.swap .scope-lens {animation:scope-swap .46s cubic-bezier(.2,.8,.25,1) both}
+#scope-view.swap .scope-readout {animation:scope-tag .46s ease-out both}
+@keyframes scope-swap {
+  0% {transform:translate(-50%,-50%) scale(1);filter:brightness(1)}
+  32% {transform:translate(-50%,-50%) scale(1.018);filter:brightness(1.35)}
+  100% {transform:translate(-50%,-50%) scale(1);filter:brightness(1)}
+}
+@keyframes scope-tag {
+  0% {opacity:0;transform:translate(9px,-50%)}
+  35% {opacity:1}
+  100% {opacity:1;transform:translate(0,-50%)}
+}
+@media (max-width:760px) {
+  .scope-readout {left:auto;right:16px;top:auto;bottom:96px;transform:none}
+  #scope-view.swap .scope-readout {animation:scope-tag-mobile .46s ease-out both}
+  @keyframes scope-tag-mobile {0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:none}}
+}
 
 #launcher .menu-list {display:grid;gap:10px}
 #launcher .menu-list button {display:flex;justify-content:space-between;align-items:center;text-align:left;padding:16px 18px;background:#253943;color:#edf4f1;border:1px solid #7a959a77}

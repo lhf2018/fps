@@ -16,7 +16,7 @@ const values = {
   difficulty: ['normal', 'easy', 'hard'],
   light: ['night', 'day'],
   weather: ['clear', 'storm'],
-  primary: ['carbine', 'm4a1', 'l96', 'shotgun', 'smg'],
+  primary: ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling'],
   pistol: ['standard', 'tactical'],
   melee: ['knife', 'stiletto', 'bowie'],
   rifle: ['classic', 'sand'],

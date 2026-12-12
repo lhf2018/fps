@@ -292,6 +292,45 @@ export class RangeAudio {
     }
   }
 
+  gatlingReport() {
+    const now = (this.renderAt ?? this.context.currentTime);
+    const pan = jitter(.06);
+    // A six-barrel gun is still one 7.62 mm report at a time: a hard crack, a
+    // very short mechanical cycle, and a low chest thump. The chain drive adds
+    // a dry metallic tick between rounds when the rate is high.
+    this.filteredNoise(.055, .86, 6100, 1550, now, pan, .44);
+    this.filteredNoise(.050 + Math.random() * .012, .94, 680 + Math.random() * 110,
+      95 + Math.random() * 40, now, pan, 1.08);
+    this.filteredNoise(.185, .30, 2300 + Math.random() * 600, 410, now + .003, pan * .4, .38);
+    this.filteredNoise(.12, .92, 250, 120, now, pan, .56);
+    this.oscillator(104 + Math.random() * 8, 41, .13, .58, 'sine', now, pan * .5);
+    this.filteredNoise(.036, .24, 4200, 1100, now + .020, pan * .25, .7);
+    this.filteredNoise(.018, .12, 7400, 3600, now + .031, pan * -.2, .55);
+  }
+
+  gatlingMotor(up = true) {
+    const now = (this.renderAt ?? this.context.currentTime);
+    const duration = up ? .52 : .66;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    const filter = this.context.createBiquadFilter();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(up ? 44 : 210, now);
+    osc.frequency.exponentialRampToValueAtTime(up ? 218 : 38, now + duration * .82);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(up ? 260 : 640, now);
+    filter.frequency.exponentialRampToValueAtTime(up ? 900 : 180, now + duration * .7);
+    filter.Q.value = 1.6;
+    this.envelope(gain, now, up ? .12 : .10, .05, duration);
+    osc.connect(filter).connect(gain).connect(this.output);
+    osc.start(now);
+    osc.stop(now + duration + .04);
+    // Gear whine rides a fifth above the motor and fades in with speed.
+    this.oscillator(up ? 132 : 610, up ? 620 : 118, duration * .86, up ? .045 : .032,
+      'triangle', now + .02, -.04);
+    this.filteredNoise(duration, up ? .075 : .055, up ? 420 : 1800, up ? 2600 : 340, now, 0, .78);
+  }
+
   reloadStep(step) {
     const now = (this.renderAt ?? this.context.currentTime);
     const variation = Math.random();
@@ -561,6 +600,7 @@ export class RangeAudio {
       ['reload-out', .4], ['reload-in', .4],
       ['reload-bolt', .5], ['weapon-stow', .25], ['weapon-ready', .3], ['drone-break', .65], ['enemy-rifle', .45], ['casing', .45], ['step-concrete', .35], ['step-metal', .35], ['step-wood', .35], ['step-concrete-wet', .35],
       ['step-water', .35], ['whiz', .45], ['ricochet', .5], ['grenade-blast', .9], ['smoke-hiss', .7], ['grenade-bounce', .25], ['hit-confirm', .14], ['kill-confirm', .30], ['battle-hit', .16], ['battle-kill', .30],
+      ['kill-normal', .35], ['kill-head', .42], ['kill-multikill', .62], ['kill-grenade', .9], ['scope-zoom', .24],
     ];
     const offsets = [];
     let duration = 0;
@@ -698,6 +738,9 @@ export class RangeAudio {
       case 'shot-sniper':
       case 'shot-outdoor': this.rifle(false); break;
       case 'shot-shotgun': this.rifle(true); this.filteredNoise(.20, .95, 180, 85, now, 0, .5); break;
+      case 'shot-gatling': this.gatlingReport(); break;
+      case 'gatling-spin-up': this.gatlingMotor(true); break;
+      case 'gatling-spin-down': this.gatlingMotor(false); break;
       case 'shot-indoor': this.rifle(true); break;
       case 'weapon-stow': this.filteredNoise(.08, .17, 1800, 330, now, -.12); break;
       case 'weapon-ready': this.filteredNoise(.06, .23, 2600, 560, now, .12); break;
@@ -723,6 +766,42 @@ export class RangeAudio {
       case 'kill-confirm':
         this.filteredNoise(.058,.28,1860,520,now,0,.54);
         this.filteredNoise(.095,.32,530,230,now+.012,0,.62);
+        break;
+      case 'kill-normal':
+        // A compact "target down" tag: metallic tick plus a short low knock.
+        this.filteredNoise(.045,.28,2600,520,now,0,.6);
+        this.oscillator(760,380,.17,.19,'triangle',now);
+        this.oscillator(1520,900,.09,.08,'sine',now+.012);
+        break;
+      case 'kill-head':
+        // Bright skull-snap: two high chimes over a tight transient.
+        this.filteredNoise(.035,.20,5600,1900,now,0,.62);
+        this.oscillator(1180,560,.16,.18,'sine',now);
+        this.oscillator(1760,880,.15,.12,'sine',now+.028);
+        this.oscillator(2340,1170,.11,.07,'triangle',now+.055);
+        break;
+      case 'kill-multikill':
+        // Rising four-note chain motif, pitched up by the caller for longer runs.
+        this.filteredNoise(.05,.24,3400,760,now,0,.58);
+        this.oscillator(523.25,523.25,.16,.16,'triangle',now);
+        this.oscillator(659.25,659.25,.16,.14,'triangle',now+.07);
+        this.oscillator(783.99,783.99,.20,.15,'triangle',now+.14);
+        this.oscillator(1046.5,1046.5,.28,.13,'sine',now+.21);
+        this.oscillator(2093,2093,.18,.055,'sine',now+.24);
+        break;
+      case 'kill-grenade':
+        // Frag confirmation keeps the low blast weight but adds a clean metal tick.
+        this.filteredNoise(.10,.82,3600,260,now,0,.5);
+        this.oscillator(112,30,.52,.62,'sine',now);
+        this.oscillator(54,24,.90,.42,'triangle',now+.02);
+        this.filteredNoise(.42,.26,1400,70,now+.06,0,.7);
+        this.filteredNoise(.10,.18,6200,1400,now+.01,0,.45);
+        break;
+      case 'scope-zoom':
+        // AWM 2x -> 4x: a mechanical detent followed by a short glassy slide.
+        this.filteredNoise(.05,.19,1500,4200,now,0,.55);
+        this.oscillator(360,180,.05,.11,'triangle',now+.025);
+        this.filteredNoise(.08,.07,4800,1100,now+.045,0,.5);
         break;
       case 'enemy-rifle':
         this.filteredNoise(.065, .39, 1850, 440, now, 0, .68);

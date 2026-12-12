@@ -35,6 +35,8 @@ label{display:block;color:#8496a0;font:10px ui-monospace,monospace;letter-spacin
   <input id="cycle" type="range" min="0" max="1" step="0.01" value="0">
   <label>RECOIL <span id="kickLabel">0</span></label>
   <input id="kick" type="range" min="0" max="1" step="0.01" value="0">
+  <label>BARREL SPIN <span id="barrelLabel">0%</span></label>
+  <input id="barrelSpin" type="range" min="0" max="1" step="0.01" value="0">
   <label>STRIKE <span id="strikeLabel">0%</span></label>
   <input id="strike" type="range" min="0" max="1" step="0.01" value="0">
   <div class="row" style="margin-top:12px"><button id="hands" aria-pressed="true">显示手</button><button id="spin">自动旋转</button></div>
@@ -56,6 +58,11 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.append(renderer.domElement);
 
 const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x151b1e);
+if (new URLSearchParams(location.search).has('clean')) {
+  document.querySelector('header').style.display = 'none';
+  document.querySelector('aside').style.display = 'none';
+}
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
 scene.environmentIntensity = .9;
@@ -80,8 +87,8 @@ pivot.add(vm.model);
 vm.model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
 let current = 'carbine';
-const state = { reload:0, cycle:0, kick:0, strike:0, time:0, hands:true };
-const labels = { carbine:'AX', m4a1:'M4A1', l96:'AWM', shotgun:'霰弹枪', smg:'冲锋枪', pistol:'手枪',
+const state = { reload:0, cycle:0, kick:0, strike:0, spin:0, time:0, hands:true };
+const labels = { carbine:'AX', m4a1:'M4A1', l96:'AWM', shotgun:'霰弹枪', smg:'冲锋枪', gatling:'加特林', pistol:'手枪',
   knife:'战术匕首', stiletto:'穿刺匕首', bowie:'猎刀' };
 const melee = new Set(['knife','stiletto','bowie']);
 const holder = document.querySelector('#weapons');
@@ -104,6 +111,7 @@ function updateGizmos() {
 function selectWeapon(id) {
   current = id;
   vm.setWeapon(id);
+  measure();
   updateGizmos();
   for (const n of ['left','right']) {
     const g = vm.model.getObjectByName(n);
@@ -210,11 +218,12 @@ document.querySelector('#hands').onclick=e=>{
   const meleeHand = vm.model.getObjectByName('melee-hand');
   if (meleeHand) meleeHand.visible = state.hands;
 };
-const reloadEl=document.querySelector('#reload'), cycleEl=document.querySelector('#cycle'), kickEl=document.querySelector('#kick'), strikeEl=document.querySelector('#strike');
+const reloadEl=document.querySelector('#reload'), cycleEl=document.querySelector('#cycle'), kickEl=document.querySelector('#kick'), strikeEl=document.querySelector('#strike'), barrelEl=document.querySelector('#barrelSpin');
 reloadEl.oninput=()=>{ state.reload=+reloadEl.value; document.querySelector('#reloadLabel').textContent=Math.round(state.reload*100)+'%'; };
 cycleEl.oninput=()=>{ state.cycle=+cycleEl.value; document.querySelector('#cycleLabel').textContent=Math.round(state.cycle*100)+'%'; };
 kickEl.oninput=()=>{ state.kick=+kickEl.value; document.querySelector('#kickLabel').textContent=state.kick.toFixed(2); };
 strikeEl.oninput=()=>{ state.strike=+strikeEl.value; document.querySelector('#strikeLabel').textContent=Math.round(state.strike*100)+'%'; };
+barrelEl.oninput=()=>{ state.spin=+barrelEl.value; document.querySelector('#barrelLabel').textContent=Math.round(state.spin*100)+'%'; };
 
 const clock = new THREE.Clock();
 let frames=0, fpsTime=0, fps=0;
@@ -223,7 +232,7 @@ renderer.setAnimationLoop(()=>{
   state.time += dt;
   if (spin && !dragging) spherical.theta += dt*.35;
   if (melee.has(current)) vm.meleeStrike(state.time - state.strike * .34);
-  vm.poseReload(state.reload, 0, state.kick, state.time, state.cycle);
+  vm.poseReload(state.reload, 0, state.kick, state.time, state.cycle, 0, state.spin);
   camera.position.setFromSpherical(spherical).add(target);
   camera.lookAt(target);
   renderer.render(scene, camera);
@@ -243,7 +252,18 @@ selectWeapon(labels[requestedWeapon] ? requestedWeapon : 'carbine');
 window.viewer = {
   weapon: id => selectWeapon(id),
   view: v => { viewName=v; frameView(); },
-  set(partial){ Object.assign(state, partial); reloadEl.value=state.reload; cycleEl.value=state.cycle; kickEl.value=state.kick; },
+  set(partial){ Object.assign(state, partial); reloadEl.value=state.reload; cycleEl.value=state.cycle; kickEl.value=state.kick; barrelEl.value=state.spin; document.querySelector('#barrelLabel').textContent=Math.round(state.spin*100)+'%'; },
+  scene, renderer, camera, THREE,
+  stats(){ const r=renderer.info.render; return {calls:r.calls,triangles:r.triangles,programs:renderer.info.programs?.length??0}; },
+  debug(){
+    const point = name => { const g=vm.model.getObjectByName(name); return g ? g.getWorldPosition(new THREE.Vector3()).toArray() : null; };
+    const grips=vm.gripDebug?.();
+    const box = name => { const g=vm.model.getObjectByName(name); if(!g)return null; const b=new THREE.Box3().setFromObject(g); return {min:b.min.toArray(),max:b.max.toArray()}; };
+    return { weapon:current, left:point('left'), right:point('right'),
+      gripR:grips?.trigger?.point.toArray(), gripL:grips?.support?.point.toArray(),
+      rotor:box('gatling-rotor'), matte:box('m134-matteSteel'), body:box('gatling-body'),
+      rig: vm.rig, spin:state.spin };
+  },
   camera: (r,p,t)=>{ spherical.set(r,p,t); },
   target: (x,y,z)=>target.set(x,y,z),
   ready: true,

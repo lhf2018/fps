@@ -65,6 +65,26 @@ export const weapons = {
     pellets: 1,
     automatic: true,
   },
+  gatling: {
+    ...rifleHandling,
+    recoilPattern: { up: [.82, .9, .96, 1.02, 1.08, 1.14, 1.2, 1.26, 1.32, 1.38], side: [0, -.18, .22, -.26, .3, -.34, .38, -.42, .44, -.46] },
+    label: '加特林', adsRate: 7.5, adsSpread: .42, movingSpread: 1.7,
+    falloffStart: 18, falloffLength: 55, falloffFloor: .38,
+    damage: 28,
+    interval: 50,
+    spread: .018,
+    recoil: 1.45,
+    capacity: 200,
+    reserve: 400,
+    reload: 5600,
+    pellets: 1,
+    automatic: true,
+    // The motor has to bring six barrels up to speed before the first round
+    // leaves the cluster; releasing the trigger lets them coast down.
+    spinUp: 420,
+    spinDown: 680,
+    heavy: true,
+  },
   pistol: {
     ...rifleHandling,
     recoilPattern: { up: [1.4, 1.5, 1.6], side: [.1, -.12, .14] },
@@ -133,9 +153,9 @@ export function pumpProgress(weapon, age) {
 }
 
 // Values 0 and 1 are present in existing replay archives; new weapons append after them.
-export const replayWeapons = ['carbine', 'shotgun', 'm4a1', 'l96', 'smg', 'pistol', ...meleeWeapons];
+export const replayWeapons = ['carbine', 'shotgun', 'm4a1', 'l96', 'smg', 'pistol', ...meleeWeapons, 'gatling'];
 
-const playerReports = {carbine:'shot-ax', m4a1:'shot-m4a1', l96:'shot-sniper', shotgun:'shot-shotgun', smg:'shot-m4a1', pistol:'shot-ax'};
+const playerReports = {carbine:'shot-ax', m4a1:'shot-m4a1', l96:'shot-sniper', shotgun:'shot-shotgun', smg:'shot-m4a1', gatling:'shot-gatling', pistol:'shot-ax'};
 
 export function shotSound(weapon, perspective = 'player') {
   if (perspective === 'player' || weapon === 'carbine' || weapon === 'l96' || weapon === 'pistol') {
@@ -145,4 +165,4 @@ export function shotSound(weapon, perspective = 'player') {
 }
 
 // Primary gun slot options, ordered for the launcher and the in-game loadout picker.
-export const primaryWeapons = ['carbine', 'm4a1', 'l96', 'shotgun', 'smg'];
+export const primaryWeapons = ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling'];

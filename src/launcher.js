@@ -54,6 +54,7 @@ const PRIMARY = {
   l96: { name: 'AWM 狙击步枪', meta: '5 发 · 栓动 · 7.62 × 51 MM' },
   shotgun: { name: '霰弹枪', meta: '6 发 · 8 弹丸 · 12 Gauge' },
   smg: { name: '冲锋枪', meta: '30 发 · 高射速 · 9 × 19 MM' },
+  gatling: { name: 'M134 加特林', meta: '200 发 · 六管 · 7.62 × 51 MM' },
 };
 
 const MISSIONS = [
