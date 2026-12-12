@@ -22,7 +22,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   hud.id = 'battle-hud';
   hud.hidden = true;
   hud.innerHTML =
-    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div><div class="battle-killflash" aria-hidden="true"></div><div class="battle-chainfx" aria-hidden="true"><i class="cf-blade cf-a"></i><i class="cf-blade cf-b"></i><i class="cf-blade cf-c"></i><i class="cf-blade cf-d"></i><i class="cf-burst"></i><i class="cf-ring cf-r1"></i><i class="cf-ring cf-r2"></i><i class="cf-ring cf-r3"></i><i class="cf-flare"></i></div>';
+    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div><div class="battle-killflash" aria-hidden="true"></div>';
   let boardSignature;
   const tables = {};
   for (const team of ['blue','red']) {
@@ -89,8 +89,6 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   const feed = hud.querySelector('.battle-feed');
   const banner = hud.querySelector('.battle-banner');
   const killflash = hud.querySelector('.battle-killflash');
-  const chainFx = hud.querySelector('.battle-chainfx');
-  let chainFxTimer = 0;
   let previousFeed = [];
   let calloutTimer = 0;
   const callout = hud.querySelector('.battle-callout');
@@ -118,27 +116,18 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   function iconMarkup(kind) {
     return killIcons[kind] ?? killIcons.kill;
   }
-  // 连杀全屏特效：每一档只启用属于自己的图层组合，颜色、时长与冲击力逐档升级。
-  function playChainFx(chain) {
-    if (chain < 2) {
-      chainFx.classList.remove('show');
-      return;
-    }
-    const tier = Math.min(4, chain);
-    chainFx.dataset.chain = String(tier);
-    chainFx.classList.remove('show');
-    for (const animation of chainFx.getAnimations({ subtree: true })) animation.cancel();
-    void chainFx.offsetWidth;
-    chainFx.classList.add('show');
-    clearTimeout(chainFxTimer);
-    chainFxTimer = setTimeout(() => chainFx.classList.remove('show'), 820 + tier * 80);
-  }
   function showBanner(text, kind = 'kill', detail = '', chain = 1) {
     // 每次击杀都重建图标层，让描边绘制、双环和光扫重新触发。
     banner.innerHTML = '<i class="battle-banner-icon" aria-hidden="true">' + iconMarkup(kind)
       + '</i><span class="battle-banner-copy"><b></b><small></small></span>'
+      + '<i class="battle-banner-burst" aria-hidden="true"></i>'
       + '<i class="battle-banner-ring ring-a" aria-hidden="true"></i>'
       + '<i class="battle-banner-ring ring-b" aria-hidden="true"></i>'
+      + '<i class="battle-banner-ring ring-c" aria-hidden="true"></i>'
+      + '<i class="battle-banner-spark spark-a" aria-hidden="true"></i>'
+      + '<i class="battle-banner-spark spark-b" aria-hidden="true"></i>'
+      + '<i class="battle-banner-spark spark-c" aria-hidden="true"></i>'
+      + '<i class="battle-banner-spark spark-d" aria-hidden="true"></i>'
       + '<i class="battle-banner-scar" aria-hidden="true"></i>';
     banner.dataset.kind = kind;
     banner.dataset.rendered = '1';
@@ -149,11 +138,15 @@ export function createBattleHud(obstacles, playSound, clearInput) {
     banner.classList.remove('show');
     void banner.offsetWidth;
     banner.classList.add('show');
-    killflash.dataset.kind = kind;
-    killflash.classList.remove('show');
-    void killflash.offsetWidth;
-    killflash.classList.add('show');
-    playChainFx(chain);
+    // 连杀不再触发全屏闪光，光效只留在图标周围。
+    if (chain <= 1) {
+      killflash.dataset.kind = kind;
+      killflash.classList.remove('show');
+      void killflash.offsetWidth;
+      killflash.classList.add('show');
+    } else {
+      killflash.classList.remove('show');
+    }
   }
   function updateRadar(b) {
     const p = b.player, t = b.match.time;
@@ -612,8 +605,6 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       banner.classList.remove('show');
       banner.textContent = '';
       delete banner.dataset.chain;
-      chainFx.classList.remove('show');
-      clearTimeout(chainFxTimer);
       const countdownEl = hud.querySelector('.battle-countdown');
       if (countdownEl) countdownEl.hidden = true;
       callout.hidden = true;

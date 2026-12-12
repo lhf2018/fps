@@ -650,10 +650,6 @@ export async function startGame(settings, progress) {
               : value.head ? 'kill-head' : 'kill-normal';
             playSound(sting, sting === 'kill-head' ? .5 : .62, 0,
               chain > 1 ? 1 + Math.min(.24, (chain - 2) * .05) : 1);
-            if (chain > 1) {
-              // 轻微短促震动，够有反馈但不抢瞄准。
-              shakeTrauma = Math.min(1, shakeTrauma + .05 + Math.min(.14, (chain - 1) * .04));
-            }
           }
         }
         if (e.type === 'shot' && e.actor !== 0 && !battleHud.watchingKillcam) {
