@@ -1,5 +1,6 @@
 import { battleTeamSizes, battleGoals, battleTimes } from './battle-rules.js';
 import { crosshairColors } from './game-settings.js';
+import { cheatDamageScales, cheatDefaults } from './cheat-mode.js';
 
 const numeric = (min, max, step) => Array.from(
   { length: Math.round((max - min) / step) + 1 },
@@ -16,6 +17,14 @@ const values = {
   difficulty: ['normal', 'easy', 'hard'],
   light: ['night', 'day'],
   weather: ['clear', 'storm'],
+  cheat: ['0', '1'],
+  cheatNoDeath: ['0', '1'],
+  cheatAmmo: ['0', '1'],
+  cheatGrenade: ['0', '1'],
+  cheatDamage: ['0', '1'],
+  cheatDamageScale: cheatDamageScales.map(String),
+  cheatSpeed: ['0', '1'],
+  cheatAccuracy: ['0', '1'],
   primary: ['carbine', 'm4a1', 'l96', 'shotgun', 'smg', 'gatling'],
   pistol: ['standard', 'tactical'],
   melee: ['knife', 'stiletto', 'bowie'],
@@ -42,6 +51,7 @@ const values = {
 };
 
 const defaults = {
+  ...cheatDefaults,
   maxFps: '120',
   fov: '78',
   sensitivity: '1',

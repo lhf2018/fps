@@ -24,6 +24,7 @@ import { createFallDust } from './battle-death-fx.js';
 import { resetBot, tickBot } from './battle-ai.js';
 import { isDockWalkable } from './hostile-soldiers.js';
 import { weapons } from './weapons.js';
+import { playerDamageScale } from './cheat-mode.js';
 
 export function createBattleMode({
   scene,
@@ -38,6 +39,7 @@ export function createBattleMode({
   onNearMiss,
   onBotGrenade,
   random,
+  cheat = null,
 }) {
   const clipQueue=createLatestQueue();
   const root = new THREE.Group();
@@ -231,6 +233,13 @@ export function createBattleMode({
     sight.direction.normalize();
     return (staticHit(sight)?.distance ?? Infinity) >= d - 0.1;
   }
+  // Player damage and no-death are resolved here in one place so every bullet,
+  // melee swing and frag thrown by actor 0 obeys the same cheat settings while
+  // NPC damage keeps the stock rules.
+  const playerScale = attacker => playerDamageScale(cheat, attacker?.id);
+  const applyDamage = (victim, attacker, amount, zone, weapon) =>
+    damageActor(match, victim, attacker, amount, zone, recordCombatEvent, weapon,
+      cheat?.noDeath && victim?.id === 0 ? { noDeath: true } : null);
   function recordCombatEvent(type, a, b, value) {
     const e = { type, time: match.time, actor: a.id, target: b?.id, weapon: value?.weapon ?? a.weapon, value };
     latestEvent = e;
@@ -384,7 +393,7 @@ export function createBattleMode({
       value:[...ray.origin.toArray(),...ray.direction.toArray(),max]});
     if (
       !target ||
-      !damageActor(match, target, a, battleDamage(weapons[a.weapon], max, zone, match.hardcore), zone, recordCombatEvent)
+      !applyDamage(target, a, battleDamage(weapons[a.weapon], max, zone, match.hardcore) * playerScale(a), zone, a.weapon)
     )
       return null;
     ray.at(max, impact.point);
@@ -484,7 +493,7 @@ export function createBattleMode({
       const target = traceActor(a, ray, max);
       if (!target) return null;
       const zone = impact.zone;
-      if (!damageActor(match, target, a, weapon.damage ?? weapons.knife.damage, zone, recordCombatEvent)) return null;
+      if (!applyDamage(target, a, (weapon.damage ?? weapons.knife.damage) * playerScale(a), zone, weapon)) return null;
       ray.at(impact.distance, impact.point);
       impact.normal.copy(ray.direction).negate();
       Object.assign(impact, { distance: impact.distance, killed: !target.alive, weak: zone === 'head' });
@@ -503,8 +512,8 @@ export function createBattleMode({
         const distance = origin.distanceTo(new THREE.Vector3(target.x, target.y - .6, target.z));
         if (distance > radius) continue;
         // A high-explosive charge keeps lethal energy across most of its radius.
-        const amount = damage * (1 - distance / radius) * .92;
-        if (damageActor(match, target, attacker, amount, 'body', recordCombatEvent, 'frag')) hits++;
+        const amount = damage * (1 - distance / radius) * .92 * playerScale(attacker);
+        if (applyDamage(target, attacker, amount, 'body', 'frag')) hits++;
       }
       return hits;
     },
@@ -577,7 +586,7 @@ export function createBattleMode({
       );
     },
     damageActor(id, by, amount, zone='body', weapon) {
-      return damageActor(match, match.actors[id], match.actors[by], amount, zone, recordCombatEvent, weapon);
+      return applyDamage(match.actors[id], match.actors[by], amount, zone, weapon);
     },
     get latestEvent() {
       return latestEvent;

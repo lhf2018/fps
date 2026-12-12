@@ -36,7 +36,7 @@ export const missionSeconds = 480;
 const unlockAt = [80, 175, 270];
 const interactionRadius = 1.8, exitRadius = 1.5;
 
-export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed, onSoldierFire, refill, random, soldiers, concrete) {
+export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed, onSoldierFire, refill, random, soldiers, concrete, cheat = null) {
   const root = new THREE.Group();
   root.visible = false;
   scene.add(root);
@@ -172,6 +172,9 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     const absorbed = Math.min(armor, Math.ceil(amount * .65));
     armor -= absorbed;
     health = Math.max(0, health - (amount - absorbed));
+    // Cheat no-death keeps the local operator alive at one health while still
+    // feeding the damage flash and replay. Mission enemies are unaffected.
+    if (!health && cheat?.noDeath) health = 1;
     history.damage(source,amount,health);
     onDamage();
     if (!health) status = 'dead';
@@ -368,7 +371,8 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     const isSoldier = enemy.id === 'soldier';
     contact.object.userData.surface = isSoldier ? 'soft' : 'metal';
     if (contact.weak) weakHits++;
-    const power = isSoldier ? battleDamage(weapon,contact.distance,contact.zone) : weapon.damage;
+    const power = (isSoldier ? battleDamage(weapon,contact.distance,contact.zone) : weapon.damage)
+      * (cheat?.damageMultiplier ?? 1);
     const killed = isSoldier ? hostiles.hit(enemy, power, contact.zone, time, shotRay.origin) : damageDrone(enemy, power);
     contact.killed = killed;
     history.event('hit',0,enemy.replayId,isSoldier ? contact.zone : contact.weak ? 'weak' : 'body');

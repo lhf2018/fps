@@ -36,6 +36,7 @@ import {
   readGameplaySettings,
 } from './game-settings.js';
 import { saveSettings } from './launch-settings.js';
+import { readCheatSettings } from './cheat-mode.js';
 import {
   assignKeybind, keybindActions, keybindDefaults, keyLabel, readKeybinds, saveKeybinds,
 } from './keybinds.js';
@@ -126,6 +127,7 @@ export async function startGame(settings, progress) {
   const daylightMode = settings.get('light');
   const gameplay = readGameplaySettings(settings);
   applyGameplaySettings(gameplay, range);
+  const cheat = readCheatSettings(settings);
   const binds = readKeybinds();
   const battleSpec = resolveBattle(settings.get('battleType'), settings.get('battleGoal'), settings.get('battleTime'));
   battleSpec.hardcore = settings.get('rules') === 'hardcore';
@@ -414,7 +416,7 @@ export async function startGame(settings, progress) {
     const distance = Math.hypot(dx,dz);
     if (distance < 36) playSound(shotSound('carbine','near'), .54/(1+distance*.10),
       (dx*Math.cos(camera.rotation.y)-dz*Math.sin(camera.rotation.y))/Math.max(1,distance));
-  }, refillReserves, () => random(), soldiers, dock.concrete);
+  }, refillReserves, () => random(), soldiers, dock.concrete, cheat);
   const guide = createMissionGuide(mission, obstacles);
   const pelletRay = new THREE.Ray();
   const cameraRight = new THREE.Vector3(), cameraUp = new THREE.Vector3();
@@ -540,7 +542,7 @@ export async function startGame(settings, progress) {
     return battle ??= createBattleMode({scene, concrete:dock.concrete, obstacles, route:mission.walkingRoute,
       staticHit, makeSoldier:(weapon, team)=>soldiers.createSoldier(
         weapon === 'shotgun' ? viewmodel.worldWeapon(weapon) : null, team,
-      ), worldWeapon: viewmodel.worldWeapon, random:()=>random(),
+      ), worldWeapon: viewmodel.worldWeapon, random:()=>random(), cheat,
       onBotGrenade(bot, x, z) {
         const origin = new THREE.Vector3(bot.x, 1.3, bot.z);
         const direction = new THREE.Vector3(x - bot.x, 1.4, z - bot.z).normalize();
@@ -1052,7 +1054,8 @@ let shellsInserted = 0;
       return;
     }
     writeText(ammoLabel, refilledAt ? '…' : String(ammo).padStart(2, '0'));
-    writeText(reserveLabel, ' / ' + (activeMode !== 'training' ? reserves[weaponId] : weapon.capacity));
+    writeText(reserveLabel, ' / ' + (cheat.infiniteAmmo ? '∞'
+      : activeMode !== 'training' ? reserves[weaponId] : weapon.capacity));
   }
 
   const tutorialSteps = [
@@ -1101,7 +1104,7 @@ let shellsInserted = 0;
     const kind = throwableOrder[throwableIndex];
     const count = throwableCounts[kind] ?? 0;
     throwableName.textContent = throwables.labels[kind];
-    throwableCount.textContent = '×' + count;
+    throwableCount.textContent = cheat.infiniteGrenades && count > 0 ? '∞' : '×' + count;
     throwableKey.textContent = keyLabel(binds.throwable) || '—';
     if (throwableCycle) throwableCycle.textContent = (keyLabel(binds.cycleThrowable) || '4') + ' 切换';
     throwablesPanel.hidden = activeMode !== 'battle' || !weaponId;
@@ -1153,9 +1156,11 @@ let shellsInserted = 0;
     origin.addScaledVector(direction, .08);
     playerFoley('melee-swing', .3);
     if (!throwables.throwable(action.kind, origin, direction, 0)) return;
-    throwableCounts[action.kind]--;
+    if (!cheat.infiniteGrenades) {
+      throwableCounts[action.kind]--;
+      if (!throwableCounts[action.kind]) cycleThrowable();
+    }
     updateThrowables();
-    if (!throwableCounts[action.kind]) cycleThrowable();
   }
   function throwableExploded(kind, x, y, z, owner = 0) {
     const dx = x - player.x, dz = z - player.z;
@@ -1615,7 +1620,7 @@ let shellsInserted = 0;
   }
 
   function reload(time) {
-    if ((activeMode === 'training' && time >= roundLength) || !weaponId || weapon.melee || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
+    if (cheat.infiniteAmmo || (activeMode === 'training' && time >= roundLength) || !weaponId || weapon.melee || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
         || time < boltStarted + (weapon.boltCycle ?? 0)
         || (activeMode !== 'training' && !reserves[weaponId])) return;
     refilledAt = time + weapon.reload;
@@ -1637,11 +1642,16 @@ let shellsInserted = 0;
     if (weapon.spinUp && gatlingSpin < .955) return false;
     shotFresh = time - lastShotTime > .32;
     lastShotTime = time;
-    if (!ammo) {
-      reload(time);
-      return false;
+    if (cheat.infiniteAmmo) {
+      // Keep the magazine topped up: no ammo is consumed and no reload starts.
+      ammo = weapon.capacity;
+    } else {
+      if (!ammo) {
+        reload(time);
+        return false;
+      }
+      ammo--;
     }
-    ammo--;
     if (weapon.boltCycle) boltStarted = time;
     if (weapon.pumpCycle) pumpStarted = time;
     shots++;
@@ -1683,7 +1693,7 @@ let shellsInserted = 0;
     } else if (impact) {
       impactSound(impact);
     }
-    if (!ammo) reload(time);
+    if (!ammo && !cheat.infiniteAmmo) reload(time);
     return true;
   }
 
@@ -1695,6 +1705,7 @@ let shellsInserted = 0;
   }
 
   function currentSpread() {
+    if (cheat.perfectAccuracy) return 0;
     const base = weapon.spread * (1 - aim * (1-weapon.adsSpread));
     if (activeMode !== 'battle') return base;
     const stance = !grounded ? 1.9 : wantsToCrouch() ? .8 : 1;
@@ -1750,7 +1761,7 @@ let shellsInserted = 0;
         else if (!killed) playSound('battle-hit');
       } else playSound(killed ? 'kill-confirm' : 'hit-confirm');
     }
-    if (!ammo) reload(time);
+    if (!ammo && !cheat.infiniteAmmo) reload(time);
     return true;
   }
 
@@ -2322,7 +2333,8 @@ let shellsInserted = 0;
       movement.set(
         Number(keys.has(binds.right) || keys.has('ArrowRight')) - Number(keys.has(binds.left) || keys.has('ArrowLeft')),
         Number(keys.has(binds.back) || keys.has('ArrowDown')) - Number(keys.has(binds.forward) || keys.has('ArrowUp')),
-      ).normalize().rotateAround(center, -camera.rotation.y).multiplyScalar((crouching ? 2.5 : 5 + 2.8 * sprint) * dt);
+      ).normalize().rotateAround(center, -camera.rotation.y)
+        .multiplyScalar((crouching ? 2.5 : 5 + 2.8 * sprint) * dt * cheat.speedMultiplier);
       if (activeMode === 'battle' && battle?.match?.countdown > 0) movement.set(0, 0);
       const x = camera.position.x + movement.x;
       const z = camera.position.z + movement.y;
@@ -2459,9 +2471,10 @@ let shellsInserted = 0;
       const pattern = weapon.recoilPattern ?? { up: [1], side: [0] };
       const step = shotFresh ? 0 : Math.min(burstShots, pattern.up.length - 1);
       const tail = shotFresh || burstShots < pattern.up.length ? 1 : .82 + Math.random() * .36;
-      recoilPitch = Math.min(0.19, recoilPitch + 0.0065 * strength * pattern.up[step] * tail);
+      const recoilScale = cheat.perfectAccuracy ? 0 : 1;
+      recoilPitch = Math.min(0.19, recoilPitch + 0.0065 * strength * pattern.up[step] * tail * recoilScale);
       recoilYaw = THREE.MathUtils.clamp(
-        recoilYaw + 0.0052 * strength * pattern.side[step] * tail, -0.09, 0.09,
+        recoilYaw + 0.0052 * strength * pattern.side[step] * tail * recoilScale, -0.09, 0.09,
       );
       burstShots = shotFresh ? 1 : burstShots + 1;
       kick = Math.min(strength, kick + 0.31 * strength);
@@ -2612,7 +2625,7 @@ let shellsInserted = 0;
   function updateHud() {
     const health = activeMode === 'battle' ? (battle?.player.alive ? battle.player.hp : 101)
       : mission.active ? mission.snapshot(player).health : 101;
-    lowHealth = state === 'playing' && health <= 30;
+    lowHealth = state === 'playing' && health <= 30 && !cheat.noDeath;
     range.classList.toggle('low-hp', lowHealth);
     range.classList.toggle('aiming', state === 'playing' && aim >= .6);
     if (lowHealth) {
@@ -2918,6 +2931,7 @@ let shellsInserted = 0;
       getMatchState(){return battle?.getMatchState();},
       getBattleStats(){return battle?.player.stats;},
       getLoadout(){return {slots:[...slots],slotIndex,weapon:weaponId,ammo,magazines:{...magazines},reserves:{...reserves}};},
+      getCheat(){return {...cheat, throwableCounts:{...throwableCounts}};},
       getPickups(){return battle?.pickups().map(({id,weapon,x,z,auto})=>({id,weapon,x,z,auto}));},
       kill(id=0){return this.forceKill(id);},
       getInputState(){return {fullscreen:document.fullscreenElement===range,
