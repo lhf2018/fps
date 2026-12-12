@@ -8,6 +8,7 @@
     "test": "node --test scripts/battle.test.mjs scripts/debris-physics.test.mjs scripts/weapon-route.test.mjs scripts/upgrade.test.mjs scripts/quality.test.mjs scripts/render-regression.test.mjs scripts/gpu-lifecycle.test.mjs scripts/sniper-scope.test.mjs",
     "test:battle": "node --test scripts/battle.test.mjs",
     "audit:shots": "node scripts/audit-shots.mjs",
+    "cards:weapons": "node scripts/weapon-cards.mjs",
     "check:realism": "node scripts/realism-check.mjs",
     "check:throwables": "node scripts/throw-check.mjs",
     "smoke:battle": "node scripts/browser-battle.mjs",

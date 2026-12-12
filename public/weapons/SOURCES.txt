@@ -17,6 +17,11 @@ src/riposte/p9.js:
 Local changes: Three.js ES modules, local P9 name/material palette, tactical optic,
 separate body/slide/magazine nodes, rigid material batching, model-derived previews.
 
+Armory cards: ax-*.webp, m4a1.webp, l96.webp, shotgun.webp, smg.webp, gatling.webp,
+pistol-*.png and melee-*.png are side-profile renders of the in-game models with the
+gloves and sleeves hidden. Regenerate them with `npm run cards:weapons` against the
+Vite dev server; scripts/weapon-cards.mjs owns the framing, lighting and transparency.
+
 src/riposte/grip.js:
 - src/06f-hands.js: gripShape, gripSdf, allocation-free box/capsule distance queries.
 Local changes: ES module imports; local curved gloves sample these distances.

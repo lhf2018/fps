@@ -1459,5 +1459,6 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     setRigDebug, rig, sightCenter, dot,
     get suppressSightDot() { return suppressSightDot; },
     shotgun: shotgunRig, poseShotgun: state => shotgunRig.pose(state), gatling: gatlingRig, gripDebug: () => gripDebug,
+    sleeves: { left: poseLeftSleeve, right: poseRightSleeve },
     flash: { muzzle, light, smoke: puffs.map(item => item.puff), ignite, setStrength, updateSmoke, clearSmoke } };
 }
