@@ -2484,7 +2484,8 @@ let shellsInserted = 0;
   function pose(renderReload = reloadProgress, time = elapsed) {
     // Keep the reference's 78-degree weapon projection as the world zooms in.
     const projectionScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(baseFov/2));
-    weaponView.scale.set(projectionScale * firstPerson.size, projectionScale * firstPerson.size, 1);
+    const framingSize = firstPerson.size * (weaponId === 'gatling' ? 1.22 : 1);
+    weaponView.scale.set(projectionScale * framingSize, projectionScale * framingSize, 1);
     const switchAge = time - switchStarted;
     const lowered = THREE.MathUtils.smoothstep(switchAge, 0, stowDuration)
       - THREE.MathUtils.smoothstep(switchAge, stowDuration + 16, switchDuration);
@@ -2532,11 +2533,11 @@ let shellsInserted = 0;
       // optic clear of the eye line. The support hand stays under the fixed
       // handguard, never near the spinning barrels. At aim the weapon squares
       // up around the optic and the support hand braces down.
-      blaster.position.x += .074 * hipBias;
-      blaster.position.y -= .068 * hipBias;
-      blaster.position.z -= .175 * hipBias;
+      blaster.position.x += .155 * hipBias;
+      blaster.position.y -= .145 * hipBias;
+      blaster.position.z += .015 * hipBias;
       blaster.rotation.x -= .028 * hipBias;
-      blaster.rotation.y += .420 * hipBias;
+      blaster.rotation.y += .320 * hipBias;
       blaster.rotation.z -= .074 * hipBias;
       // A hint of muzzle-heavy sag keeps the optic below the horizon at hip.
       blaster.rotation.x -= (1 - aim) * .022;
@@ -2552,6 +2553,11 @@ let shellsInserted = 0;
     const eyeRelief = smgFraming ? .300 : gatlingFraming ? .405 : .235;
     aimedPosition.z -= (shotgunFraming ? adsReliefValue : eyeRelief) - kick * 0.058;
     blaster.position.lerp(aimedPosition, sightWeight);
+    // Brace the heavy rotary gun below the sight line, including while firing.
+    if (gatlingFraming) {
+      blaster.position.y -= .025 + kick * .018;
+      blaster.rotation.x -= kick * .055;
+    }
     if (boltTilt) {
       blaster.position.x -= .025 * boltTilt;
       blaster.position.z -= .05 * boltTilt;

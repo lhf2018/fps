@@ -520,10 +520,10 @@ const D = {
   barrelRadius: BARREL_RADIUS,
   barrelBack: BARREL_BACK,
   muzzleZ: BARREL_MUZZLE,
-  gripY: -.054,
-  gripZ: .138,
-  supportY: .010,
-  supportZ: -.365,
+  gripY: .255,
+  gripZ: -.080,
+  supportY: -.012,
+  supportZ: -.145,
   sightY: .286,
   sightZ: .040,
   magazineY: -.190,
@@ -688,73 +688,30 @@ export function createGatlingModel(housingScale = DEFAULT_HOUSING) {
       .translate(side * .1124, y, z), 'bright');
   }
 
-  // ---- pistol grip, guard and trigger ------------------------------------
-  // The pistol grip sits at the extreme rear of the receiver, where a hand
-  // actually belongs. Anything behind it would sit inside the shooter's eye in
-  // first person and make the whole gun read as a black blob.
-  const gripRings = [
-    { y: -.118, hw: .0148, hd: .0182, cz: .147, p: 3.7 },
-    { y: -.101, hw: .0182, hd: .0220, cz: .143, p: 3.5 },
-    { y: -.070, hw: .0202, hd: .0244, cz: .136, p: 3.3 },
-    { y: -.038, hw: .0208, hd: .0250, cz: .130, p: 3.2 },
-    { y: -.008, hw: .0200, hd: .0238, cz: .124, p: 3.3 },
-    { y: .008, hw: .0166, hd: .0208, cz: .120, p: 3.6 },
-  ];
-  b.add(loftY(gripRings, 42), 'gripPlastic');
-  for (let i = 0; i < 5; i++) {
-    const y = -.100 + i * .022;
-    b.add(loftY([
-      { y: y - .0035, hw: .0194, hd: .0242, cz: .136 + i * .0027, p: 3.2 },
-      { y, hw: .0210, hd: .0262, cz: .136 + i * .0027, p: 3.2 },
-      { y: y + .0035, hw: .0196, hd: .0244, cz: .136 + i * .0027, p: 3.2 },
-    ], 36, { capStart: false, capEnd: false }), 'gripPlastic');
-  }
-  b.add(new RoundedBoxGeometry(.030, .006, .032, 2, .0024).translate(0, -.122, .149), 'matteSteel');
-  b.add(new THREE.TorusGeometry(.0042, .0009, 5, 18).rotateX(Math.PI / 2).translate(0, -.125, .156), 'interior');
-  // A thumb shelf and the ambidextrous safety.
-  b.add(new RoundedBoxGeometry(.040, .007, .026, 2, .0022).translate(0, .002, .118), 'matteSteel');
-  b.add(new RoundedBoxGeometry(.0044, .009, .018, 1, .0012).translate(-.023, .006, .112), 'bright');
-  b.add(new RoundedBoxGeometry(.0044, .009, .018, 1, .0012).translate(.023, .006, .112), 'bright');
-  // Trigger guard: a real open loop, not a solid block.
-  const guard = roundedRect(new THREE.Shape(), .078, -.074, .152, -.018, .008);
-  guard.holes.push(roundedRect(new THREE.Path(), .089, -.062, .139, -.026, .006));
-  b.add(plateZ(guard, .026, .0018, 16).translate(.013, 0, 0), 'gripPlastic');
-  b.add(new RoundedBoxGeometry(.032, .0034, .008, 2, .0012).translate(0, -.079, .082), 'matteSteel');
-
-  // ---- fixed lower handguard ---------------------------------------------
-  // Two steel struts drop from the gearbox to a round aluminium grip bar. The
-  // support hand wraps this bar with the barrels spinning safely above it.
-  for (const z of [-.286, -.438]) {
-    b.add(tubeBetween(new THREE.Vector3(.056, .058, z + .006), new THREE.Vector3(.030, .012, z), .0085, 12), 'matteSteel');
-    b.add(tubeBetween(new THREE.Vector3(-.056, .058, z + .006), new THREE.Vector3(-.030, .012, z), .0085, 12), 'matteSteel');
-    b.add(new RoundedBoxGeometry(.072, .018, .014, 2, .004).translate(0, .055, z + .004), 'matteSteel');
-  }
-  // A fixed heat shield sits between the spinning barrels and the support
-  // hand. The handguard remains a cylindrical bar below it, so the glove can
-  // wrap the bar without ever entering the rotor's swept volume.
-  b.add(new RoundedBoxGeometry(.096, .0045, .172, 3, .0035)
-    .translate(0, .026, -.370), 'aluminum');
-  for (let i = 0; i < 5; i++) {
-    b.add(new RoundedBoxGeometry(.060, .0022, .008, 1, .0010)
-      .translate(0, .0285, -.310 - i * .026), 'interior');
-  }
-  b.add(new THREE.CylinderGeometry(.019, .019, .158, 32).rotateX(Math.PI / 2)
-    .translate(0, D.supportY, -.366), 'aluminum');
-  for (let i = 0; i < 7; i++) {
-    b.add(new THREE.TorusGeometry(.0205, .0018, 5, 26)
-      .translate(0, D.supportY, -.308 - i * .020), 'rubber');
-  }
+  // Rear transverse top handle: the right arm enters from the right and
+  // the palm closes down over the bar, leaving the receiver below the fist.
   for (const side of [-1, 1]) {
-    b.add(new THREE.CylinderGeometry(.0235, .0235, .012, 24).rotateX(Math.PI / 2)
-      .translate(0, D.supportY, side > 0 ? -.286 : -.446), 'matteSteel');
+    b.add(tubeBetween(new THREE.Vector3(side * .086, .155, D.gripZ),
+      new THREE.Vector3(side * .086, D.gripY, D.gripZ), .011, 20), 'matteSteel');
+    b.add(new RoundedBoxGeometry(.030, .012, .046, 2, .004)
+      .translate(side * .086, .160, D.gripZ), 'receiver');
   }
-  b.add(new RoundedBoxGeometry(.050, .026, .040, 2, .006).translate(0, D.supportY - .024, -.370), 'gripPlastic');
-  b.add(new THREE.CylinderGeometry(.0042, .0042, .020, 16).rotateZ(Math.PI / 2)
-    .translate(0, D.supportY, -.370), 'bright');
-  // A fixed front sling loop and a small barricade stop.
-  b.add(new THREE.TorusGeometry(.014, .0020, 5, 22).rotateY(Math.PI / 2)
-    .translate(.052, .020, -.462), 'matteSteel');
-  b.add(new RoundedBoxGeometry(.060, .012, .020, 2, .003).translate(0, -.020, -.475), 'matteSteel');
+  b.add(tubeBetween(new THREE.Vector3(-.086, D.gripY, D.gripZ),
+    new THREE.Vector3(.086, D.gripY, D.gripZ), .019, 32), 'gripPlastic');
+  for (let i = 0; i < 7; i++) {
+    b.add(new THREE.TorusGeometry(.0195, .0015, 6, 26).rotateY(Math.PI / 2)
+      .translate(-.060 + i * .020, D.gripY, D.gripZ), 'rubber');
+  }
+  // The companion hand braces the underside of the stationary gearbox,
+  // behind the barrel bearing, rather than lifting a second overhead handle.
+  b.add(tubeBetween(new THREE.Vector3(0, D.supportY, -.215),
+    new THREE.Vector3(0, D.supportY, -.075), .020, 28), 'gripPlastic');
+  for (const z of [-.215, -.075]) {
+    b.add(new RoundedBoxGeometry(.044, .034, .020, 2, .004)
+      .translate(0, .006, z), 'matteSteel');
+  }
+  b.add(new RoundedBoxGeometry(.018, .007, .024, 2, .002)
+    .translate(.045, D.gripY + .018, D.gripZ), 'matteSteel');
 
   // ---- non-rotating barrel cage -----------------------------------------
   // Three rings and four rails surround the rotor, so the spinning mass is
@@ -825,9 +782,9 @@ export function createGatlingModel(housingScale = DEFAULT_HOUSING) {
     rb.add(new THREE.RingGeometry(.0038, .0106, 34).rotateY(Math.PI)
       .translate(x, D.axisY + y, BARREL_MUZZLE), 'bright');
     rb.add(new THREE.CylinderGeometry(.0038, .0038, .072, 18, 1, true).rotateX(Math.PI / 2)
-      .translate(x, D.axisY + y, BARREL_MUZZLE - .036), 'interior');
+      .translate(x, D.axisY + y, BARREL_MUZZLE + .036), 'interior');
     rb.add(new THREE.CircleGeometry(.0038, 20).rotateY(Math.PI)
-      .translate(x, D.axisY + y, BARREL_MUZZLE - .073), 'interior');
+      .translate(x, D.axisY + y, BARREL_MUZZLE + .073), 'interior');
     // Clamp collars at two stations.
     for (const z of [-.246, -.420]) {
       rb.add(new THREE.CylinderGeometry(.0145, .0145, .024, 24).rotateX(Math.PI / 2)
@@ -856,9 +813,14 @@ export function createGatlingModel(housingScale = DEFAULT_HOUSING) {
     .translate(0, D.axisY, -.416), 'bright');
   rb.add(latheZ([
     [.0001, 0], [.052, 0], [.058, .006], [.058, .032], [.050, .038], [.0001, .038],
-  ], 42).rotateX(Math.PI / 2).translate(0, D.axisY, -.172), 'matteSteel');
+  ], 42).translate(0, D.axisY, -.172), 'matteSteel');
   rb.flush(rotor, mats, { name: 'gatling-rotor' });
-  rotor.traverse(part => { if (part.isMesh) { part.castShadow = true; part.receiveShadow = true; } });
+  // Geometry is authored in receiver space; rotate around the bearing axis.
+  rotor.position.y = D.axisY;
+  rotor.traverse(part => { if (part.isMesh) {
+    part.geometry.translate(0, -D.axisY, 0);
+    part.castShadow = true; part.receiveShadow = true;
+  } });
   barrelGeometry.dispose();
 
   // Spin blur bands: restrained additive streaks, visible only while the
@@ -1067,7 +1029,7 @@ export function createGatlingModel(housingScale = DEFAULT_HOUSING) {
   // Trigger and feed cover move independently.
   const trigger = new THREE.Group();
   trigger.name = 'gatling-trigger';
-  trigger.position.set(0, -.034, .108);
+  trigger.position.set(.045, D.gripY + .022, D.gripZ);
   body.add(trigger);
   const tb = batch();
   const blade = new THREE.Shape();
@@ -1116,15 +1078,13 @@ export function createGatlingModel(housingScale = DEFAULT_HOUSING) {
     const dt = THREE.MathUtils.clamp(time - lastTime, 0, .05);
     lastTime = time;
     const s = THREE.MathUtils.clamp(spin, 0, 1);
-    // 1,100 rpm means the cluster turns at roughly 3 revolutions per second.
-    angle = (angle + dt * s * TAU * 2.9) % TAU;
+    // Six barrels fire once per revolution: 1200 rounds/min = 200 rotor rpm.
+    angle = (angle + dt * s * TAU * (1200 / 60 / 6)) % TAU;
     rotor.rotation.z = angle;
     blurMat.opacity = s > .08 ? .16 * Math.pow(s, 1.35) : 0;
     blurA.visible = blurB.visible = blurMat.opacity > .002;
-    // Motor and gearbox shake with the rotor; the barrel blur sells speed while
-    // this tiny counter-rotation makes the receiver feel mechanically alive.
-    rotor.position.x = Math.sin(angle * 2.0) * .0007 * s;
-    rotor.position.y = Math.cos(angle * 2.0) * .0007 * s;
+    // Keep the bearing fixed while the cluster spins.
+    rotor.position.set(0, D.axisY, 0);
     trigger.rotation.x = -kick * .40 - (reload > .02 && reload < .2 ? .15 : 0);
     feedCover.rotation.x = smooth(reload, .08, .24) * 1.32 - smooth(reload, .78, .93) * 1.32;
     const u = THREE.MathUtils.clamp(reload, 0, 1);
@@ -1152,10 +1112,7 @@ export function createGatlingModel(housingScale = DEFAULT_HOUSING) {
       spareAmmoBox.position.copy(baseMag);
       spareAmmoBox.rotation.set(0, 0, 0);
     }
-    const brace = smooth(aim, .18, .85);
-    supportMetres.copy(anchorMetres.support).multiplyScalar(MODEL_SCALE);
-    supportMetres.y += brace * .0045 * MODEL_SCALE;
-    supportMetres.z += brace * .012 * MODEL_SCALE;
+    supportMetres.copy(anchorCache.support);
     return supportMetres;
   }
   function setAmmo() {}

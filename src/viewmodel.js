@@ -277,12 +277,10 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
         palm: axis(0, 1, 0), along: axis(0, 0, 1),
       };
     } else if (id === 'gatling') {
-      // The rotary gun's rear pistol grip is raked back under the gearbox, and
-      // the support palm wraps the fixed lower handguard ahead of the feed box.
-      // Both contact points are authored in metres and lifted by the housing.
+      // Right palm down on the transverse carry bar; left hand below receiver.
       trigger = {
         point: new THREE.Vector3(...gatlingRig.anchors.grip).multiply(housing.scale).add(housing.position),
-        up: axis(0, .955, -.296), back: axis(0, 0, 1),
+        up: axis(-1, 0, 0), back: axis(0, 1, 0),
       };
       support = {
         point: new THREE.Vector3(...gatlingRig.anchors.support).multiply(housing.scale).add(housing.position),
@@ -1067,10 +1065,10 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     }
     if (gatlingActive) {
       // The rotary gun has no magazine to strip: the support hand leaves the
-      // handguard, drops the empty can, swings a fresh one up and reconnects the
+      // carry handle, drops the empty can, swings a fresh one up and reconnects the
       // belt before settling back under the barrels.
       gatlingRig.pose({ spin, kick, reload: progress, time, aim });
-      // supportAnchor is the palm contact on the handguard. The wrist sits
+      // supportAnchor is the palm contact on the carry handle. The wrist sits
       // behind it by the hand-local grip offset, exactly as applyGrip() solved
       // it when the weapon was equipped.
       anchors.supportGrip.copy(gatlingRig.supportAnchor).multiply(housing.scale).add(housing.position)
@@ -1209,8 +1207,15 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     }
     rightArmStart.set(.27, -.39, -.20).applyMatrix4(bodyToModel);
     rightElbow.set(.32, -.53, -.22).applyMatrix4(bodyToModel);
-    poseRightSleeve(rightArmStart, rightElbow, right.root.position, right.root.quaternion,
-      sleeveStart.set(.38, -.60, -.16).applyMatrix4(bodyToModel));
+    sleeveStart.set(.38, -.60, -.16).applyMatrix4(bodyToModel);
+    if (gatlingActive) {
+      // Carrying arm comes horizontally from the screen edge, not up from
+      // the rifle shoulder/elbow pose. All points are local to this gun.
+      rightArmStart.copy(right.root.position).add(new THREE.Vector3(.48, -.035, .16));
+      rightElbow.copy(right.root.position).add(new THREE.Vector3(.28, -.015, .07));
+      sleeveStart.copy(rightArmStart).add(new THREE.Vector3(.12, -.025, .04));
+    }
+    poseRightSleeve(rightArmStart, rightElbow, right.root.position, right.root.quaternion, sleeveStart);
     reachAxis.subVectors(desiredWrist, shoulder);
     const length = reachAxis.length();
     reachAxis.multiplyScalar(1 / Math.max(.001, length));
