@@ -14,7 +14,9 @@ export function createHardpoint() {
 export function updateHardpoint(match, dt) {
   const point = match.hardpoint;
   let start = Math.max(0, match.time - dt);
-  const end = Math.min(match.time, match.limit);
+  // An untimed match has limit = null; Math.min() would coerce it to zero and
+  // freeze capture at neutral, so only clamp when a limit actually exists.
+  const end = match.limit == null ? match.time : Math.min(match.time, match.limit);
   while (start < end) {
     const sector = sectors[point.index];
     const occupants = match.actors.filter(actor => actor.alive &&

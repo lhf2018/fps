@@ -281,6 +281,20 @@ test('hardpoint scores exclusive time, pauses in a contest and changes sector on
   assert.equal(match.hardpoint.control,'red');
 });
 
+test('hardpoint captures on an untimed match', async () => {
+  const { updateHardpoint, sectors } = await import('../src/hardpoint.js');
+  const match = createMatch('normal', { type: 'hardpoint', goal: 90, limit: null });
+  const [blue, red] = match.actors = [createActor(0, 'blue', 'B'), createActor(1, 'red', 'R')];
+  respawnActor(blue, sectors[0], 0, true);
+  respawnActor(red, sectors[1], 0, true);
+  const advance = (dt) => { match.time += dt; updateHardpoint(match, dt); };
+  advance(.6);
+  assert.equal(match.hardpoint.control, 'blue');
+  advance(2);
+  assert.equal(match.hardpoint.control, 'blue');
+  assert.equal(match.scores.blue, 2);
+});
+
 test('visible actors beyond 40m still receive attenuated hits and nearer cover wins',async()=>{
  const {Ray,Vector3}=await import('three');
  const {intersectSoldier}=await import('../src/character-calibration.js');
