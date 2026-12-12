@@ -4,6 +4,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createDockMaterials } from './dock-materials.js';
 import { letBrowserPaint } from './loading-frame.js';
 import { createHarbor } from './dock-coast.js';
+import { directViewLayer } from './dock-reflection.js';
 import { dressDock } from './dock-dressing.js';
 
 export const dockBounds = { left: -27, right: 42, back: -49, front: 13 };
@@ -598,7 +599,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       light.shadow.radius = 2.3;
     }
     scene.add(light, light.target);
-    lampPositions.push({ x, z, power });
+    lampPositions.push({ x, z, reachX, reachZ, power });
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTexture, color: vivid ? 0xff9a45 : 0xffb45d, transparent: true,
       opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -624,7 +625,33 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   lamp(18.2, -20.2, 6.2, 13.2, -16.5, 200, false);
   lamp(34.8,-13,7.2,30,-11,180,false);
   lamp(27,-35,6.1,33,-39,155,false);
-  const bouncedLight = new THREE.PointLight(0x8ab9f1, quality.lighting ? 7 : 0, 11);
+  // Fake the warm bounce under every practical with one instanced additive
+  // decal. It adds no lights, shadows or per-frame work; it lifts the deck and
+  // the silhouettes standing on it without changing the lighting topology.
+  const poolGeometry = new THREE.PlaneGeometry(1, 1);
+  const poolMaterial = new THREE.MeshBasicMaterial({
+    map: glowTexture, color: vivid ? 0xff9a45 : 0xffb45d, transparent: true,
+    opacity: quality.name === 'PERFORMANCE' ? .11 : .16,
+    depthWrite: false, blending: THREE.AdditiveBlending, fog: true, side: THREE.DoubleSide,
+  });
+  const lightPools = new THREE.InstancedMesh(poolGeometry, poolMaterial, lampPositions.length);
+  const poolMatrix = new THREE.Matrix4(), poolScale = new THREE.Vector3();
+  const poolPosition = new THREE.Vector3(), poolQuaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  lampPositions.forEach(({ reachX, reachZ, power }, index) => {
+    const size = 7 + Math.min(4.2, power / 52);
+    poolPosition.set(reachX, .014, reachZ);
+    poolScale.set(size, size, 1);
+    poolMatrix.compose(poolPosition, poolQuaternion, poolScale);
+    lightPools.setMatrixAt(index, poolMatrix);
+  });
+  lightPools.instanceMatrix.needsUpdate = true;
+  lightPools.computeBoundingSphere();
+  lightPools.renderOrder = 1;
+  // The player camera enables this layer; the puddle mirror does not, so the
+  // decal is not repeated in the reflection pass.
+  lightPools.layers.set(directViewLayer);
+  scene.add(lightPools);
+  const bouncedLight = new THREE.PointLight(0x8ab9f1, quality.lighting ? 9 : 0, 11);
   bouncedLight.position.set(2.2, 2.8, -1.6);
   scene.add(bouncedLight);
 
@@ -695,7 +722,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     box(bay,materials.wall,0,1.38,0,4.25,2.76,.7);
     box(bay,blueFrame,0,2.82,0,4.3,.14,.94);
     box(bay,galvanized,0,1.45,.37,2.75,1.64,.10);
-    for(let j=0;j<6;j++) box(bay,blueFrame,0,.84+j*.23,.44,2.73,.035,.055);
+    // Shutter ribs are baked into the shared facade atlas.
     box(bay,cyan,0,2.47,.45,1.64,.046,.09);
     block(bay);
   }
@@ -759,12 +786,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   box(forklift, steel, 0, .39, .72, .71, .36, .14);
   block(forklift);
 
-  dressDock({scene, box, tube, group, block, materials: {...materials,
-    harborSign(canvas) {
-      const map = new THREE.CanvasTexture(canvas);
-      map.colorSpace = THREE.SRGBColorSpace;
-      return new THREE.MeshStandardMaterial({map, roughness:.83, metalness:.1});
-    }}, steel, blueFrame, hardware, rubber, warning, buildings});
+  dressDock({renderer, scene, box, tube, group, block, materials, steel, blueFrame, hardware, rubber, warning, buildings});
 
   // Collision bounds are captured before batching scene meshes.
   scene.updateMatrixWorld(true);
@@ -794,26 +816,31 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   floor.aoMap.channel = 2;
 
   // Only prepare the environment chosen in the launcher.
-  scene.environmentIntensity = isDay ? .67 : .72;
-  scene.fog.color.set(isDay ? '#9aafbc' : '#263545');
-  scene.fog.density = quality.storm ? (isDay ? .0095 : .015)
-    : isDay ? (quality.atmosphere ? .008 : .0031) : (quality.atmosphere ? .0105 : .0060);
-  if (quality.storm) scene.fog.color.set(isDay ? '#6e7d84' : '#1b2630');
+  // Night is intentionally blue, but the deck and the soldiers on it need to
+  // stay readable. Raise the two existing fill sources and the baked
+  // environment instead of adding real-time lights; the shader light count and
+  // shadow topology stay unchanged.
+  scene.environmentIntensity = isDay ? .67 : .80;
+  scene.fog.color.set(isDay ? '#9aafbc' : '#2b3947');
+  scene.fog.density = quality.storm ? (isDay ? .0095 : .0132)
+    : isDay ? (quality.atmosphere ? .008 : .0031) : (quality.atmosphere ? .0092 : .0052);
+  if (quality.storm) scene.fog.color.set(isDay ? '#6e7d84' : '#1e2a34');
   fill.color.set(isDay ? 0xc2e1ff : 0xb4d5ff);
-  fill.groundColor.set(isDay ? 0xa89a83 : 0x615247);
-  fill.intensity = isDay ? .85 : .50;
+  fill.groundColor.set(isDay ? 0xa89a83 : 0x6a5848);
+  fill.intensity = isDay ? .85 : .68;
   moonlight.color.set(isDay ? 0xffedd3 : 0xaecfff);
-  moonlight.intensity = isDay ? 2.78 : .80;
+  moonlight.intensity = isDay ? 2.78 : 1.06;
   moonlight.position.set(...(isDay ? [-32, 30, -18] : [-8, 11, -12]));
   for (const { light, power, emitter, glow, cone } of localLights) {
-    light.intensity = quality.lighting ? power * (isDay ? .02 : 1) : 0;
+    light.intensity = quality.lighting ? power * (isDay ? .02 : 1.12) : 0;
     emitter.emissiveIntensity = isDay ? .12 : 3.7;
     glow.material.opacity = isDay || !quality.lighting ? 0 : .52;
     cone.visible = false;
     light.shadow.needsUpdate = true;
   }
   cyan.emissiveIntensity = isDay ? .44 : 3.8;
-  serviceLight.intensity = quality.lighting && !isDay ? 19 : 0;
+  serviceLight.intensity = quality.lighting && !isDay ? 23 : 0;
+  lightPools.visible = !isDay && quality.lighting;
   renderer.shadowMap.needsUpdate = true;
   await letBrowserPaint();
   const pmrem = new THREE.PMREMGenerator(renderer);
