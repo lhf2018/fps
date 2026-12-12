@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createImpacts} from '../src/impacts.js';
 
-test('blood reuses soft-hit particles and keeps resources and drawables bounded',()=>{
+test('blood shares one GPU draw, escapes the body and keeps resources bounded',()=>{
   const gradient={addColorStop(){}};
   const ctx=new Proxy({}, {get:(_,name)=>name==='createRadialGradient' ? ()=>gradient : ()=>{},set:()=>true});
   const previous=globalThis.document;
@@ -19,12 +19,16 @@ test('blood reuses soft-hit particles and keeps resources and drawables bounded'
     const hit={object:{userData:{surface:'soft'}},point,normal,killed:false};
     fx.emit(hit,true,direction);
     const sprites=[];scene.traverse(n=>{if(n.isSprite && n.parent.visible && n.visible)sprites.push(n);});
-    assert.equal(sprites.length,5,'blood replaces the same five dust sprites');
-    assert.equal(sprites[0].material.color.getHex(),0x861b17);
-    const bloodMap=sprites[0].material.map;
-    assert.equal(bloodMap.image.width,32);
+    assert.equal(sprites.length,0,'blood does not submit five legacy sprite draws');
+    const pool=scene.getObjectByName('blood-splash-pool');
+    assert.ok(pool.visible);assert.equal(pool.geometry.instanceCount,100);
+    const origin=pool.geometry.getAttribute('aOrigin'),size=pool.geometry.getAttribute('aSize');
+    assert.ok(origin.getZ(0)>point.z+.15,'spray starts in front of the soldier');
+    assert.ok(size.getX(0)>=.45,'impact cloud is large enough to read at distance');
+    assert.equal(pool.material.depthWrite,false);assert.equal(pool.castShadow,false);
     fx.update(.2);
-    assert.equal(sprites[0].parent.visible,false,'normal hit keeps its original lifetime');
+    assert.equal(pool.visible,true,'spray survives long enough to be seen');
+    fx.update(.15);assert.equal(pool.visible,false,'idle frames submit no blood draw');
     for(let i=0;i<2000;i++) {
       hit.killed=i%2===0;fx.emit(hit,true,direction);fx.update(.004);
     }
@@ -33,10 +37,10 @@ test('blood reuses soft-hit particles and keeps resources and drawables bounded'
     assert.ok(scene.children.every(n=>!n.isGroup || !n.visible));
     hit.killed=false;hit.object.userData.surface='metal';fx.emit(hit,false,direction);
     const visible=[];scene.traverse(n=>{if(n.isSprite && n.parent.visible)visible.push(n);});
-    assert.notEqual(visible[0].material.map,bloodMap,'recycled metal slot restores dust texture');
+    assert.equal(pool.visible,false,'metal never emits blood');
     assert.equal(visible.filter(n=>n.visible).length,0,'metal still emits sparks');
     fx.clear();hit.object.userData.surface='metal';fx.emit(hit,true,direction);
     const training=[];scene.traverse(n=>{if(n.isSprite && n.parent.visible)training.push(n);});
-    assert.notEqual(training[0].material.map,bloodMap,'training targets never bleed');
+    assert.equal(pool.visible,false,'training targets never bleed');
   } finally {globalThis.document=previous;}
 });
