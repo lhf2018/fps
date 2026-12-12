@@ -72,7 +72,7 @@ const MISSIONS = [
     defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'storm', light: 'night', team: '6', time: '8' },
     tag: '终端 · 警报 · 守点',
     brief: '潜入北码头集装箱区，夺取终端数据并守住撤离点。',
-    deployLabel: '开始行动',
+    deployLabel: '准备部署',
   },
   {
     id: 'hardpoint', name: '热点争夺',
@@ -81,7 +81,7 @@ const MISSIONS = [
     defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '90' },
     tag: '4 个据点轮换',
     brief: '在港区据点之间轮换推进，控制热点区域并压制敌方增援。',
-    deployLabel: '进入码头热点',
+    deployLabel: '准备部署',
   },
   {
     id: 'tdm', name: '团队竞技',
@@ -90,7 +90,7 @@ const MISSIONS = [
     defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '100' },
     tag: '6 v 6 · 100 击杀',
     brief: '以小队为单位正面交火，率先达到目标击杀数的队伍获胜。',
-    deployLabel: '开始团队竞技',
+    deployLabel: '准备部署',
   },
   {
     id: 'livefire', name: '60 秒训练',
@@ -99,7 +99,7 @@ const MISSIONS = [
     defaults: { difficulty: 'normal', cheat: '0', weather: 'clear', light: 'day' },
     tag: '悬浮靶 · 枪法',
     brief: '在 60 秒内尽可能命中悬浮靶，保持枪法与节奏。',
-    deployLabel: '开始训练',
+    deployLabel: '准备部署',
   },
 ];
 
