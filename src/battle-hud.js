@@ -22,7 +22,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   hud.id = 'battle-hud';
   hud.hidden = true;
   hud.innerHTML =
-    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner" aria-live="polite"></div><div class="battle-killflash" aria-hidden="true"></div>';
+    '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div><div class="battle-banner-shell"><div class="battle-banner" aria-live="polite"></div></div><div class="battle-killflash" aria-hidden="true"></div>';
   let boardSignature;
   const tables = {};
   for (const team of ['blue','red']) {
@@ -88,6 +88,7 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   }
   const feed = hud.querySelector('.battle-feed');
   const banner = hud.querySelector('.battle-banner');
+  const bannerShell = hud.querySelector('.battle-banner-shell');
   const killflash = hud.querySelector('.battle-killflash');
   let previousFeed = [];
   let calloutTimer = 0;
@@ -118,9 +119,9 @@ export function createBattleHud(obstacles, playSound, clearInput) {
   }
   function showBanner(text, kind = 'kill', detail = '', chain = 1) {
     // 每次击杀都重建图标层，让描边绘制、双环和光扫重新触发。
-    // 连杀只在图标外侧加一圈光环和一层柔和辉光；普通击杀沿用原来的双环。
+    // 连杀的光环画在整个横幅外沿（包住“四杀”等汉字），普通击杀沿用图标双环。
     const chainFxMarkup = chain > 1
-      ? '<i class="battle-banner-glow" aria-hidden="true"></i><i class="battle-banner-halo" aria-hidden="true"></i>'
+      ? ''
       : '<i class="battle-banner-ring ring-a" aria-hidden="true"></i><i class="battle-banner-ring ring-b" aria-hidden="true"></i>';
     banner.innerHTML = '<i class="battle-banner-icon" aria-hidden="true">' + iconMarkup(kind)
       + '</i><span class="battle-banner-copy"><b></b><small></small></span>'
@@ -128,8 +129,18 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       + '<i class="battle-banner-scar" aria-hidden="true"></i>';
     banner.dataset.kind = kind;
     banner.dataset.rendered = '1';
-    if (chain > 1) banner.dataset.chain = String(Math.min(4, chain));
-    else delete banner.dataset.chain;
+    bannerShell.classList.remove('glow-run', 'glow-strong');
+    if (chain > 1) {
+      const tier = Math.min(4, chain);
+      banner.dataset.chain = String(tier);
+      bannerShell.dataset.chain = String(tier);
+      if (tier >= 4) bannerShell.classList.add('glow-strong');
+      void bannerShell.offsetWidth;
+      bannerShell.classList.add('glow-run');
+    } else {
+      delete banner.dataset.chain;
+      delete bannerShell.dataset.chain;
+    }
     banner.querySelector('.battle-banner-copy b').textContent = text;
     banner.querySelector('.battle-banner-copy small').textContent = detail;
     banner.classList.remove('show');
@@ -602,6 +613,8 @@ export function createBattleHud(obstacles, playSound, clearInput) {
       banner.classList.remove('show');
       banner.textContent = '';
       delete banner.dataset.chain;
+      delete bannerShell.dataset.chain;
+      bannerShell.classList.remove('glow-run', 'glow-strong');
       const countdownEl = hud.querySelector('.battle-countdown');
       if (countdownEl) countdownEl.hidden = true;
       callout.hidden = true;

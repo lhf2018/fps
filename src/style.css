@@ -62,13 +62,18 @@ strong { font-size: 31px; font-variant-numeric: tabular-nums; }
   background: radial-gradient(ellipse at center, transparent 56%, #b3140c 100%); }
 #range.low-hp #low-hp { animation: lowhp-pulse 1.1s ease-in-out infinite; }
 @keyframes lowhp-pulse { 0%, 100% { opacity: .12; } 50% { opacity: .5; } }
+/* 外层壳只负责定位和“围绕整个横幅”的辉光，不参与裁切。 */
+.battle-banner-shell {
+  position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
+  z-index: 2; pointer-events: none;
+}
 .battle-banner {
   --banner-accent: #dff1e7;
   --banner-glow: #c9fa7640;
-  position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
+  position: relative;
   display: flex; align-items: center; gap: 15px; min-width: 230px;
   padding: 10px 24px 11px 11px; pointer-events: none; opacity: 0;
-  color: var(--banner-accent); white-space: nowrap; z-index: 2;
+  color: var(--banner-accent); white-space: nowrap;
   background: linear-gradient(100deg, #0a1417f2 0%, #0a1417d9 58%, #0a141700 100%);
   border-left: 2px solid var(--banner-accent);
   clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%);
@@ -77,10 +82,10 @@ strong { font-size: 31px; font-variant-numeric: tabular-nums; }
 }
 .battle-banner.show { animation: banner-pop 1.15s ease-out; }
 @keyframes banner-pop {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(.78) translateX(14px); clip-path: polygon(0 0, 78% 0, 88% 20px, 88% 100%, 0 100%); }
-  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.025); clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%); }
-  24%, 72% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
+  0% { opacity: 0; transform: scale(.78) translateX(14px); clip-path: polygon(0 0, 78% 0, 88% 20px, 88% 100%, 0 100%); }
+  12% { opacity: 1; transform: scale(1.025); clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%); }
+  24%, 72% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
 }
 .battle-banner-icon {
   position: relative; display: grid; place-items: center; flex: 0 0 62px;
@@ -1922,74 +1927,51 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 .battle-award-icon svg {
   filter: drop-shadow(0 0 6px currentColor) drop-shadow(0 0 2px currentColor);
 }
-/* ===== 连杀分级特效（图标外一圈光环） =====
-   只在横幅击杀图标外侧显示一圈光环和一层柔和底光，
-   尺寸受横幅裁切，不覆盖准星或场景。 */
+/* ===== 连杀分级特效（围绕整个横幅） =====
+   光环打在包含“四杀”等汉字的整个横幅外沿，由外层壳的
+   drop-shadow 沿裁切轮廓生成；不进入场景，也不铺满屏幕。 */
 .battle-banner[data-kind="double"] { --banner-accent: #ffc46b; --banner-glow: rgba(255, 180, 84, .34); background: linear-gradient(100deg, rgba(35, 27, 10, .96), rgba(10, 20, 23, .86) 62%, transparent); }
 .battle-banner[data-kind="triple"] { --banner-accent: #ff8a3d; --banner-glow: rgba(255, 112, 48, .38); background: linear-gradient(100deg, rgba(38, 20, 8, .96), rgba(10, 20, 23, .86) 62%, transparent); }
 .battle-banner[data-kind="quad"] { --banner-accent: #ff5470; --banner-glow: rgba(255, 68, 108, .42); background: linear-gradient(100deg, rgba(42, 10, 18, .96), rgba(10, 20, 23, .86) 62%, transparent); }
 
-/* 图标后方的一层柔和底光，不放射、不铺屏 */
-.battle-banner-glow {
-  position: absolute; left: 42px; top: 50%; width: 118px; height: 118px;
-  margin: -59px 0 0 -59px; pointer-events: none; z-index: 0; opacity: 0;
-  background: radial-gradient(circle,
-    color-mix(in srgb, var(--banner-accent) 26%, transparent) 0,
-    color-mix(in srgb, var(--banner-accent) 10%, transparent) 38%,
-    transparent 64%);
+/* 整块横幅外沿：一圈沿切角轮廓扩散的光 */
+.battle-banner-shell[data-chain="2"] { --shell-glow: rgba(255, 196, 107, .55); }
+.battle-banner-shell[data-chain="3"] { --shell-glow: rgba(255, 138, 61, .62); }
+.battle-banner-shell[data-chain="4"] { --shell-glow: rgba(255, 84, 112, .68); }
+.battle-banner-shell.glow-run { animation: banner-shell-glow 1s ease-out both; }
+@keyframes banner-shell-glow {
+  0% { filter: drop-shadow(0 0 0 transparent); }
+  14% { filter: drop-shadow(0 0 1px var(--shell-glow)) drop-shadow(0 0 18px var(--shell-glow)); }
+  62% { filter: drop-shadow(0 0 1px var(--shell-glow)) drop-shadow(0 0 13px var(--shell-glow)); }
+  100% { filter: drop-shadow(0 0 0 transparent); }
 }
-@keyframes banner-glow-in {
-  0% { opacity: 0; transform: scale(.72); }
-  20% { opacity: .85; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1.08); }
-}
-.battle-banner-glow { animation: banner-glow-in .78s ease-out both; }
-.battle-banner[data-chain="3"] .battle-banner-glow {
-  background: radial-gradient(circle,
-    color-mix(in srgb, var(--banner-accent) 32%, transparent) 0,
-    color-mix(in srgb, var(--banner-accent) 12%, transparent) 40%,
-    transparent 66%);
-}
-.battle-banner[data-chain="4"] .battle-banner-glow {
-  background: radial-gradient(circle,
-    color-mix(in srgb, var(--banner-accent) 38%, transparent) 0,
-    color-mix(in srgb, var(--banner-accent) 15%, transparent) 42%,
-    transparent 68%);
+.battle-banner-shell.glow-run.glow-strong { animation-name: banner-shell-glow-strong; }
+@keyframes banner-shell-glow-strong {
+  0% { filter: drop-shadow(0 0 0 transparent); }
+  14% { filter: drop-shadow(0 0 1.5px var(--shell-glow)) drop-shadow(0 0 24px var(--shell-glow)) drop-shadow(0 0 42px var(--shell-glow)); }
+  62% { filter: drop-shadow(0 0 1px var(--shell-glow)) drop-shadow(0 0 16px var(--shell-glow)) drop-shadow(0 0 30px var(--shell-glow)); }
+  100% { filter: drop-shadow(0 0 0 transparent); }
 }
 
-/* 紧贴图标外沿的一圈光环：直径 78px，正好落在横幅内 */
-.battle-banner-halo {
-  position: absolute; left: 42px; top: 50%; width: 78px; height: 78px;
-  margin: -39px 0 0 -39px; pointer-events: none; z-index: 1;
-  border: 2px solid var(--banner-accent); border-radius: 50%;
+/* 横幅内沿也带一圈同色描边，让“框住汉字”的感觉更明确 */
+.battle-banner[data-chain] {
   box-shadow:
-    0 0 16px var(--banner-glow),
-    inset 0 0 14px var(--banner-glow);
-  animation: banner-halo-out .82s cubic-bezier(.2,.8,.3,1) both;
+    inset 0 0 16px var(--banner-glow),
+    inset 0 0 0 1px color-mix(in srgb, var(--banner-accent) 30%, transparent),
+    0 10px 30px #02070880;
 }
-@keyframes banner-halo-out {
-  0% { opacity: 0; transform: scale(.84); }
-  16% { opacity: 1; transform: scale(1); }
-  52% { opacity: .8; transform: scale(1.04); }
-  100% { opacity: 0; transform: scale(1.14); }
-}
-.battle-banner[data-chain="3"] .battle-banner-halo {
-  border-width: 2.5px;
+.battle-banner[data-chain="3"] {
   box-shadow:
-    0 0 20px var(--banner-glow),
-    inset 0 0 18px var(--banner-glow);
+    inset 0 0 20px var(--banner-glow),
+    inset 0 0 0 1px color-mix(in srgb, var(--banner-accent) 38%, transparent),
+    0 10px 30px #02070880;
 }
-.battle-banner[data-chain="4"] .battle-banner-halo {
-  border-width: 3px;
+.battle-banner[data-chain="4"] {
   box-shadow:
-    0 0 0 6px color-mix(in srgb, var(--banner-accent) 12%, transparent),
-    0 0 24px var(--banner-glow),
-    inset 0 0 20px var(--banner-glow);
+    inset 0 0 24px var(--banner-glow),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--banner-accent) 46%, transparent),
+    0 10px 30px #02070880;
 }
-
-/* 图标本体和文字保持在光效之上 */
-.battle-banner-icon { z-index: 2; }
-.battle-banner-copy { position: relative; z-index: 2; }
 
 /* 击杀列表配色 */
 .battle-awards .award-double { color: #ffc46b; background: linear-gradient(90deg, #2a2313c4, transparent); }
@@ -2000,6 +1982,5 @@ kbd { font-size: 11px; background: #26373a; color: #f1f7f4; border: 1px solid #5
 .battle-awards .award-quad .battle-award-icon { color: #ff5470; }
 
 @media (prefers-reduced-motion: reduce) {
-  .battle-banner-glow { display: none !important; }
-  .battle-banner-halo { animation: none !important; opacity: .85; }
+  .battle-banner-shell.glow-run { animation: none !important; filter: drop-shadow(0 0 10px var(--shell-glow)); }
 }
