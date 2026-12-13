@@ -49,7 +49,9 @@ export function createDockReflection(renderer, scene, ground, quality) {
   const mirrorHidden = new Set();
   let backoff = 0,burst=0,burstStarted=0,cooldownUntil=0;
 
+  const lightDeck=ground.userData.lightDeck;
   ground.material.onBeforeCompile = shader => {
+    lightDeck?.(shader);
     Object.assign(shader.uniforms, {
       dockMirror: { value: target.texture },
       dockProjection: { value: projection },

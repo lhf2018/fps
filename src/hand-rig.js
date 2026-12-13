@@ -1,3 +1,4 @@
+import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 import * as THREE from 'three';
 import { updateSurfaceNormals } from './surface-normals.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -15,30 +16,11 @@ function texture(canvas, color = false) {
 
 export async function sleeveMaterial() {
   const loader = new THREE.TextureLoader();
-  const [map, normalMap] = await Promise.all([
-    loader.loadAsync('/materials/field-ripstop.webp'),
-    loader.loadAsync('/materials/field-ripstop-normal.webp'),
-  ]);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = normalMap.anisotropy = 8;
-  return new THREE.MeshStandardMaterial({color:0xc3bdac,map, normalMap, normalScale: new THREE.Vector2(.67,.67), roughness:.94});
-}
-
-// Rigid stitched panels all follow one transform. Batch each finish once.
-function batchPanels(group) {
-  const batches = new Map();
-  for (const mesh of group.children.slice()) {
-    mesh.updateMatrix();
-    mesh.geometry.applyMatrix4(mesh.matrix);
-    const batch = batches.get(mesh.material) ?? [];
-    batch.push(mesh.geometry);
-    batches.set(mesh.material, batch);
-    group.remove(mesh);
-  }
-  for (const [finish, geometries] of batches) {
-    group.add(new THREE.Mesh(mergeGeometries(geometries),finish));
-    geometries.forEach(geometry => geometry.dispose());
-  }
+  const normalMap = await loader.loadAsync('/materials/field-ripstop-normal.webp');
+  normalMap.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({
+    color:0x1c1e21, normalMap, normalScale: new THREE.Vector2(.52,.52), roughness:.94,
+  });
 }
 
 // A tileable cellular height field gives molded rubber and leather shallow, irregular pores.
@@ -72,6 +54,103 @@ export function surfaceGrain() {
   return grainMap;
 }
 
+// UV runs from the base to the fingertip. The back of each finger is
+// centred at u=.25, with a suede panel wrapping around the pad.
+function fingerFabric() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const pixels = ctx.createImageData(256,512);
+  for (let y=0;y<512;y++) for (let x=0;x<256;x++) {
+    const back = Math.sin(x*Math.PI/128);
+    const t = y/512;
+    const suede = back < -.12 || t > .69 + .065*back;
+    const twill = Math.sin((x+y)*1.57)*Math.cos((x-y)*.78);
+    const nap = fbm(x*.47,y*.47)-.5;
+    const v = (suede ? 58+38*nap : 77+17*twill+25*nap)
+      * (.72+.28*Math.abs(back)) * (.78+.22*THREE.MathUtils.smoothstep(t,0,.19));
+    pixels.data.set(suede ? [v-3,v-6,v-10,255] : [v+29,v+10,v-13,255],(256*y+x)*4);
+  }
+  ctx.putImageData(pixels,0,0);
+  // Curved double seam around the soft reinforcement, with recessed thread.
+  for (const path of ['M 5 6 L 5 348 Q 64 420 123 348 L 123 6',
+    'M 18 45 Q 64 25 110 45 L 107 139 Q 64 164 21 139 Z']) {
+    const edge = new Path2D(path);
+    ctx.setLineDash([]);
+    ctx.strokeStyle='#292921';
+    ctx.lineWidth=5;
+    ctx.stroke(edge);
+    ctx.setLineDash([6,5]);
+    ctx.strokeStyle='#756c58';
+    ctx.lineWidth=1.6;
+    ctx.stroke(edge);
+  }
+  const map=texture(canvas,true), bumpMap=texture(canvas);
+  map.flipY=bumpMap.flipY=false;
+  map.wrapT=bumpMap.wrapT=THREE.ClampToEdgeWrapping;
+  return new THREE.MeshPhysicalMaterial({map,bumpMap,bumpScale:.00022,
+    vertexColors:true,roughness:.97,specularIntensity:.22});
+}
+
+// One continuous coyote-brown glove panel. Its seams, flex channels and
+// abrasion patches follow the shell UVs through the thumb web.
+function tacticalPanel() {
+  const canvas=document.createElement('canvas');
+  canvas.width=768;
+  canvas.height=512;
+  const ctx=canvas.getContext('2d');
+  const stitch=(path,color)=>{
+    const outline=new Path2D(path);
+    ctx.fillStyle=color;
+    ctx.fill(outline);
+    ctx.setLineDash([]);
+    ctx.strokeStyle='#302a22';
+    ctx.lineWidth=6;
+    ctx.stroke(outline);
+    ctx.setLineDash([7,5]);
+    ctx.lineWidth=2;
+    ctx.strokeStyle='#b99b6c';
+    ctx.stroke(outline);
+  };
+  ctx.fillStyle='#655940';
+  ctx.fillRect(0,0,768,512);
+  stitch('M 0 0 H 180 Q 118 235 211 512 H 0 Z','#463e33');
+  stitch('M 768 0 H 651 Q 590 250 662 512 H 768 Z','#403b31');
+  stitch('M 282 108 Q 336 139 413 102 L 478 78 Q 522 220 473 415 L 367 383 Q 329 376 278 405 Q 222 239 282 108 Z','#534832');
+  stitch('M 443 113 Q 486 74 535 94 Q 573 208 541 395 Q 496 427 443 389 Q 462 245 443 113 Z','#423b2e');
+  ctx.setLineDash([]);
+  ctx.lineCap='round';
+  for(let i=0;i<4;i++) {
+    const y=142+i*71;
+    for(let j=-1;j<=1;j++) {
+      ctx.strokeStyle='#24241e';
+      ctx.lineWidth=12;
+      ctx.beginPath();
+      ctx.moveTo(475,y+j*15);
+      ctx.quadraticCurveTo(498,y+9+j*15,523,y+j*15);
+      ctx.stroke();
+    }
+  }
+  for(let y=162;y<355;y+=19) for(let x=308;x<415;x+=20) {
+    ctx.fillStyle='#352f25';
+    ctx.beginPath();
+    ctx.arc(x+(y%2)*9,y,3,0,Math.PI*2);
+    ctx.fill();
+  }
+  const pixels=ctx.getImageData(0,0,768,512);
+  for(let y=0;y<512;y++) for(let x=0;x<768;x++) {
+    const n=(x+768*y)*4;
+    const grain=13*Math.cos((x+y)*1.57)*Math.sin((x-y)*.78)+5*Math.sin(x*35+y*71);
+    for(let c=0;c<3;c++) pixels.data[n+c]+=grain;
+  }
+  ctx.putImageData(pixels,0,0);
+  const map=texture(canvas,true), bumpMap=texture(canvas);
+  map.flipY=bumpMap.flipY=false;
+  return new THREE.MeshPhysicalMaterial({map,bumpMap,bumpScale:.00038,
+    roughness:.94,specularIntensity:.24,vertexColors:true});
+}
+
 let finishes;
 function gloveFinishes() {
   if (finishes) return finishes;
@@ -91,10 +170,12 @@ function gloveFinishes() {
   dye.repeat.set(2,2);
   const grain = surfaceGrain();
   finishes = {
-    textile: new THREE.MeshPhysicalMaterial({color:0x827b69, map:dye, bumpMap:weave, bumpScale:.00023,
-      roughness:.92, sheen:.32, sheenColor:0xa69e87, sheenRoughness:.9}),
-    leather: new THREE.MeshStandardMaterial({color:0x50473a, roughness:.76, roughnessMap:grain, bumpMap:grain, bumpScale:.00032}),
-    armor: new THREE.MeshStandardMaterial({color:0x373831, roughness:.55, roughnessMap:grain, bumpMap:grain, bumpScale:.00011}),
+    fingers: fingerFabric(),
+    palm: tacticalPanel(),
+    textile: new THREE.MeshPhysicalMaterial({color:0x777566, map:dye, bumpMap:weave, bumpScale:.00018,
+      roughness:.92, sheen:.16, sheenColor:0x908b79, sheenRoughness:.9}),
+    leather: new THREE.MeshStandardMaterial({color:0x443e34, roughness:.92, bumpMap:grain, bumpScale:.00018}),
+    armor: new THREE.MeshStandardMaterial({color:0x373831, roughness:.87, bumpMap:grain, bumpScale:.00011}),
     thread: new THREE.MeshStandardMaterial({color:0x93876c, roughness:.94}),
   };
   return finishes;
@@ -107,14 +188,83 @@ const rightDigits = [
   [[.025,-.032,.036],[.032,-.035,.010],[.033,-.038,-.016],[.024,-.040,-.036],[.002,-.042,-.041],[-.014,-.042,-.034]],
   [[.025,-.050,.035],[.032,-.053,.008],[.032,-.056,-.016],[.024,-.058,-.034],[.002,-.060,-.039],[-.012,-.060,-.032]],
   [[.023,-.068,.034],[.030,-.070,.008],[.030,-.072,-.014],[.022,-.074,-.030],[.002,-.074,-.034],[-.010,-.072,-.026]],
-  [[-.020,-.022,.038],[-.030,-.026,.012],[-.034,-.033,-.008],[-.032,-.038,-.026],[-.024,-.038,-.036]],
+  [[-.011,-.047,.043],[-.025,-.032,.032],[-.031,-.022,.014],[-.030,-.021,-.007],[-.025,-.026,-.024]],
 ];
-const leftDigits = [-.369,-.353,-.337,-.321,-.361].map((z,i) => {
-  const sign = i === 4 ? -1 : 1;
-  const lift = [1,1.03,.98,.90,.95][i];
-  return [[.022,-.021],[.032,-.005],[.034,.010],[.028,.025*lift],[.012,.033*lift]]
-    .map(([x,y]) => [sign*x,y,z]);
-});
+const leftDigits = [
+  [[.015,-.023,-.370],[.031,-.010,-.371],[.036,.012,-.373],[.029,.027,-.374],[.014,.034,-.375]],
+  [[.016,-.022,-.352],[.033,-.008,-.353],[.036,.014,-.354],[.028,.030,-.355],[.010,.036,-.356]],
+  [[.015,-.022,-.334],[.031,-.009,-.335],[.035,.011,-.336],[.028,.028,-.337],[.013,.033,-.338]],
+  [[.012,-.023,-.318],[.028,-.012,-.319],[.033,.006,-.320],[.029,.020,-.321],[.018,.028,-.322]],
+  [[-.012,-.025,-.317],[-.028,-.017,-.331],[-.037,-.003,-.346],[-.037,.013,-.358],[-.031,.022,-.373]],
+];
+
+// Blend the palm, thumb web, heel and knuckle roots into one glove shell.
+// Dimensions here are millimetres in hand-local space. Bake once per side.
+function buildPalm(skin, left, finish) {
+  const center = left ? [0,-22,-340] : [2,-48,44];
+  const lobes = left ? [
+    [0,-21,-345,32,18,42], [-5,-29,-316,30,21,28],
+    [-18,-21,-333,17,17,29], [-26,-13,-337,12,14,20],
+    [16,-19,-345,17,15,36],
+  ] : [
+    [2,-47,43,31,42,19], [10,-73,51,30,25,22],
+    [-14,-45,41,19,30,18], [-22,-32,32,13,16,15],
+    [20,-43,36,17,37,16],
+  ];
+  for (const [base,next] of (left ? leftDigits : rightDigits).slice(0,4)) {
+    const at = base.map((v,k)=>1000*(v*.53+next[k]*.47));
+    lobes.push([...at,...(left ? [13,14,10] : [12,11,15])]);
+  }
+  const size=44, half=62;
+  const field=new MarchingCubes(size,finish,false,false,20000);
+  field.isolation=0;
+  field.field.fill(-20);
+  for (const [x,y,z,w,h,d] of lobes) {
+    // Evaluate only the local volume surrounding each ellipsoid.
+    const grid=(v,k)=>size*.5*(1+(v-center[k])/half);
+    const start=(v,r,k)=>Math.max(0,Math.floor(grid(v-r-9,k)));
+    const end=(v,r,k)=>Math.min(size-1,Math.ceil(grid(v+r+9,k)));
+    const xmax=end(x,w,0), ymax=end(y,h,1), zmax=end(z,d,2);
+    const scale=Math.min(w,h,d);
+    for(let k=start(z,d,2);k<=zmax;k++) for(let j=start(y,h,1);j<=ymax;j++) {
+      const yz=((j*2*half/size-half+center[1]-y)/h)**2+((k*2*half/size-half+center[2]-z)/d)**2;
+      for(let i=start(x,w,0);i<=xmax;i++) {
+        const index=i+size*(j+size*k);
+        const distance=scale*(1-Math.sqrt(yz+((i*2*half/size-half+center[0]-x)/w)**2));
+        const old=field.field[index];
+        const blend=Math.max(0,1-Math.abs(old-distance)/7);
+        field.field[index]=Math.max(old,distance)+1.75*blend*blend;
+      }
+    }
+  }
+  field.update();
+  const geometry=new THREE.BufferGeometry();
+  for (const key of ['position','normal']) {
+    geometry.setAttribute(key,new THREE.BufferAttribute(field.geometry.attributes[key].array.slice(0,field.count*3),3));
+  }
+  field.geometry.dispose();
+  const pos=geometry.attributes.position;
+  const uv=new THREE.Float32BufferAttribute(pos.count*2,2);
+  const tint=new THREE.Float32BufferAttribute(pos.count*3,3);
+  for(let i=0;i<pos.count;i++) {
+    const x=pos.getX(i)*half, y=pos.getY(i)*half, z=pos.getZ(i)*half;
+    pos.setXYZ(i,(x+center[0])*.001,(y+center[1])*.001,(z+center[2])*.001);
+    const v=left ? z : y, depth=left ? -y : z;
+    // Wrap the weave around the palm rather than projecting through its sides.
+    let angle=.5+Math.atan2(x/33,depth/21)/(2*Math.PI);
+    if (i%3) {
+      const first=uv.getX(i-i%3);
+      angle+=Math.round(first-angle);
+    }
+    uv.setXY(i,angle,.5+(left ? v : -v)/120);
+    const shade=1-.20*THREE.MathUtils.smoothstep(x,15,34)-.12*THREE.MathUtils.smoothstep(-x,16,30);
+    tint.setXYZ(i,shade,shade,shade);
+  }
+  geometry.normalizeNormals();
+  geometry.setAttribute('uv',uv);
+  geometry.setAttribute('color',tint);
+  skin.add(new THREE.Mesh(geometry,finish));
+}
 
 export function createGlove(side) {
   const left = side === 'left';
@@ -123,122 +273,109 @@ export function createGlove(side) {
   const wrist = new THREE.Vector3(...(left ? leftWrist : rightWrist));
   skin.position.copy(wrist).negate();
   root.add(skin);
-  const {textile,leather,armor,thread} = gloveFinishes();
-  function add(geometry, material, x,y,z) {
-    const mesh = new THREE.Mesh(geometry,material);
-    mesh.position.set(x,y,z);
-    skin.add(mesh);
-    return mesh;
-  }
-  // Build the palm in its dorsal plane, including scalloped knuckle protection
-  // and the sewn leather reinforcement beneath the molded shells.
-  const palm = new THREE.Group();
-  palm.position.set(left ? 0 : .002,left ? -.020 : -.048,left ? -.345 : .044);
-  if (left) palm.rotation.x = Math.PI/2;
-  skin.add(palm);
-  function panel(w,h,d,r,mat,x,y,z) {
-    const mesh = new THREE.Mesh(new RoundedBoxGeometry(w,h,d,4,r),mat);
-    mesh.position.set(x,y,z);
-    palm.add(mesh);
-    return mesh;
-  }
-  panel(.055,.078,.025,.011,textile,0,0,0);
-  panel(.049,.054,.012,.006,leather,0,-.004,.009);
-  for (let i=0;i<4;i++) {
-    const x = (i-1.5)*.012;
-    const pad = panel(.013,.022,.010,.005,armor,x,.018-.002*Math.abs(i-1.5),.013);
-    pad.rotation.z = (i-1.5)*.07;
-    panel(.007,.025,.005,.0024,leather,x,-.006,.015).rotation.z = (i-1.5)*.08;
-  }
-  for (let j=0;j<5;j++) panel(.003,.0008,.001,.0004,thread,(j-2)*.008,-.025,.015);
-  // Follow the curved reinforcement edge with paired runs of inset saddle stitching.
-  for (const side of [-1, 1]) {
-    for (let j = 0; j < 8; j++) {
-      const y = -.023 + j * .005;
-      const x = side * (.0205 - .002 * Math.cos(j * Math.PI / 5));
-      const stitch = new THREE.Mesh(new THREE.OctahedronGeometry(1), thread);
-      stitch.scale.set(.00065,.0015,.00065);
-      stitch.rotation.z = side * .13;
-      stitch.position.set(x,y,.0151);
-      palm.add(stitch);
-    }
-  }
-  batchPanels(palm);
-  const cuffStart = new THREE.Vector3(...(left ? [-.004,-.032,-.307] : [.010,-.080,.050]));
-  const cuffAxis = wrist.clone().sub(cuffStart).normalize();
-  const cuffRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),cuffAxis);
-  for (const [t,r,length,mat] of [[.5,.025,wrist.distanceTo(cuffStart)+.012,textile],[.64,.026,.017,leather],[.48,.026,.002,thread],[.83,.026,.002,armor]]) {
-    const cuff = add(new THREE.CylinderGeometry(r,r*.94,length,40),mat,0,0,0);
-    cuff.position.lerpVectors(cuffStart,wrist,t);
-    cuff.quaternion.copy(cuffRotation);
-  }
-  const strap = add(new RoundedBoxGeometry(.026,.012,.008,3,.003),armor,0,0,0);
-  strap.position.lerpVectors(cuffStart,wrist,.65);
-  strap.position.z += .019;
-  strap.quaternion.copy(cuffRotation);
+  const {palm,fingers} = gloveFinishes();
+  buildPalm(skin,left,palm);
+  const palmPoint = new THREE.Vector3(...(left ? [0,-.020,-.345] : [.002,-.048,.044])).sub(wrist);
+  const palmHeel = new THREE.Vector3(...(left ? [-.004,-.028,-.319] : [.008,-.069,.049])).sub(wrist);
   const curves = (left ? leftDigits : rightDigits).map((row,i) => {
     const rest = row.map(p => new THREE.Vector3(...p));
-    const curve = new THREE.CatmullRomCurve3(rest.map(p=>p.clone()));
-    const surface = createSurface(skin,43,20,()=>1,textile);
-    const plate = add(new RoundedBoxGeometry(.012,.018,.006,4,.003),armor,0,0,0);
-    // Gloved fingers are thicker than bare ones and the old taper pulled the tips into a
-    // point, which is what read as "too thin" up close.
-    return {rest,curve,surface,plate,radius:[.0098,.0103,.0095,.0084,.0112][i]};
+    const joints = rest.map(p=>p.clone());
+    const lengths = rest.map((p,j)=>j ? p.distanceTo(rest[j-1]) : 0);
+    const surface = createSurface(skin,57,24,()=>1,fingers);
+    const radius = [.0092,.0096,.009,.008,.0118][i];
+    const profile = new Float32Array(surface.positions.count*2);
+    const colors = surface.geometry.attributes.color;
+    // Bake the glove profile once. Only the centreline moves during animation.
+    for (let j=0;j<surface.rings;j++) for (let k=0;k<=surface.sides;k++) {
+      const t=Math.min(1,j/48), a=k*2*Math.PI/surface.sides;
+      const x=Math.cos(a), y=Math.sin(a);
+      const bend=t+.014*x+.008*Math.sin(i*2+a*2);
+      const crease=(at,w)=>Math.exp(-(((bend-at)/w)**2));
+      const folds=crease(.35,.016)+.65*crease(.405,.012)+.85*crease(.672,.016);
+      const joint=crease(.375,.09)+.7*crease(.65,.075);
+      const cap=Math.cos(Math.max(0,j-48)*Math.PI/16);
+      const rootBlend=1+(i===4 ? .36 : .07)*(1-THREE.MathUtils.smoothstep(t,0,.35));
+      const baseCap=Math.sqrt(1-Math.max(0,1-t/.115)**2);
+      const r=radius*(1.04-.22*t+.085*joint-.075*folds+.045*crease(.91,.12))*cap*rootBlend*baseCap;
+      const n=j*surface.columns+k;
+      profile[2*n]=r*x*(1+.13*y*y);
+      profile[2*n+1]=r*y*(.91+.12*x*x+.06*joint-.08*Math.max(0,-y));
+      const shade=(1-.36*folds)*(.78+.22*y*y);
+      colors.setXYZ(n,shade,shade,shade);
+    }
+    return {rest,joints,lengths,surface,profile,radius};
   });
   let lastOpen = -1, lastTrigger = -1;
   const contactProbe=new THREE.Vector3(),contactGradient=new THREE.Vector3();
-  const outward = new THREE.Vector3(), lateral = new THREE.Vector3(), basis = new THREE.Matrix4();
+  const segment=new THREE.Vector3(), previousTangent=new THREE.Vector3();
+  const turn=new THREE.Quaternion();
   function pose(open=0, trigger=0, contact=null) {
     if (Math.abs(open-lastOpen)<.004 && Math.abs(trigger-lastTrigger)<.004 && !contact) return;
     lastOpen=open; lastTrigger=trigger;
     // Each digit answers the grip release a little differently; the same fan on all four
     // fingers was the other half of why the hand read as a rigid clamp.
-    curves.forEach(({rest,curve,surface,plate,radius}, digit) => {
+    curves.forEach(({rest,joints,lengths,surface,profile,radius}, digit) => {
       const spread = [1, 1.08, 1.02, .88, .86][digit];
-      curve.points.forEach((p,i) => {
-        const t = i/(rest.length-1);
-        p.copy(rest[i]);
-        if (left) { p.x += (digit===4?-1:1)*open*t*.030*spread; p.y -= open*t*.024*spread; }
-        else if (digit===0) { p.y -= trigger*t*.008; p.z += trigger*t*.010; }
+      joints.forEach((p,i) => {
+        if (!i) return p.copy(rest[0]);
+        segment.subVectors(rest[i],rest[i-1]);
+        if (left) {
+          const angle = digit===4 ? .14*i : -(.13+.34*(i-1));
+          segment.applyAxisAngle(fingerPlane,angle*spread*open);
+        } else if (digit===0) segment.applyAxisAngle(reference,.048*i*trigger);
+        p.copy(joints[i-1]).add(segment);
       });
       // Adapt the upstream contact-distance constraint to this glove's curve controls.
       // Preserve the local stitched glove rather than importing a second hand skeleton.
-      if(contact)for(let k=1;k<curve.points.length;k++){
-        const p=curve.points[k], d=contact(p)-radius;
+      if(contact)for(let k=1;k<joints.length;k++){
+        const p=joints[k], d=contact(p)-radius;
         if(d<0 && d>-.025){
           const e=.0005;
           contactGradient.set(
             contact(contactProbe.copy(p).add(new THREE.Vector3(e,0,0)))-contact(contactProbe.copy(p).add(new THREE.Vector3(-e,0,0))),
             contact(contactProbe.copy(p).add(new THREE.Vector3(0,e,0)))-contact(contactProbe.copy(p).add(new THREE.Vector3(0,-e,0))),
             contact(contactProbe.copy(p).add(new THREE.Vector3(0,0,e)))-contact(contactProbe.copy(p).add(new THREE.Vector3(0,0,-e))));
-          if(contactGradient.lengthSq()>1e-12)p.addScaledVector(contactGradient.normalize(),Math.min(.012,-d));
+          if(contactGradient.lengthSq()>1e-12)p.addScaledVector(contactGradient.normalize(),Math.min(.004,-d));
         }
+        p.sub(joints[k-1]).setLength(lengths[k]).add(joints[k-1]);
       }
       for (let j=0;j<surface.rings;j++) {
-        const t = Math.min(1,j/36);
-        curve.getPoint(t,ringCenter);
-        curve.getTangent(t,tangent);
-        const cap = Math.max(0,(j-36)/6)*Math.PI/2;
-        const fold = Math.cos(2*Math.PI*(t-.33)*17)*Math.exp(-Math.pow((t-.33)*12,2));
-        // Two soft bulges put the proximal and distal knuckles back into the silhouette; a
-        // constant taper is what made the fingers look like drinking straws.
-        const knuckles = 1 + .06*Math.exp(-Math.pow((t-.30)*7.5,2)) + .045*Math.exp(-Math.pow((t-.62)*7.5,2));
-        const r = radius*(1-.14*t+.06*fold)*knuckles*Math.max(.012,Math.cos(cap));
-        ringCenter.addScaledVector(tangent,Math.sin(cap)*radius*.78);
-        setRing(surface,j,ringCenter,tangent,r,r*.90,left ? fingerPlane : reference);
+        const t = Math.min(1,j/48);
+        // Quadratic spline between bone midpoints keeps the bend inside
+        // the joint envelope. Position and tangent use the same curve.
+        const s=t*(joints.length-1), b=Math.round(s);
+        const a=joints[Math.max(0,b-1)], mid=joints[b], c=joints[Math.min(joints.length-1,b+1)];
+        const u=s-b+.5;
+        const wa=.5*(1-u)**2, wc=.5*u*u;
+        ringCenter.copy(mid).multiplyScalar(1-wa-wc).addScaledVector(a,wa).addScaledVector(c,wc);
+        tangent.subVectors(mid,a).multiplyScalar(1-u).addScaledVector(segment.subVectors(c,mid),u).normalize();
+        if (b===0) ringCenter.lerpVectors(mid,c,s-.28*(1-2*s)**2);
+        if (b===joints.length-1) ringCenter.lerpVectors(mid,a,b-s);
+        const cap = Math.max(0,j-48)*Math.PI/16;
+        ringCenter.addScaledVector(tangent,Math.sin(cap)*radius*.68);
+        if (!j) {
+          const plane=left ? fingerPlane : reference;
+          axis.copy(plane).addScaledVector(tangent,-plane.dot(tangent)).normalize();
+          if (digit===4) axis.negate();
+        } else axis.applyQuaternion(turn.setFromUnitVectors(previousTangent,tangent));
+        previousTangent.copy(tangent);
+        second.crossVectors(tangent,axis);
+        for (let k=0;k<surface.columns;k++) {
+          const n=j*surface.columns+k;
+          vertex.copy(ringCenter).addScaledVector(axis,profile[2*n]).addScaledVector(second,profile[2*n+1]);
+          surface.positions.setXYZ(n,vertex.x,vertex.y,vertex.z);
+        }
       }
       invalidate(surface);
-      curve.getPoint(.42,plate.position);
-      curve.getTangent(.42,tangent);
-      outward.set(plate.position.x, left ? plate.position.y-.014 : 0, left ? 0 : plate.position.z);
-      lateral.crossVectors(tangent,outward).normalize();
-      outward.crossVectors(lateral,tangent).normalize();
-      plate.position.addScaledVector(outward,radius*.82);
-      plate.quaternion.setFromRotationMatrix(basis.makeBasis(lateral,tangent,outward));
+      updateSurfaceNormals(surface);
+      segment.subVectors(joints[0],joints[1]).normalize();
+      for (let k=0;k<surface.columns;k++) surface.normals.setXYZ(k,segment.x,segment.y,segment.z);
+      for (let k=surface.positions.count-surface.columns;k<surface.positions.count;k++)
+        surface.normals.setXYZ(k,tangent.x,tangent.y,tangent.z);
     });
   }
   pose();
-  return {root,wrist,pose,palmPoint:new THREE.Vector3(left?0:.002,left?-.020:-.048,left?-.345:.044).sub(wrist)};
+  return {root,wrist,pose,palmHeel,palmPoint};
 }
 
 const fingerPlane = new THREE.Vector3(0,0,1);
@@ -281,7 +418,6 @@ const ringCenter = new THREE.Vector3(), tangent = new THREE.Vector3();
 const axis = new THREE.Vector3(), second = new THREE.Vector3();
 const normal = new THREE.Vector3(), vertex = new THREE.Vector3();
 const reference = new THREE.Vector3(0, 1, 0);
-const acrossPalm = new THREE.Vector3(1, 0, 0);
 
 function setRing(surface, ring, center, direction, width, thick, referenceAxis) {
   axis.copy(referenceAxis).addScaledVector(direction, -referenceAxis.dot(direction)).normalize();
@@ -304,18 +440,32 @@ function invalidate(surface) {
 export function createSleeve(root, fabric, wearsWatch = false) {
   const finish = fabric.clone();
   finish.vertexColors = true;
-  const { armor, leather } = gloveFinishes();
+  const { armor, leather, textile } = gloveFinishes();
   const webbing = armor.clone();
   webbing.vertexColors = true;
   webbing.roughness = .91;
+  const binding = leather.clone();
+  binding.vertexColors = true;
+  binding.map = textile.map;
+  binding.color.setHex(0x574a35);
   const rings = 81, sides = 36;
   const surface = createSurface(root, rings, sides, (u, t) => {
     if (wearsWatch && t >= .787 && t <= .851) {
       const hem = t < .802 || t > .836;
       return hem ? .53 : .85 + .12*Math.cos(u*Math.PI*36);
     }
+    if (t >= .875) {
+      const row = Math.round(t*80);
+      if (row===71 || row===75) return .65 + .85*Math.abs(Math.sin(u*17*Math.PI));
+      return row===70 || row===76 ? .46 : .88;
+    }
     return .91 + .04 * Math.cos(t * 19 + u * 8);
-  }, [finish, webbing, leather]);
+  }, [finish, webbing, binding, textile]);
+  // Give the binding its own UV density, independent of the camouflage.
+  const uv = surface.geometry.attributes.uv;
+  for (let j=71;j<rings;j++) for (let i=0;i<=sides;i++) {
+    uv.setXY(j*surface.columns+i, i/sides, .875+(j-70)*.055);
+  }
   const watch = wearsWatch ? createFieldWatch() : null;
   if (watch) root.add(watch.root);
   const watchAt = .8125;
@@ -326,8 +476,8 @@ export function createSleeve(root, fabric, wearsWatch = false) {
   for (let j = 0; j < rings; j++) {
     const t = j / (rings - 1);
     const band = watch && Math.abs(t - watchAt) <= .0251;
-    const cuff = t >= .914;
-    const material = band ? 1 : cuff ? 2 : 0;
+    const cuff = t >= .875;
+    const material = band ? 1 : t >= .95 ? 3 : cuff ? 2 : 0;
     if (previousMaterial !== material || j === rings - 1) {
       surface.geometry.addGroup(first * sides * 6, (j - first) * sides * 6, previousMaterial);
       first = j;
@@ -336,13 +486,15 @@ export function createSleeve(root, fabric, wearsWatch = false) {
     const taper = THREE.MathUtils.smoothstep(t, .49, .97);
     const belly = Math.exp(-((t-.57)**2)/.012);
     const fullness = 1 - THREE.MathUtils.smoothstep(t, .57, .785);
-    const width = .075 - .047*taper + .006*belly + .009*fullness;
-    const depth = .064 - .040*taper + .005*belly + .007*fullness;
+    // Fade the extra volume before the watch band so the cuff still fits.
+    const bulk = 1 + .12 * (1 - THREE.MathUtils.smoothstep(t, .66, .7875));
+    const width = (.064 - .034*taper + .004*belly + .004*fullness)*bulk;
+    const depth = (.057 - .031*taper + .003*belly + .003*fullness)*bulk;
     for (let i = 0; i <= sides; i++) {
       const a = i * 2*Math.PI / sides;
       const grain = t * 63 + 3.4*Math.sin(a + 4*t) + 1.5*Math.cos(2*a - 6*t);
-      const folds = .0033*Math.sin(grain) - .0017*Math.cos(2*grain);
-      const edge = band ? .0033 : cuff ? .0025 : folds;
+      const folds = (.0025*Math.sin(grain) - .0012*Math.cos(2*grain)) * (.74+.26*Math.cos(3*a+t*13));
+      const edge = band ? .0033 : cuff ? (t >= .95 ? -.002 : .001) : folds;
       const index = 2*(j*(sides+1)+i);
       offsets[index] = Math.cos(a)*(width + edge);
       offsets[index+1] = Math.sin(a)*(depth + edge);
@@ -350,29 +502,63 @@ export function createSleeve(root, fabric, wearsWatch = false) {
   }
   const points = Array.from({ length: 5 }, () => new THREE.Vector3());
   const curve = new THREE.CatmullRomCurve3(points);
-  const forearm = new THREE.Vector3();
+  const forearm = new THREE.Vector3(), previous = new THREE.Vector3();
+  const transport = new THREE.Quaternion();
   const outward = new THREE.Vector3(), across = new THREE.Vector3(), frame = new THREE.Matrix4();
-  function pose(shoulder, elbow, wrist, wristRotation, offscreen, time = 0) {
-    forearm.set(0, 0, 1).applyQuaternion(wristRotation);
+  const heel = new THREE.Vector3(), bend = new THREE.Vector3();
+  const incoming = new THREE.Vector3(), outgoing = new THREE.Vector3();
+  function pose(shoulder, elbow, wrist, wristRotation, offscreen, time = 0, palmHeel = null) {
+    forearm.subVectors(wrist,elbow).normalize();
     points[0].copy(offscreen);
     points[1].lerpVectors(shoulder, elbow, .54);
     points[2].copy(elbow);
-    points[3].lerpVectors(elbow, wrist, .64);
-    points[4].copy(wrist).addScaledVector(forearm, -.006);
-    for (let j = 0; j < rings; j++) {
+    points[3].lerpVectors(elbow, wrist, .54);
+    points[4].copy(wrist).addScaledVector(forearm, -.002);
+    if (palmHeel) {
+      heel.copy(palmHeel).applyQuaternion(wristRotation).add(wrist);
+      // Ease the wrist across the last part of the forearm. Keep the
+      // control point behind the heel even when the palm folds inward.
+      const span=heel.distanceTo(points[3]);
+      bend.copy(points[3]).addScaledVector(forearm,span*.57);
+      incoming.subVectors(elbow,points[1]);
+      outgoing.subVectors(points[3],elbow);
+    }
+    // Transport the wrist frame toward the elbow. Projecting world X at every
+    // ring flips the fabric when an arm swings through the horizontal axis.
+    for (let j = rings-1; j >= 0; j--) {
       const t = j / (rings - 1);
-      curve.getPoint(t, ringCenter);
-      curve.getTangent(t, tangent);
-      axis.copy(acrossPalm).addScaledVector(tangent, -acrossPalm.dot(tangent)).normalize();
+      if (palmHeel && t >= .75) {
+        // Blend the sleeve into the glove with one continuous wrist surface.
+        const u = (t-.75)*4;
+        ringCenter.copy(points[3]).multiplyScalar((1-u)**2)
+          .addScaledVector(bend,2*u*(1-u)).addScaledVector(heel,u*u);
+        tangent.subVectors(bend,points[3]).multiplyScalar(1-u)
+          .addScaledVector(across.subVectors(heel,bend),u).normalize();
+      } else if (palmHeel && t >= .25) {
+        // Round the elbow over both bones. No tangent reversal at the joint.
+        const u=(t-.25)*2;
+        ringCenter.copy(elbow).addScaledVector(incoming,-((1-u)**2)).addScaledVector(outgoing,u*u);
+        tangent.copy(incoming).multiplyScalar(1-u).addScaledVector(outgoing,u).normalize();
+      } else {
+        curve.getPoint(t, ringCenter);
+        curve.getTangent(t, tangent);
+      }
+      if (j === rings-1) {
+        previous.set(0,0,-1).applyQuaternion(wristRotation);
+        axis.set(1,0,0).applyQuaternion(wristRotation);
+      }
+      axis.applyQuaternion(transport.setFromUnitVectors(previous,tangent));
+      previous.copy(tangent);
       second.crossVectors(tangent, axis).normalize();
+      const tuck = palmHeel ? 1-.47*THREE.MathUtils.smoothstep(t,.95,1) : 1;
       const base = j * surface.columns;
       for (let i = 0; i <= sides; i++) {
         const k = base + i;
-        vertex.copy(ringCenter).addScaledVector(axis,offsets[k*2]).addScaledVector(second,offsets[k*2+1]);
+        vertex.copy(ringCenter).addScaledVector(axis,offsets[k*2]*tuck).addScaledVector(second,offsets[k*2+1]*tuck);
         surface.positions.setXYZ(k,vertex.x,vertex.y,vertex.z);
       }
       if (watch && t === watchAt) {
-        outward.set(-.20,1,.35).applyQuaternion(wristRotation);
+        outward.copy(second).negate().addScaledVector(axis,-.24);
         across.crossVectors(tangent,outward).normalize();
         outward.crossVectors(across,tangent).normalize();
         const rx = offsets[base*2], ry = offsets[(base+sides/4)*2+1];

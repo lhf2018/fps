@@ -15,7 +15,7 @@ const values = {
   mode: ['training', 'mission', 'battle'],
   rules: ['arcade', 'hardcore'],
   difficulty: ['normal', 'easy', 'hard'],
-  light: ['night', 'day'],
+  light: ['night', 'day', 'dusk'],
   weather: ['clear', 'storm'],
   cheat: ['0', '1'],
   cheatNoDeath: ['0', '1'],

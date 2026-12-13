@@ -30,7 +30,7 @@ const loadingTitle = mode === 'training' ? '正在准备靶场'
     : battleType === 'hardpoint' ? '正在准备热点' : '正在准备交火区';
 document.querySelector('#loading-title').textContent = loadingTitle;
 document.querySelector('#load-mode').textContent = modeLabel;
-document.querySelector('#load-light').textContent = settings.get('light') === 'day' ? '白天' : '夜晚';
+document.querySelector('#load-light').textContent = ({day:'白天',night:'夜晚',dusk:'黄昏'})[settings.get('light')];
 document.querySelector('#load-weather').textContent = settings.get('weather') === 'storm' ? '暴雨' : '晴朗';
 range.dataset.light = settings.get('light');
 for (const id of ['load-back', 'leave-mission', 'return-menu']) {

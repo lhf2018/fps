@@ -1,3 +1,5 @@
+import { coastalMotion } from './dock-motion.js';
+import { buildHorizon } from './dock-horizon.js';
 import * as THREE from 'three';
 
 const terrainMaterial = color => new THREE.MeshStandardMaterial({
@@ -6,13 +8,14 @@ const terrainMaterial = color => new THREE.MeshStandardMaterial({
   metalness: 0.04,
 });
 
-function createWater(daylight) {
-  const geometry = new THREE.PlaneGeometry(460, 330, 180, 132);
+function createWater(daylight, panorama, storm, dusk, capture) {
+  const geometry = new THREE.PlaneGeometry(520, 620, 180, 208);
   geometry.rotateX(-Math.PI / 2);
-  geometry.translate(0, -3.2, -203);
+  geometry.translate(0, -3.2, -58);
 
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, daylight },
+    defines:capture ? {PORT_PROBE:1} : {},
+    uniforms: { portProbe:{value:capture?.texture}, dusk:{value:Number(dusk)}, uTime: { value: 0 }, daylight, skyMap:{value:panorama}, storm:{value:Number(!!storm)} },
     vertexShader: `
       uniform float uTime;
       varying vec3 vWorld;
@@ -30,7 +33,11 @@ function createWater(daylight) {
       }
     `,
     fragmentShader: `
-      uniform float uTime, daylight;
+      uniform float uTime, daylight, storm, dusk;
+      #ifdef PORT_PROBE
+        uniform samplerCube portProbe;
+      #endif
+      uniform sampler2D skyMap;
       varying vec3 vWorld;
       float wave(vec2 p) {
         return sin(dot(p, vec2(0.74, 0.68)) * 0.17 + uTime * 0.47) * 0.20
@@ -48,6 +55,11 @@ function createWater(daylight) {
         vec2 p = vWorld.xz;
         float hx = wave(p + vec2(0.16, 0.0)) - wave(p - vec2(0.16, 0.0));
         float hz = wave(p + vec2(0.0, 0.16)) - wave(p - vec2(0.0, 0.16));
+        float nearDetail = 1.-smoothstep(36.,155.,distance(cameraPosition.xz,p));
+        vec2 rippleUV = p*vec2(1.7,4.7)+vec2(.42,-.75)*uTime;
+        vec2 ripple = vec2(noise(rippleUV),noise(rippleUV.yx*.74+9.))-.5;
+        hx+=ripple.x*.064*nearDetail;
+        hz+=ripple.y*.104*nearDetail;
         vec3 normal = normalize(vec3(-hx * 1.8, 1.0, -hz * 1.8));
         vec3 viewDirection = normalize(cameraPosition - vWorld);
         vec3 reflected = reflect(-viewDirection, normal);
@@ -75,7 +87,36 @@ function createWater(daylight) {
         vec3 dayWater = mix(vec3(.040,.116,.147), vec3(.27,.40,.48), sky * .65 + fresnel * .35);
         dayWater += moon * shimmer * .18 + crest * vec3(.025,.037,.04);
         dayWater = mix(dayWater, vec3(.36,.48,.55), fog * .92);
-        gl_FragColor = vec4(mix(color, dayWater, daylight), 1.0);
+        // Broken reflections below the south berth, bounded by its waterline.
+        vec2 berth=p-vec2(18.,34.);
+        float sway=(brokenReflection-.65)*3.;
+        float along=berth.x+sway;
+        float wake=abs(berth.y-.09*berth.x);
+        float hull=(1.-smoothstep(14.,19.,abs(along)))*(1.-smoothstep(4.,16.,wake));
+        vec3 surface=mix(color,dayWater,daylight)*(1.-.62*hull);
+        surface+=vec3(.54,.32,.14)*exp(-abs(along+10.)*.55)*hull*shimmer*(1.-daylight);
+        vec2 uv=vec2(atan(reflected.z,reflected.x)*.159155+.5+daylight*.11,
+          .5+asin(clamp(reflected.y,.0,1.))*.31831);
+        vec3 skyRadiance=min(texture2D(skyMap,uv).rgb,vec3(2.6))*mix(vec3(.11,.15,.24),vec3(.64),daylight);
+        float glint=pow(max(dot(reflected,normalize(vec3(-32.,30.,-18.))),.0),480.);
+        surface=mix(surface,skyRadiance,(.11+.43*fresnel)*(1.-hull)*(1.-fog));
+        surface+=vec3(1.,.86,.61)*glint*daylight*1.9;
+        #ifdef PORT_PROBE
+          // Parallax-correct the static reflection against the radius of the outer quays.
+          vec2 origin=p-vec2(0.,-16.);
+          vec2 rd=normalize(reflected.xz);
+          float b=dot(origin,rd);
+          float travel=max(0.,sqrt(max(0.,b*b+12100.-dot(origin,origin)))-b);
+          vec3 probeDir=vec3(origin.x,-3.2,origin.y)+reflected*(travel/max(length(reflected.xz),.01));
+          vec3 shore=textureCube(portProbe,probeDir).rgb;
+          float shoreMask=(1.-smoothstep(.12,.33,reflected.y))*(1.-smoothstep(78.,111.,length(origin)));
+          surface=mix(surface,shore,shoreMask*.65*(1.-hull));
+        #endif
+        vec3 sunset=normalize(vec3(-1.,.205,-.47));
+        float stripe=pow(max(dot(reflected,sunset),0.),185.);
+        surface=mix(surface,surface*vec3(.98,.58,.54)+vec3(1.,.43,.11)*(stripe*2.9+.055*fresnel),dusk);
+        surface*=1.-storm*.37;
+        gl_FragColor = vec4(surface, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -98,7 +139,7 @@ function createBreakwater(scene) {
   for (const side of [-1, 1]) {
     for (let i = 0; i < count / 2; i++) {
       const x = side * (28 + (i % 3) * 1.15 + Math.sin(i * 1.7) * 0.5);
-      const z = -41 - i * 1.6;
+      const z = -56 - i * 1.6;
       const scale = 0.65 + (i * 17 % 9) * 0.12;
       dummy.position.set(x, -2.45 + scale * 0.16, z);
       dummy.rotation.set(i * 0.37, i * 1.91, i * 0.71);
@@ -110,87 +151,34 @@ function createBreakwater(scene) {
   rocks.instanceMatrix.needsUpdate = true;
   scene.add(rocks);
 
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(58, 3.45, 1.7), concrete);
-  wall.position.set(0, -1.18, -40.6);
+  // The old north bulkhead ran through the expanded rear yard. Keep the
+  // seawall and fenders on the exposed south edge, below the walking surface.
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(79, 3.45, 1.7), concrete);
+  wall.position.set(7.5, -1.74, 14.65);
   wall.receiveShadow = true;
   scene.add(wall);
-  for (let x = -28; x <= 28; x += 4) {
+  for (let x = -30; x <= 46; x += 4) {
     const fender = new THREE.Mesh(new THREE.BoxGeometry(0.72, 2.1, 0.32), terrainMaterial('#20292b'));
-    fender.position.set(x, -1.35, -39.58);
+    fender.position.set(x, -1.35, 15.66);
     scene.add(fender);
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.085, 0.4), terrainMaterial('#5a5145'));
-    cap.position.set(x, 0.045, -39.56);
+    cap.position.set(x, -.25, 15.67);
     scene.add(cap);
   }
 }
 
 function createDistantHarbor(scene) {
   const geometry = new THREE.BoxGeometry(1, 1, 1);
-  const city = new THREE.InstancedMesh(geometry, terrainMaterial('#28333a'), 46);
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < 46; i++) {
-    const side = i % 2 ? 1 : -1;
-    const x = side * (34 + (i * 19 % 73));
-    const z = -104 - (i * 23 % 67);
-    const width = 8 + (i * 7 % 11);
-    const height = 4 + (i * 13 % 17);
-    const depth = 7 + (i * 11 % 14);
-    dummy.position.set(x, height / 2 - 0.75, z);
-    dummy.scale.set(width, height, depth);
-    dummy.rotation.y = (i * 0.61) % 0.26 - 0.13;
-    dummy.updateMatrix();
-    city.setMatrixAt(i, dummy.matrix);
-  }
-  city.instanceMatrix.needsUpdate = true;
-  scene.add(city);
-
-  const coastGeometry = new THREE.PlaneGeometry(600, 46, 160, 20);
-  const positions = coastGeometry.attributes.position;
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i);
-    const z = positions.getY(i);
-    const ridge = Math.sin(x * 0.018) * 4.2 + Math.sin(x * 0.043 + 1.3) * 2.1
-      + Math.sin(x * 0.097 - 0.6) * 0.72;
-    positions.setZ(i, Math.max(0, ridge) + Math.max(0, Math.sin(x * 0.009 + 0.8) * 6.5));
-    positions.setY(i, z);
-  }
-  coastGeometry.computeVertexNormals();
-  coastGeometry.rotateX(-Math.PI / 2);
-  const coast = new THREE.Mesh(coastGeometry, terrainMaterial('#26353b'));
-  coast.position.set(0, -1.7, -280);
-  coast.receiveShadow = false;
-  scene.add(coast);
-
-  const craneMaterial = terrainMaterial('#30383a');
-  const craneInstances = [];
-  function addBeam(a, b, thickness) {
-    const from = new THREE.Vector3(...a);
-    const to = new THREE.Vector3(...b);
-    const direction = to.clone().sub(from);
-    const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
-    craneInstances.push(new THREE.Matrix4().compose(from.add(to).multiplyScalar(0.5), rotation,
-      new THREE.Vector3(thickness, direction.length(), thickness)));
-  }
-  for (const [x, z, height] of [[-48, -87, 17], [52, -112, 21], [-105, -142, 23], [120, -151, 18]]) {
-    addBeam([x - 6, 0, z], [x - 4, height, z], 0.42);
-    addBeam([x + 5, 0, z], [x + 3, height, z], 0.42);
-    addBeam([x - 8, height, z], [x + 18, height, z], 0.36);
-    addBeam([x - 8, height - 1.8, z], [x + 18, height - 1.8, z], 0.2);
-    addBeam([x + 11, height, z], [x + 11, 4.5, z], 0.08);
-    addBeam([x - 4, height, z], [x + 12, height - 1.8, z], 0.16);
-  }
-  const cranes = new THREE.InstancedMesh(geometry, craneMaterial, craneInstances.length);
-  craneInstances.forEach((matrix, i) => cranes.setMatrixAt(i, matrix));
-  cranes.instanceMatrix.needsUpdate = true;
-  scene.add(cranes);
-
   const shipHull = terrainMaterial('#20292e');
   const shipDeck = terrainMaterial('#30383b');
-  const shipCargo = new THREE.InstancedMesh(geometry, terrainMaterial('#39403e'), 16);
+  const shipCargo = new THREE.InstancedMesh(geometry, terrainMaterial('#dedede'), 16);
   const containerTransform = new THREE.Object3D();
-  const ships = [[26, -113, 1.35], [-66, -199, 1.62]];
+  const transit=new THREE.Group();
+  scene.add(transit);
+  const ships = [[26, -97, 1.35], [-63, -68, 1.32]];
   let cargoIndex = 0;
   for (const [x, z, scale] of ships) {
+    const parent=x<0 ? transit : scene;
     const plan = new THREE.Shape();
     plan.moveTo(-13, -1.35);
     plan.lineTo(-9.2, -2.48);
@@ -199,46 +187,78 @@ function createDistantHarbor(scene) {
     plan.lineTo(10, 2.48);
     plan.lineTo(-9.2, 2.48);
     plan.lineTo(-13, 1.35);
-    const hull = new THREE.Mesh(new THREE.ExtrudeGeometry(plan, { depth: 1.7, bevelEnabled: false }), shipHull);
+    const hull = new THREE.Mesh(new THREE.ExtrudeGeometry(plan, { depth: 2.54, bevelEnabled: false }), shipHull);
     hull.rotation.x = -Math.PI / 2;
     hull.scale.setScalar(scale);
-    hull.position.set(x, -2.6 + 0.45 * scale, z);
-    scene.add(hull);
+    hull.position.set(x, -3.5, z);
+    const deckY=hull.position.y+2.54*scale;
+    parent.add(hull);
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(4.2 * scale, 4.1 * scale, 4.7 * scale), shipDeck);
-    bridge.position.set(x + 9.4 * scale, 0.5 * scale, z);
-    scene.add(bridge);
+    bridge.position.set(x + 9.4 * scale, deckY + 2.05 * scale, z);
+    parent.add(bridge);
     const glazing = new THREE.Mesh(new THREE.BoxGeometry(4.25 * scale, .48 * scale, 4.74 * scale),
       terrainMaterial('#3c5660'));
     glazing.position.copy(bridge.position).y += 1.14 * scale;
-    scene.add(glazing);
+    parent.add(glazing);
     const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.05 * scale, 1.75 * scale, .9 * scale), shipDeck);
-    chimney.position.set(x + 8.35 * scale, 3.0 * scale, z + .37 * scale);
-    scene.add(chimney);
+    chimney.position.set(x + 8.35 * scale, deckY + 4.82 * scale, z + .37 * scale);
+    parent.add(chimney);
     for (let row = 0; row < 2; row++) {
       for (let column = 0; column < 4; column++) {
         containerTransform.position.set(x - 7.7 * scale + column * 4.3 * scale,
-          0.1 * scale + row * 1.72 * scale, z + (row ? 0.68 : -0.68) * scale);
-        containerTransform.scale.set(4.08 * scale, 1.55 * scale, 1.25 * scale);
+          deckY + (.775 + row * 1.55) * scale, z);
+        containerTransform.scale.set(4.08 * scale, 1.55 * scale, 3.7 * scale);
         containerTransform.updateMatrix();
+        shipCargo.setColorAt(cargoIndex,new THREE.Color(['#94614d','#59707b','#ad876e','#8f9387'][(column+row)%4]));
         shipCargo.setMatrixAt(cargoIndex++, containerTransform.matrix);
       }
     }
   }
   shipCargo.instanceMatrix.needsUpdate = true;
   scene.add(shipCargo);
-
-  const beaconMaterial = new THREE.MeshBasicMaterial({ color: 0xffa552, toneMapped: false });
-  for (const [x, z] of [[-48, -87], [52, -112], [-105, -142], [120, -151]]) {
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), beaconMaterial);
-    beacon.position.set(x + 9, 18, z);
-    scene.add(beacon);
-  }
+  const cargoFrames=shipCargo.instanceMatrix.array.slice();
+  return time=>{
+    const drift=10*Math.sin(time*.035),heave=.085*Math.sin(time*.87);
+    transit.position.set(drift,heave,0);
+    transit.updateMatrix();
+    transit.matrixWorld.copy(transit.matrix);
+    for(const child of transit.children) child.matrixWorld.multiplyMatrices(transit.matrixWorld,child.matrix);
+    for(let i=8;i<16;i++) {
+      const o=i*16+12;
+      shipCargo.instanceMatrix.array[o]=cargoFrames[o]+drift;
+      shipCargo.instanceMatrix.array[o+1]=cargoFrames[o+1]+heave;
+    }
+    shipCargo.instanceMatrix.needsUpdate=true;
+  };
 }
 
-export function createHarbor(scene, daylight) {
+export function createHarbor(scene, daylight, panorama, quality, dusk) {
   createBreakwater(scene);
-  createDistantHarbor(scene);
-  const { ocean, material } = createWater(daylight);
+  const transit=createDistantHarbor(scene);
+  const animate=coastalMotion(scene,quality.storm);
+  const shore=new THREE.Group();
+  buildHorizon(shore,daylight,quality);
+  scene.add(shore);
+  const capture=quality.name==='HIGH'||quality.name==='ULTRA' ?
+    new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType}) : null;
+  const { ocean, material } = createWater(daylight,panorama,quality.storm,dusk,capture);
   scene.add(ocean);
-  return time => { material.uniforms.uTime.value = time; };
+  return {
+    update(time){material.uniforms.uTime.value=time;animate(time);transit(time);},
+    bake(renderer,sky,fill,sun){
+      if(!capture)return;
+      const remote=new THREE.Scene();
+      remote.fog=scene.fog;
+      const light=sun.clone();
+      light.castShadow=false;
+      light.position.sub(sun.target.position);
+      light.target.position.set(0,0,0);
+      remote.add(shore,sky.clone(),fill.clone(),light);
+      const camera=new THREE.CubeCamera(.5,400,capture);
+      camera.position.set(0,0,-16);
+      camera.update(renderer,remote);
+      scene.add(shore);
+    },
+    dispose(){capture?.dispose();}
+  };
 }

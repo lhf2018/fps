@@ -160,7 +160,7 @@ export async function startGame(settings, progress) {
   const offlineAudio = window.OfflineAudioContext && new OfflineAudioContext(1, 128, 48000);
   const preloadedReports = offlineAudio ? decodeGunshots(offlineAudio) : undefined;
   const [dock, viewmodel, soldiers] = await Promise.all([
-    createDock(renderer, scene, quality, daylightMode === 'day',
+    createDock(renderer, scene, quality, daylightMode,
       async () => stage(11, '码头纹理已就绪，正在搭建场景'))
       .then(async value => { await stage(25, '码头场景已就绪'); return value; }),
     createViewmodel(primary, selectedMode !== 'training' || debugEnabled)
@@ -2746,7 +2746,7 @@ let shellsInserted = 0;
         const d2 = (player.x - lamp.x) ** 2 + (player.z - lamp.z) ** 2;
         lampGlow = Math.max(lampGlow, 1 / (1 + d2 / 26));
       }
-      const scale = .34 + .38 * lampGlow;
+      const scale = (daylightMode === 'dusk' ? .58 : .34) + .38 * lampGlow;
       for (let i = 0; i < weaponLightRig.length; i++) weaponLightRig[i].intensity = weaponLightBase[i] * scale;
       weaponKey.color.setRGB(.78 + .22 * lampGlow, .78 + .12 * lampGlow, .9 - .2 * lampGlow);
     }

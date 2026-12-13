@@ -1,3 +1,4 @@
+import { applyQuayLight } from './dock-light.js';
 import * as THREE from 'three';
 import { letBrowserPaint } from './loading-frame.js';
 
@@ -65,11 +66,12 @@ function paintPlaque(ctx, width, height) {
   }
 }
 
-export async function createDockMaterials(renderer) {
+export async function createDockMaterials(renderer, tier) {
+  const hd = tier === 'HIGH' || tier === 'ULTRA';
   const loader = new THREE.TextureLoader();
   async function surface(name, repeatX, repeatY) {
     const [map, normalMap, roughnessMap] = await Promise.all(['diff','nor_gl','rough'].map(async kind => {
-      const tex = await loader.loadAsync('/materials/' + name + '-' + kind + '.jpg');
+      const tex = await loader.loadAsync('/materials/' + name + '-' + kind + (hd ? '-2k.jpg' : '.jpg'));
       tex.colorSpace = kind === 'diff' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(repeatX, repeatY);
@@ -134,19 +136,25 @@ export async function createDockMaterials(renderer) {
   }
 
   function container(color, label, number) {
-    return material(1024, 384, (u, v, grit) => {
+    const scale=hd ? 2 : 1;
+    return material(1024*scale, 384*scale, (u, v, grit) => {
       const mottling = fbm(u * 27, v * 14);
       const streak = fbm(u * 112, v * 3);
       const pitting = fbm(u * 172, v * 109);
       const edge = Math.max(0, 1 - (1 - v) * 11) * 0.28 + Math.max(0, 1 - v * 18) * 0.09;
-      const rust = unit((mottling * 0.62 + streak * 0.28 + pitting * 0.10 + edge - 0.57) * 8);
+      const scratches = fbm(u*41,v*420);
+      const seam = Math.max(0,1-Math.min(u,1-u)*54);
+      const rust = unit((mottling*.39+streak*.21+pitting*.29+scratches*.11+edge+seam*.24-.64)*11);
       const tint = 0.76 + mottling * 0.23 + streak * 0.19 + (grit - 0.5) * 0.065;
       return [lerp(color[0] * tint, 0.25 + pitting * 0.27, rust),
         lerp(color[1] * tint, 0.073 + pitting * 0.13, rust),
         lerp(color[2] * tint, 0.027 + pitting * 0.058, rust),
         lerp(0.45 + streak * 0.26, 0.93, rust), 0.26 + 0.37 * pitting + rust * 0.24,
-        lerp(0.28, 0.05, rust)];
-    }, { metalness: 1, bumpScale: 0.014, paint: (ctx, w, h) => paintContainer(ctx, w, h, label, number) });
+        lerp(0.12, 0.03, rust)];
+    }, { metalness: 1, bumpScale: 0.006, paint: ctx => {
+      ctx.scale(scale,scale);
+      paintContainer(ctx,1024,384,label,number);
+    } });
   }
 
   const floor = new THREE.MeshStandardMaterial({...paving, color:0xbdbbb5, roughness:.93, envMapIntensity:.77});
@@ -161,7 +169,7 @@ export async function createDockMaterials(renderer) {
     return [shade * 0.95, shade, shade * 1.035, 0.76 + 0.18 * grain, 0.37 + 0.50 * grain];
   }, { repeat: [2, 1], bumpScale: 0.008 });
 
-  const wood = await material(512, 192, (u, v, grit) => {
+  const wood = await material(hd ? 1024 : 512, hd ? 384 : 192, (u, v, grit) => {
     const bend = fbm(u * 4, v * 10);
     const grain = fbm(u * 6, v * 160 + bend * 14);
     const ring = 0.5 + 0.5 * Math.sin(v * 186 + bend * 14);
@@ -170,6 +178,23 @@ export async function createDockMaterials(renderer) {
       + (grit - 0.5) * 0.06;
     return [shade, shade * 0.73, shade * 0.49, 0.63 + 0.29 * grain, 0.21 + 0.65 * grain];
   }, { bumpScale: 0.009 });
+
+  // Mirror at seams and shift all three maps together per plank.
+  for (const map of [wood.map,wood.bumpMap,wood.roughnessMap]) {
+    map.wrapS=map.wrapT=THREE.MirroredRepeatWrapping;
+  }
+  wood.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>', `
+      #include <uv_vertex>
+      #ifdef USE_INSTANCING
+        vec3 pivot=instanceMatrix[3].xyz;
+        vec2 grainShift=fract(pivot.xz*vec2(.74,2.76)+pivot.y*4.82);
+        vMapUv=uv*vec2(.84,.61)+grainShift;
+        vBumpMapUv=vMapUv;
+        vRoughnessMapUv=vMapUv;
+      #endif
+    `);
+  };
 
   const plaque = await material(256, 128, (u, v, grit) => {
     const n = fbm(u * 15, v * 12);
@@ -185,4 +210,59 @@ export async function createDockMaterials(renderer) {
     rustRed: await container([0.58, 0.26, 0.17], 'NORTH QUAY', 'NQDU 480317 6'),
     paintedBlue: await container([0.23, 0.39, 0.47], 'PORT SERVICE', 'NQSU 710284 3'),
   };
+}
+
+// Sample the paving grain in metres so adjacent instances age differently.
+// Box faces use their physical span for consistent concrete texel density.
+export function weatherDock(materials, metals, storm, field) {
+  for (const mat of [...metals, materials.wall, materials.castConcrete, materials.rustRed, materials.paintedBlue]) {
+    const masonry = mat === materials.wall || mat === materials.castConcrete;
+    mat.customProgramCacheKey = () => 'quay-weather-' + masonry;
+    mat.onBeforeCompile = shader => {
+      applyQuayLight(shader,field,'quayPos');
+      shader.uniforms.quayGrain = {value: materials.floor.map};
+      shader.uniforms.rainFilm = {value: storm ? 1 : 0};
+      shader.vertexShader = 'varying vec3 quayPos; varying vec2 edgeUV;\n' + shader.vertexShader.replace('#include <uv_vertex>', `
+        #include <uv_vertex>
+        mat4 basis = modelMatrix;
+        #ifdef USE_INSTANCING
+          basis = basis * instanceMatrix;
+        #endif
+        edgeUV=uv;
+        quayPos = (basis * vec4(position,1.)).xyz;
+        ${masonry ? `
+          vec3 span = vec3(length(basis[0].xyz),length(basis[1].xyz),length(basis[2].xyz));
+          vec2 size = vec2(abs(normal.x)>.5 ? span.z : span.x, abs(normal.y)>.5 ? span.z : span.y);
+          vMapUv = uv * size / 2.8 + basis[3].xz * .17;
+          vNormalMapUv = vMapUv;
+          #ifdef USE_ROUGHNESSMAP
+            vRoughnessMapUv = vMapUv;
+          #endif
+        ` : ''}
+      `);
+      shader.fragmentShader = `
+        varying vec3 quayPos;
+        varying vec2 edgeUV;
+        uniform sampler2D quayGrain;
+        uniform float rainFilm;
+      ` + shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        vec2 grainUV = quayPos.xz + vec2(.61,-.78)*quayPos.y;
+        float fleck = texture2D(quayGrain,grainUV*.73).g;
+        float runoff = texture2D(quayGrain,vec2(quayPos.x+quayPos.z,quayPos.y*.095)*.48).r;
+        float foot = 1.-smoothstep(.02,.18+runoff*.9,quayPos.y);
+        float soil = clamp(.52 - fleck - runoff*.65,0.,.45);
+        diffuseColor.rgb *= (1.09-soil*.77)*(1.-.42*foot-.12*rainFilm);
+        vec2 rim=min(edgeUV,1.-edgeUV);
+        float chips=(1.-smoothstep(.0,.024,min(rim.x,rim.y)))*smoothstep(.14,.36,fleck);
+        float drip=smoothstep(.26,.48,soil)*(.3+.7*foot);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.126,.049,.016),drip*.39);
+        diffuseColor.rgb+=chips*.066;
+        diffuseColor.rgb+=vec3(.047,.041,.033)*foot*smoothstep(.24,.41,runoff);
+      `).replace('#include <roughnessmap_fragment>', `
+        #include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor + soil*.38 - chips*.12 - .08 - rainFilm*.19, .19, 1.);
+      `);
+    };
+  }
 }

@@ -1,7 +1,10 @@
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { bakeQuayLight, applyQuayLight } from './dock-light.js';
+import { dressWaterfront } from './dock-waterfront.js';
 import {world} from './world-scale.js';
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { createDockMaterials } from './dock-materials.js';
+import { createDockMaterials, weatherDock } from './dock-materials.js';
 import { letBrowserPaint } from './loading-frame.js';
 import { createHarbor } from './dock-coast.js';
 import { directViewLayer } from './dock-reflection.js';
@@ -45,31 +48,40 @@ function corrugatedPanel(width, height) {
 
 function groundOcclusion(obstacles) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 512;
+  canvas.width = canvas.height = 1024;
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, width, height);
   for (const { min, max } of obstacles) {
+    if (min.y > .3) continue;
     const x = width * (0.5 + (min.x - floorCenterX) / floorWidth);
     const y = height * (0.5 + (min.z - floorCenterZ) / floorDepth);
     const w = width * (max.x - min.x) / floorWidth;
     const h = height * (max.z - min.z) / floorDepth;
-    ctx.shadowColor = '#000b';
-    ctx.shadowBlur = 14;
+    // Keep a tight contact core inside the wider ambient falloff.
+    ctx.shadowColor = '#000d';
+    ctx.shadowBlur = 3;
+    ctx.fillStyle = '#494949';
+    ctx.fillRect(x,y,w,h);
+    ctx.shadowColor = '#0009';
+    ctx.shadowBlur = 19;
     ctx.fillStyle = '#555';
     ctx.fillRect(x, y, w, h);
   }
   return new THREE.CanvasTexture(canvas);
 }
 
-export async function createDock(renderer, scene, quality, isDay, onMaterials) {
+export async function createDock(renderer, scene, quality, lightMode, onMaterials) {
+  const dusk=lightMode==='dusk';
+  const isDay=lightMode===true || lightMode==='day';
+  const skyTime={value:0};
   const [materials, panorama] = await Promise.all([
-    createDockMaterials(renderer),
-    isDay ? new HDRLoader().loadAsync('/materials/dock-day.hdr')
+    createDockMaterials(renderer, quality.name),
+    (isDay || dusk) ? new HDRLoader().loadAsync('/materials/dock-day.hdr')
       : new THREE.TextureLoader().loadAsync('/materials/dock-sky.jpg'),
   ]);
-  if (isDay) panorama.mapping = THREE.EquirectangularReflectionMapping;
+  if (isDay || dusk) panorama.mapping = THREE.EquirectangularReflectionMapping;
   else panorama.colorSpace = THREE.SRGBColorSpace;
   panorama.wrapS = THREE.RepeatWrapping;
   await onMaterials();
@@ -80,7 +92,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   // darker and biased blue, so ACES/Neutral still have chroma to work with up there.
   const vivid = quality.look === 'vivid' ? 1 : 0;
   const sky=new THREE.Mesh(new THREE.SphereGeometry(70,40,24), new THREE.ShaderMaterial({
-    uniforms: { panorama: { value: panorama }, daylight, vivid: { value: vivid }, storm: { value: quality.storm ? 1 : 0 } },
+    uniforms: { skyTime, dusk:{value:Number(dusk)}, panorama: { value: panorama }, daylight, vivid: { value: vivid }, storm: { value: quality.storm ? 1 : 0 } },
     side:THREE.BackSide,
     depthWrite:false,
     vertexShader:`
@@ -95,7 +107,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       varying vec3 direction;
       uniform sampler2D panorama;
       uniform float daylight;
-      uniform float vivid;
+      uniform float vivid, dusk, skyTime;
       uniform float storm;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){
@@ -114,6 +126,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
         color+=vec3(0.046,0.078,0.119)*coldLight*smoothstep(0.26,0.77,textureNoise);
         color+=vec3(0.055,0.027,0.008)*pow(max(0.0,dot(d,vec3(-0.8,0.0,-0.6))),6.0)*horizon;
         vec2 skyUV=vec2(atan(d.z,d.x)*0.159155+.5,asin(d.y)*.31831+.5);
+        skyUV.x+=skyTime*.00031;
         color+=texture2D(panorama,skyUV).rgb*vec3(.14,.20,.28);
         vec3 day = texture2D(panorama, vec2(fract(skyUV.x + .11), .5 + max(0.0, asin(d.y)) * .31831)).rgb;
         day = mix(vec3(.49,.61,.73), day * .72, smoothstep(0.0,.14,d.y));
@@ -123,6 +136,16 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
         vec3 lookTint=mix(vec3(1.0),vec3(0.88,0.96,1.14),vivid);
         float lookGain=mix(1.0,0.90,vivid);
         vec3 lit=mix(color, day, daylight)*lookTint*lookGain;
+        if(dusk>.5){
+          vec3 sun=normalize(vec3(-1.,.205,-.47));
+          float align=max(dot(d,sun),0.);
+          float glow=pow(align,9.);
+          float cloudLuma=dot(day,vec3(.28,.61,.11));
+          vec3 tint=mix(vec3(.98,.49,.28),vec3(.23,.35,.57),smoothstep(.0,.52,elevation));
+          lit=tint*(.23+.69*min(cloudLuma,1.4));
+          lit+=vec3(1.,.38,.085)*(glow*.53+pow(align,240.)*1.45);
+          lit+=vec3(7.,3.8,1.2)*smoothstep(.99991,.99997,align);
+        }
         float lum=dot(lit, vec3(.299,.587,.114));
         lit=mix(lit, vec3(lum*.58,lum*.66,lum*.76), storm*.72);
         lit*=mix(1.0,.58,storm);
@@ -138,13 +161,20 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   const fill = new THREE.HemisphereLight(0xb4d5ff, 0x615247, 0.76);
   scene.add(fill);
   const moonlight = new THREE.DirectionalLight(0xaecfff, 0.82);
-  moonlight.position.set(-8, 11, -12);
-  scene.add(moonlight);
+  moonlight.target.position.set(floorCenterX, 2, floorCenterZ);
+  scene.add(moonlight, moonlight.target);
 
-  const updateHarbor = createHarbor(scene, daylight);
+  const harbor=createHarbor(scene,daylight,panorama,quality,dusk);
+  const updateHarbor=time=>{
+    skyTime.value=time;
+    harbor.update(time);
+    moonlight.intensity=baseSun*(.96+.04*Math.cos(time*.12));
+  };
   moonlight.castShadow = true;
-  moonlight.shadow.mapSize.setScalar(quality.shadow);
-  Object.assign(moonlight.shadow.camera,{left:-42,right:42,top:44,bottom:-44,near:.1,far:100});
+  // Spend the extra shadow texels on the yard rather than each spotlight.
+  moonlight.shadow.mapSize.setScalar(quality.name==='ULTRA' ?
+    Math.min(4096,renderer.capabilities.maxTextureSize) : quality.shadow);
+  Object.assign(moonlight.shadow.camera,{left:-48,right:48,top:39,bottom:-39,near:.5,far:126});
   moonlight.shadow.camera.updateProjectionMatrix();
   moonlight.shadow.radius = quality.name === 'PERFORMANCE' ? 1 : 1.75;
   moonlight.shadow.normalBias = .022;
@@ -202,8 +232,10 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     // invisible concrete wall to bullets or thrown grenades.
     Object.assign(bounds, options);
     obstacles.push(bounds);
+    return bounds;
   }
 
+  const containerDoors=[];
   function container(x, y, z, rotation, length, cladding, frame) {
     const root = group(x, y, z, rotation);
     box(root, frame, 0, 1.32, -1.22, length, 2.63, 2.35);
@@ -246,7 +278,26 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       const lever=box(root,hardware,length/2+.17,.96,z-.14,.06,.048,.34);
       lever.rotation.x=.09;
     }
-    block(root);
+    const bounds=block(root);
+    containerDoors.push({root,length,bounds,warm:frame===redFrame});
+    for(const pin of [-.3,-.86,-1.45,-2.02]) {
+      for(const height of [.25,2.41]) {
+        box(root,steel,length/2+.144,height,pin,.088,.125,.14);
+        box(root,hardware,length/2+.189,height,pin,.012,.064,.078);
+      }
+    }
+    for (const z of [-.09,-2.23]) for (const h of [.45,1.42,2.27]) {
+      tube(root,steel,length/2+.186,h,z,.036,.173);
+    }
+    // Recessed corner casting apertures, keeper plates and door gaskets.
+    for (const side of [-1,1]) for (const h of [.14,2.53]) {
+      box(root,rubber,side*length/2,h,.223,.122,.076,.008);
+    }
+    for (const z of [-.30,-.86,-1.45,-2.02]) {
+      box(root,steel,length/2+.106,1.28,z,.056,.114,.105);
+      box(root,hardware,length/2+.15,.95,z,.065,.114,.09);
+    }
+    for (const h of [.215,2.46]) box(root,rubber,length/2+.109,h,-1.17,.02,.034,2.18);
   }
 
   const ground = mesh(new THREE.PlaneGeometry(floorWidth, floorDepth), floor, floorCenterX, -0.012, floorCenterZ);
@@ -267,8 +318,10 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   // salt bloom and drain grates live where the player actually walks.
   {
     const detailCanvas = document.createElement('canvas');
-    detailCanvas.width = detailCanvas.height = 1024;
+    const resolution = quality.name === 'PERFORMANCE' ? 1024 : 2048;
+    detailCanvas.width = detailCanvas.height = resolution;
     const ink = detailCanvas.getContext('2d');
+    ink.scale(resolution/1024,resolution/1024);
     const px = x => (x - (floorCenterX - floorWidth / 2)) / floorWidth * 1024;
     const py = z => (z - (floorCenterZ - floorDepth / 2)) / floorDepth * 1024;
     ink.clearRect(0, 0, 1024, 1024);
@@ -303,19 +356,78 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       ink.ellipse(px(x), py(z), 6 + Math.random() * 34, 2 + Math.random() * 8, Math.random(), 0, Math.PI * 2);
       ink.fill();
     }
-    // Floor grates and drainage covers.
-    for (const [x, z] of [[-10.5, -12], [10.5, -22], [30.2, -5], [-22.6, -30]]) {
-      ink.fillStyle = 'rgba(28,32,31,.62)';
-      ink.fillRect(px(x), py(z), 34, 17);
-      ink.strokeStyle = 'rgba(150,160,155,.22)';
-      ink.lineWidth = 1;
-      for (let i = 1; i < 5; i++) {
-        ink.beginPath();
-        ink.moveTo(px(x) + i * 7, py(z));
-        ink.lineTo(px(x) + i * 7, py(z) + 17);
-        ink.stroke();
+    // Flush drain inserts. Keep them below the movement step and reuse the
+    // existing steel and rubber instance batches, including the recessed bed.
+    for (const [x,z] of [[-9.3,-11.47],[11.7,-21.47],[31,-1.6],[-21.4,-29.47]]) {
+      const drain=group(x,0,z);
+      box(drain,rubber,0,-.004,0,1.92,.014,.61).castShadow=false;
+      for(const side of [-1,1]) {
+        box(drain,steel,0,.005,side*.284,1.95,.022,.064);
+        box(drain,steel,side*.93,.005,0,.071,.022,.56);
+        for(const end of [-1,1]) tube(drain,hardware,side*.93,.018,end*.207,.019,.009);
       }
+      box(drain,steel,0,.006,0,1.82,.014,.044);
+      for(let j=-13;j<=13;j++) box(drain,hardware,j*.066,.01,0,.028,.015,.523);
     }
+    // Worn bay boundaries, queue lines and stencils, registered in deck metres.
+    ink.save();
+    ink.translate(px(0),py(0));
+    ink.scale(1024/floorWidth,1024/floorDepth);
+    ink.lineWidth=.126;
+    ink.strokeStyle='rgba(234,186,93,.68)';
+    ink.fillStyle='rgba(223,219,190,.50)';
+    ink.textAlign='center';
+    ink.font='bold 1.08px monospace';
+    for(let i=0;i<4;i++){
+      const x=-14+i*4.3;
+      ink.beginPath();
+      ink.moveTo(x-1.83,-22.7);
+      ink.lineTo(x-1.83,-19.6);
+      ink.lineTo(x+1.83,-19.6);
+      ink.lineTo(x+1.83,-22.7);
+      ink.stroke();
+      ink.fillText('0'+(i+1),x,-20.14);
+    }
+    for(const [x,z,w,d] of [[0,-9.9,9.7,1.38],[31,-2,5,1.1],[31,-22.32,5,1.1],[14.45,6.92,3.9,4.6],[-22,5.22,4.8,1.3]]){
+      ink.strokeRect(x-w/2,z-d/2,w,d);
+      if(d>2) continue;
+      ink.save();
+      ink.beginPath();ink.rect(x-w/2,z-d/2,w,d);ink.clip();
+      ink.lineWidth=.31;
+      for(let u=-w/2-d;u<w/2;u+=.88) {
+        ink.beginPath();ink.moveTo(x+u,z+d/2);ink.lineTo(x+u+d,z-d/2);ink.stroke();
+      }
+      ink.restore();
+    }
+    for(const [x,z] of [[0,-4.5],[22,1],[-19,-3],[30,-29]]) {
+      ink.beginPath();
+      for(const [dx,dz] of [[0,-1.6],[.86,-.16],[.25,-.51],[.25,1.46],[-.25,1.46],[-.25,-.51],[-.86,-.16]])
+        ink.lineTo(x+dx,z+dz);
+      ink.closePath();ink.fill();
+    }
+    // Deterministic paint loss in the wheel paths.
+    ink.globalCompositeOperation='destination-out';
+    ink.fillStyle='rgba(0,0,0,.65)';
+    let state=71;
+    const rand=()=> (state=state*16807%2147483647)/2147483647;
+    for(let i=0;i<12000;i++) ink.fillRect(rand()*68-27,rand()*57-47,.03+rand()*.14,.03+rand()*.32);
+    ink.restore();
+    // Chips and hairline fractures branch from the slab joints.
+    ink.save();
+    for(let i=0;i<135;i++) {
+      let x=px((Math.floor(rand()*22)-8)*3), z=py(rand()*58-47);
+      const a=rand()*6.28;
+      ink.beginPath();ink.moveTo(x,z);
+      for(let k=0;k<14;k++){
+        const turn=a+(rand()-.5)*1.64;
+        x+=Math.cos(turn)*1.6; z+=Math.sin(turn)*1.6;
+        ink.lineTo(x,z);
+        if(k===6){ink.lineTo(x+rand()*6-3,z+rand()*5);ink.moveTo(x,z);}
+      }
+      ink.strokeStyle='rgba(33,28,25,.48)';
+      ink.lineWidth=.27+rand()*.35;ink.stroke();
+    }
+    ink.restore();
     const detailTexture = new THREE.CanvasTexture(detailCanvas);
     detailTexture.colorSpace = THREE.SRGBColorSpace;
     detailTexture.anisotropy = 8;
@@ -348,8 +460,12 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
         ring.scale.set(.305, .026, .305);
       }
       block(root, 'metal');
+      tube(root,hardware,0,.856,0,.298,.018);
+      tube(root,rusty ? rustBarrel : barrelMat,0,.867,0,.275,.01);
+      for (const dx of [-.18,.18]) tube(root,steel,dx,.88,0,dx < 0 ? .042 : .025,.022);
+      box(root,plaque,0,.60,.289,.19,.117,.012);
     }
-    for (const [x, z, rusty] of [[-11.8, -2.2, 1], [-10.9, -2.5, 0], [9.6, -21.8, 1], [12.4, -31.6, 0], [23.2, -8.6, 1], [-18.8, -36.4, 0]]) barrel(x, z, rusty);
+    for (const [x, z, rusty] of [[-11.8, -2.2, 1], [-10.9, -2.5, 0], [9.6, -21.8, 1], [12.4, -31.6, 0], [21.2, -8.75, 1], [-23.9, -35.1, 0]]) barrel(x, z, rusty);
     for (let i = 0; i < 12; i++) {
       const side = i < 6 ? -1 : 1;
       const x = side * (26.4 + (i % 6) * 2.1);
@@ -387,7 +503,8 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       backdrop ? -51 : -27 - (i % 4) * 1.6, 3.9, height, 2.9);
     buildings.push({x:building.position.x,z:building.position.z,height});
     building.castShadow = false;
-    if (Math.abs(x) < 28) block(building,'concrete');
+    // West perimeter buildings can straddle the fence even with centres outside.
+    block(building,'concrete');
   }
 
   // The quay ends at visible dock fencing. The same rails define collision and shot occlusion.
@@ -404,14 +521,25 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       box(run, fenceMetal, position, .89, 0, .115, 1.65, .14);
       box(run, warning, position, 1.50, .085, .14, .13, .034);
     }
+    for(let i=0;i<=sections;i++){
+      const x=(i/sections-.5)*length;
+      box(run,hardware,x,1.723,0,.145,.035,.168);
+      box(run,steel,x,.414,0,.21,.108,.196);
+      for(const y of [.55,1.03,world.fenceRail]) {
+        box(run,steel,x,y,.079,.198,.107,.038);
+        tube(run,hardware,x,y,.104,.024,.023).rotation.x=Math.PI/2;
+      }
+    }
     const wires = [];
     // Crossed fence wires leave the harbor visible while making the barrier readable.
-    for (let x = -length * .5; x + .57 < length * .5; x += .31) {
-      wires.push(x, .34, 0, x + .57, 1.56, 0, x + .57, .34, 0, x, 1.56, 0);
+    for (let start = -length * .5-1.1; start < length*.5; start += .19) {
+      const x0=Math.max(start,-length*.5),x1=Math.min(start+1.1,length*.5);
+      const low=(x0-start)*1.2/1.1,high=(x1-start)*1.2/1.1;
+      wires.push(x0,.36+low,0,x1,.36+high,0,x0,1.56-low,0,x1,1.56-high,0);
     }
     const mesh = new THREE.BufferGeometry();
     mesh.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
-    const chain = new THREE.LineSegments(mesh, new THREE.LineBasicMaterial({ color: '#506167' }));
+    const chain = new THREE.LineSegments(mesh, new THREE.LineBasicMaterial({ color: '#465356',transparent:true,opacity:.46,depthWrite:false }));
     run.add(chain);
     block(run, 'metal', { shots: false, projectiles: false });
   }
@@ -459,6 +587,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     const board = mesh(new THREE.PlaneGeometry(1.9,.475),
       new THREE.MeshBasicMaterial({map:signTexture}),deckX+2.29,deckHeight+.75,deckZ+side*(deckDepth/2+.015));
     board.rotation.y = side === 1 ? 0 : Math.PI;
+    block(board);
     for (const dx of [-.86,.86]) box(scene,steel,deckX+2.29+dx,deckHeight+.36,board.position.z,.06,.72,.06);
   }
   for (const side of [-1,1]) {
@@ -474,6 +603,17 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       const run = stairCount * treadDepth;
       const rail = box(scene, galvanized, x, deckHeight / 2 + 1, edge + side*run/2, .07, .075, Math.hypot(deckHeight,run));
       rail.rotation.x = side * Math.atan2(deckHeight,run);
+      // Follow the slope with short boxes. A single world AABB would fill
+      // the entire space below the rail and leave a tall wall at the bottom.
+      for (let i=0; i<stairCount; i+=2) {
+        const y=deckHeight*(1-i/stairCount)+1;
+        const z=edge+side*i*treadDepth;
+        const a=new THREE.Vector3(x,y,z);
+        const b=new THREE.Vector3(x,y-2*deckHeight/stairCount,z+side*2*treadDepth);
+        const section=new THREE.Box3().setFromPoints([a,b]).expandByScalar(.04);
+        section.surface='metal';
+        obstacles.push(section);
+      }
       for (const f of [.08,.45,.87]) {
         const height = deckHeight * (1 - f);
         block(box(scene, fenceMetal, x, height + .47, edge + side * run * f, .10,.96,.10));
@@ -498,6 +638,10 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
       box(cargo,wood,0,.49,0,1.10,.98,.97);
       for (const corner of [-.41,.41]) box(cargo,steel,corner,.49,0,.06,.99,1.0);
       block(cargo,'wood');
+      for (const face of [-1,1]) {
+        for (const h of [.09,.89]) box(cargo,wood,0,h,face*.504,1.1,.115,.04);
+        box(cargo,wood,0,.49,face*.512,.96,.094,.046).rotation.z=face*.74;
+      }
     }
   }
   for (const x of [26.4,35.4]) for (let z=-44; z<9; z+=3.2) {
@@ -572,6 +716,11 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   function lamp(x, z, height, reachX, reachZ, power, castsShadow) {
     const pole = tube(scene, galvanized, x, height / 2, z, 0.086, height);
     block(pole);
+    box(scene,steel,x,.035,z,.42,.07,.42);
+    tube(scene,steel,x,.32,z,.12,.55);
+    box(scene,steel,x,height-.43,z+.32,.065,.08,.86).rotation.x=-.76;
+    for (const dx of [-.15,.15]) for (const dz of [-.15,.15])
+      tube(scene,hardware,x+dx,.09,z+dz,.024,.04);
     box(scene, galvanized, x, height - 0.1, z + 0.52, 0.12, 0.12, 1.24);
     box(scene, steel, x, height - 0.14, z + 1.14, 0.51, 0.19, 0.79);
     // Vivid pushes the practicals hotter and more orange: the warm/cool split against the
@@ -724,7 +873,7 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     box(bay,galvanized,0,1.45,.37,2.75,1.64,.10);
     // Shutter ribs are baked into the shared facade atlas.
     box(bay,cyan,0,2.47,.45,1.64,.046,.09);
-    block(bay);
+    block(bay,'concrete');
   }
   for(const [x,z] of [[-5.5,-8], [6.4,-14], [-17.1,-27.5], [19.1,-12.5], [10.2,-27.9]]) {
     const crate=group(x,0,z,.13*x);
@@ -735,17 +884,22 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   const serviceLight = new THREE.PointLight(0x73cce5,quality.lighting ? 19 : 0,15);
   serviceLight.position.set(-4,2.6,-20.8);
   scene.add(serviceLight);
+  if (quality.lighting && !isDay) {
+    const benchLight = new THREE.PointLight(0xd4edff, 10, 5.2);
+    benchLight.position.set(-22, 2.94, 1.65);
+    scene.add(benchLight);
+  }
   for (const [x, z, width, depth] of [[-17.2, -13.8, 3.7, 4.7], [18.6, 4.0, 5.2, 3.7]]) {
     const hut = group(x, 0, z);
-    box(hut, materials.wall, 0, 1.33, 0, width, 2.66, depth);
-    box(hut, blueFrame, 0, 2.72, 0, width + .32, .17, depth + .34);
-    box(hut, galvanized, -width * .24, world.doorHeight/2, depth / 2 + .027, .91, world.doorHeight, .075);
-    box(hut, steel, width * .19, 1.64, depth / 2 + .057, width * .48, .78, .105);
+    const shell = box(hut, materials.wall, 0, 1.33, 0, width, 2.66, depth);
+    block(box(hut, blueFrame, 0, 2.72, 0, width + .32, .17, depth + .34));
+    block(box(hut, galvanized, -width * .24, world.doorHeight/2, depth / 2 + .07, .91, world.doorHeight, .14));
+    block(box(hut, steel, width * .19, 1.64, depth / 2 + .057, width * .48, .78, .105));
     for (const offset of [-.45, -.15, .15, .45]) {
       box(hut, hardware, width * (.19 + offset * .48), 1.64, depth / 2 + .125, .026, .73, .03);
     }
     box(hut, cyan, -width * .24, 2.25, depth / 2 + .052, .51, .057, .072);
-    block(hut,'concrete');
+    block(shell,'concrete');
   }
   for (const [x, z, scale] of [[-14.5, -31.8, 1], [17.5, -8.2, .8], [8.3, -29.2, .95]]) {
     const freight = group(x, 0, z);
@@ -767,10 +921,13 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   const forklift = group(14.5, 0, 6.65, -.07);
   const safetyYellow = solid('#a47e31', .7, .22);
   const glass = solid('#495b5d', .2, .38);
-  box(forklift, safetyYellow, 0, .63, -.28, 1.19, .55, 1.52);
+  mesh(new RoundedBoxGeometry(1.19,.55,1.52,2,.095),safetyYellow,0,.63,-.28,forklift);
   box(forklift, steel, 0, 1.01, -.40, .98, .11, .91);
   box(forklift, rubber, 0, 1.14, -.51, .43, .24, .47);
-  box(forklift, glass, 0, 1.49, .19, .72, .64, .025);
+  const windscreen = new THREE.MeshStandardMaterial({
+    color:0x98c9d5,roughness:.12,transparent:true,opacity:.23,depthWrite:false,
+  });
+  box(forklift,windscreen,0,1.52,.19,.91,.86,.016).castShadow=false;
   for (const sign of [-1, 1]) {
     for (const z of [-.91, .36]) {
       const wheel = tube(forklift, rubber, sign * .57, .34, z, z > 0 ? .36 : .30, .24);
@@ -786,7 +943,55 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   box(forklift, steel, 0, .39, .72, .71, .36, .14);
   block(forklift);
 
-  dressDock({renderer, scene, box, tube, group, block, materials, steel, blueFrame, hardware, rubber, warning, buildings});
+  // Counterweight grille, mast carriage and cab controls.
+  for (let i=0;i<6;i++) box(forklift,rubber,0,.49+i*.058,-1.047,.69,.027,.024);
+  box(forklift,rubber,0,1.39,-.74,.48,.52,.105).rotation.x=-.13;
+  tube(forklift,steel,0,1.24,.012,.038,.42).rotation.x=-.32;
+  const steering=mesh(new THREE.TorusGeometry(.164,.019,6,22),rubber,0,1.44,-.06,forklift);
+  steering.rotation.x=1.23;
+  for (const side of [-1,1]) {
+    tube(forklift,hardware,side*.164,1.12,.67,.032,1.74);
+    tube(forklift,steel,side*.164,.77,.67,.056,.93);
+    box(forklift,steel,side*.42,1.94,.23,.19,.134,.128);
+    box(forklift,stripe,side*.42,1.94,.3,.15,.098,.021);
+    for (const z of [-.91,.36]) {
+      tube(forklift,steel,side*.727,.34,z,.078,.035).rotation.z=Math.PI/2;
+      for(let i=0;i<6;i++) tube(forklift,hardware,side*.73,.34+.112*Math.sin(i*Math.PI/3),
+        z+.112*Math.cos(i*Math.PI/3),.014,.025).rotation.z=Math.PI/2;
+    }
+  }
+  box(forklift,steel,0,2.04,.66,.63,.095,.133);
+  tube(forklift,amber,.35,2.17,-.62,.075,.18);
+  for(const side of [-1,1]) {
+    box(forklift,steel,side*.56,.92,-.29,.13,.07,1.44);
+    box(forklift,steel,side*.60,.39,-.30,.16,.055,.52);
+    box(forklift,rubber,side*.59,.73,-.31,.026,.17,.46);
+    for(let i=0;i<5;i++) box(forklift,warning,side*.609,.73,-.48+i*.085,.024,.148,.04).rotation.x=.46;
+    box(forklift,steel,side*.54,1.82,.16,.24,.041,.06);
+    box(forklift,rubber,side*.65,1.77,.16,.12,.20,.056);
+    box(forklift,hardware,side*.65,1.77,.127,.10,.17,.018);
+    box(forklift,amber,side*.4,.78,-1.04,.19,.086,.048);
+  }
+  for(let i=-3;i<=3;i++) box(forklift,steel,i*.095,.71,.78,.032,.55,.037);
+  box(forklift,steel,0,.987,.78,.69,.046,.065);
+  dressWaterfront({scene,box,tube,group,steel,hardware,rubber,blueFrame,redFrame,warning,stripe,glass,isDay,quality});
+  const fixtures=[];
+  dressDock({renderer, scene, isDay, box, tube, group, block, materials, steel, blueFrame, hardware, rubber, warning, cyan, buildings, containerDoors, fixtures});
+  if(quality.lighting){
+    for(const [x,y,z,power,range] of [[-20,4.42,-36.4,43,7],[22.6,2.29,-3.95,11,4.1],[23.3,5.03,-4.91,14,4.5]]){
+      const interior=new THREE.PointLight(0xffedd2,power,range);
+      interior.position.set(x,y,z);
+      scene.add(interior);
+    }
+  }
+  const field=bakeQuayLight(obstacles,containerDoors,quality.lighting ? fixtures : []);
+  weatherDock(materials,[steel,hardware,redFrame,blueFrame,safetyYellow],quality.storm,field);
+  ground.userData.lightDeck=floor.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 deckPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\ndeckPos=(modelMatrix*vec4(position,1.)).xyz;');
+    shader.fragmentShader='varying vec3 deckPos;\n'+shader.fragmentShader;
+    applyQuayLight(shader,field,'deckPos');
+  };
 
   // Collision bounds are captured before batching scene meshes.
   scene.updateMatrixWorld(true);
@@ -821,19 +1026,40 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
   // environment instead of adding real-time lights; the shader light count and
   // shadow topology stay unchanged.
   scene.environmentIntensity = isDay ? .67 : .80;
-  scene.fog.color.set(isDay ? '#9aafbc' : '#2b3947');
+  scene.fog.color.set(isDay ? '#a6b9c6' : '#26364a');
   scene.fog.density = quality.storm ? (isDay ? .0095 : .0132)
-    : isDay ? (quality.atmosphere ? .008 : .0031) : (quality.atmosphere ? .0092 : .0052);
+    : isDay ? (quality.atmosphere ? .0063 : .004) : (quality.atmosphere ? .0072 : .0052);
   if (quality.storm) scene.fog.color.set(isDay ? '#6e7d84' : '#1e2a34');
   fill.color.set(isDay ? 0xc2e1ff : 0xb4d5ff);
   fill.groundColor.set(isDay ? 0xa89a83 : 0x6a5848);
-  fill.intensity = isDay ? .85 : .68;
+  fill.intensity = isDay ? .73 : .72;
   moonlight.color.set(isDay ? 0xffedd3 : 0xaecfff);
-  moonlight.intensity = isDay ? 2.78 : 1.06;
-  moonlight.position.set(...(isDay ? [-32, 30, -18] : [-8, 11, -12]));
+  moonlight.intensity = isDay ? 3.12 : .96;
+  // Keep the entire yard in front of the shadow camera, even at night.
+  moonlight.position.set(...(isDay ? [-32, 30, -18] : [-8, 11, -12]))
+    .setLength(65).add(moonlight.target.position);
+  if (isDay) scene.environmentRotation.y = .11 * Math.PI * 2;
+  if (dusk) {
+    scene.fog.color.set(quality.storm ? '#6e6262' : '#bd8c73');
+    scene.environmentIntensity=.56;
+    fill.color.set('#a9bde3');
+    fill.groundColor.set('#b08567');
+    fill.intensity=.76;
+    moonlight.position.set(-1,.205,-.47).setLength(65).add(moonlight.target.position);
+    moonlight.color.set('#ffab61');
+    moonlight.intensity=3.56;
+  }
+  if (quality.storm) {
+    moonlight.intensity *= .34;
+    moonlight.color.set(isDay ? 0xddeafa : 0x9fb9dc);
+    fill.intensity *= 1.17;
+    scene.environmentIntensity *= .76;
+  }
+  const baseSun=moonlight.intensity;
+  harbor.bake(renderer,sky,fill,moonlight);
   for (const { light, power, emitter, glow, cone } of localLights) {
-    light.intensity = quality.lighting ? power * (isDay ? .02 : 1.12) : 0;
-    emitter.emissiveIntensity = isDay ? .12 : 3.7;
+    light.intensity = quality.lighting ? power * (isDay ? .02 : dusk ? .61 : 1.12) : 0;
+    emitter.emissiveIntensity = isDay ? .12 : dusk ? 2 : 3.7;
     glow.material.opacity = isDay || !quality.lighting ? 0 : .52;
     cone.visible = false;
     light.shadow.needsUpdate = true;
@@ -917,5 +1143,5 @@ export async function createDock(renderer, scene, quality, isDay, onMaterials) {
     node.matrixWorldAutoUpdate = false;
   });
   return { ground, obstacles, lamps: lampPositions, concrete: materials.castConcrete, targetMaterial: steel, rainTime, updateHarbor,
-    disposeEnvironment() { environment.dispose(); } };
+    disposeEnvironment() { harbor.dispose(); field.dispose(); environment.dispose(); } };
 }

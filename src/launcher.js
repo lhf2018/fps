@@ -42,6 +42,7 @@ const WEATHER = [
 const LIGHT = [
   { value: 'night', label: '夜晚' },
   { value: 'day', label: '白天' },
+  { value: 'dusk', label: '黄昏' },
 ];
 const TEAM = [...battleTeamSizes]
   .sort((a, b) => a - b)
@@ -221,6 +222,7 @@ function updateScene() {
 function weatherLine() {
   const night = settings.get('light') === 'night';
   const storm = settings.get('weather') === 'storm';
+  if (settings.get('light') === 'dusk') return storm ? '黄昏暴雨，码头灯光已亮起。' : '日落西岸，留意低角度阳光和长阴影。';
   if (night && storm) return '夜间暴雨，能见度极低，注意货轮探照灯与积水。';
   if (night) return '夜间行动，能见度低，注意货轮探照灯。';
   if (storm) return '日间暴雨，视线受阻，注意积水与掩体。';

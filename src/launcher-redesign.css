@@ -361,3 +361,8 @@ body.config-open .dossier{opacity:0;pointer-events:none}
   .mission::after{transition:none;transform:none}
   .deploy:hover{transform:none}
 }
+
+.launch-surface[data-light="dusk"] .stage-bg {
+  background-image:linear-gradient(180deg,#42245266,#f9852744 55%,#2d204755),url('/quay-day.webp');
+  background-blend-mode:multiply;
+}

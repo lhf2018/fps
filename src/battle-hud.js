@@ -106,7 +106,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
     map.scale(4, 4);
     map.translate(-p.x, -p.z);
     map.fillStyle = '#7e9498';
-    for (const {min, max} of obstacles) map.fillRect(min.x, min.z, max.x-min.x, max.z-min.z);
+    for (const {min, max} of obstacles) if (min.y < 1.8) map.fillRect(min.x, min.z, max.x-min.x, max.z-min.z);
     if (b.match.hardpoint) {
       const sector = sectors[b.match.hardpoint.index];
       map.strokeStyle = '#ffd881';
@@ -362,7 +362,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       const x = v => (330-width*scale)/2+(v-dockBounds.left)*scale;
       const z = v => (240-depth*scale)/2+(v-dockBounds.back)*scale;
       c.fillStyle = '#384e54';
-      for (const b of obstacles)
+      for (const b of obstacles) if (b.min.y < 1.8)
         c.fillRect(
           x(b.min.x),
           z(b.min.z),

@@ -776,15 +776,38 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   const shoulder = new THREE.Vector3();
   const rightArmStart = new THREE.Vector3();
   const bodyToModel = new THREE.Matrix4();
-  const reachAxis = new THREE.Vector3();
-  const elbowBend = new THREE.Vector3(), oldBend=new THREE.Vector3();
+  const elbowBend = new THREE.Vector3(), rightBend = new THREE.Vector3();
+  const armAxis = new THREE.Vector3(), palmAxis = new THREE.Vector3();
+  const upper = .34, forearm = .285;
+  // Keep both bones at a fixed length. The palm biases the elbow plane,
+  // while the body-relative pole keeps each arm on its own side.
+  function solveArm(origin, hand, joint, pole, side) {
+    armAxis.subVectors(hand.root.position,origin);
+    const reach=armAxis.length();
+    if (reach < 1e-6) armAxis.set(0,0,-1);
+    else armAxis.divideScalar(reach);
+    const span=THREE.MathUtils.clamp(reach,.14,upper+forearm-.004);
+    origin.addScaledVector(armAxis,reach-span);
+    palmAxis.copy(hand.palmHeel).normalize().applyQuaternion(hand.root.quaternion);
+    pole.set(side*.55,-.8,.27).transformDirection(bodyToModel).addScaledVector(palmAxis,-.65);
+    pole.addScaledVector(armAxis,-pole.dot(armAxis));
+    if (pole.lengthSq()<1e-5) {
+      pole.set(side,0,0).transformDirection(bodyToModel);
+      pole.addScaledVector(armAxis,-pole.dot(armAxis));
+    }
+    pole.normalize();
+    const along=(upper*upper-forearm*forearm+span*span)/(2*span);
+    joint.copy(origin).addScaledVector(armAxis,along)
+      .addScaledVector(pole,Math.sqrt(Math.max(0,upper*upper-along*along)));
+    return Math.max(0,reach-span);
+  }
   const anchors = {
     triggerGrip: right.root.position.clone(),
     supportGrip: left.wrist.clone(),
     magazine: new THREE.Vector3(-.058, -.17, -.091).multiply(housing.scale).add(housing.position),
     optic: sightCenter,
     muzzle: new THREE.Vector3(0, .026, -.635).multiply(housing.scale).add(housing.position),
-    shoulder: new THREE.Vector3(-.28, -.56, .16),
+    shoulder: new THREE.Vector3(-.21, -.29, .06),
     chargingHandle: new THREE.Vector3(-.078, .099, -.162).multiply(housing.scale).add(housing.position),
   };
   // A grenade carried in the support hand. The three bodies share the throw animation;
@@ -1288,9 +1311,8 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       right.root.position.lerp(boltGrip,grip);
       right.root.quaternion.slerp(boltHandRotation,grip);
     }
-    rightArmStart.set(.27, -.39, -.20).applyMatrix4(bodyToModel);
-    rightElbow.set(.32, -.53, -.22).applyMatrix4(bodyToModel);
-    sleeveStart.set(.38, -.60, -.16).applyMatrix4(bodyToModel);
+    rightArmStart.set(.21, -.27, .06).applyMatrix4(bodyToModel);
+    sleeveStart.set(.21, -.24, .11).applyMatrix4(bodyToModel);
     if (gatlingActive) {
       // Carrying arm comes horizontally from the screen edge, not up from
       // the rifle shoulder/elbow pose. All points are local to this gun.
@@ -1298,22 +1320,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       rightElbow.copy(right.root.position).add(new THREE.Vector3(.28, -.015, .07));
       sleeveStart.copy(rightArmStart).add(new THREE.Vector3(.12, -.025, .04));
     }
-    poseRightSleeve(rightArmStart, rightElbow, right.root.position, right.root.quaternion, sleeveStart);
-    reachAxis.subVectors(desiredWrist, shoulder);
-    const length = reachAxis.length();
-    reachAxis.multiplyScalar(1 / Math.max(.001, length));
-    const upper = .48, forearm = .44;
-    const distance = THREE.MathUtils.clamp(length, .05, upper + forearm - .002);
-    // Let the shoulder follow the last few centimeters of a fully extended reach.
-    shoulder.addScaledVector(reachAxis, length - distance);
-    left.root.position.copy(shoulder).addScaledVector(reachAxis, distance);
-    const along = (upper * upper - forearm * forearm + distance * distance) / (2 * distance);
-    oldBend.copy(elbowBend);
-    elbowBend.set(-.70, -.45, .15).transformDirection(bodyToModel);
-    if(oldBend.lengthSq()>.5)elbowBend.lerp(oldBend,.75);
-    elbowBend.addScaledVector(reachAxis, -elbowBend.dot(reachAxis)).normalize();
-    elbow.copy(shoulder).addScaledVector(reachAxis, along)
-      .addScaledVector(elbowBend, Math.sqrt(Math.max(0, upper * upper - along * along)));
+    left.root.position.copy(desiredWrist);
 
     // The support palm and finger arc are modeled around the actual handguard.
     handRotation.copy(supportRotation).slerp(magazineRotation, Math.min(1, onMag));
@@ -1357,9 +1364,11 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     }
     rig.oldMagazine = oldMagazine;
     rig.spareMagazine = spareMag.visible;
+    if (!gatlingActive) solveArm(rightArmStart,right,rightElbow,rightBend,1);
+    poseRightSleeve(rightArmStart,rightElbow,right.root.position,right.root.quaternion,sleeveStart,time,right.palmHeel);
+    rig.shoulderCompensation=solveArm(shoulder,left,elbow,elbowBend,-1);
     poseLeftSleeve(shoulder, elbow, left.root.position, left.root.quaternion,
-      sleeveStart.set(-.36, -.60, -.16).applyMatrix4(bodyToModel), time);
-    rig.shoulderCompensation=Math.max(0,length-distance);
+      sleeveStart.set(-.21, -.24, .11).applyMatrix4(bodyToModel), time, left.palmHeel);
     rig.wristAngleJump=previousWrist.angleTo(left.root.quaternion);
     previousWrist.copy(left.root.quaternion);
     palmProbe.copy(left.palmPoint).applyQuaternion(left.root.quaternion).add(left.root.position);

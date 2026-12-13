@@ -3,10 +3,10 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // A single opaque atlas draw replaces individual shutter slats, window bars and
 // louvres. All panels are baked to world coordinates once during dock loading.
-export function createDockDetailAtlas(renderer) {
+export function createDockDetailAtlas(renderer,isDay) {
   const canvas=document.createElement('canvas');canvas.width=canvas.height=2048;
   const ctx=canvas.getContext('2d'),tile=512,geometries=[];
-  const tiles={shutter:0,window:1,door:2,vent:3,terminal:4,bay:5,power:6,notice:7,brick:8,cargo:9,coils:10,office:11};
+  const tiles={shutter:0,window:1,door:2,vent:3,terminal:4,bay:5,power:6,notice:7,brick:8,cargo:9,coils:10,office:11,service:12,rating:13,warning:14,display:15};
   function text(value,x,y,size=30,color='#d5d3bb') {ctx.fillStyle=color;ctx.font=`bold ${size}px sans-serif`;ctx.fillText(value,x,y);}
   function stripes(x,y,w,h) {
     ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle='#c5a24c';ctx.fillRect(x,y,w,h);
@@ -45,6 +45,37 @@ export function createDockDetailAtlas(renderer) {
       text(kind==='office'?'OPERATIONS':kind==='bay'?'KEEP CLEAR':'CARGO TERMINAL',48,73,22);
       text(kind==='office'?'VHF 16 / 24h':kind==='bay'?'FORKLIFT AREA':'NQ / DOCK 04',48,97,18);
       stripes(47,108,418,9);ctx.restore();
+    } else if(kind==='service') {
+      ctx.fillStyle='#18343c';ctx.fillRect(0,0,512,512);
+      stripes(0,0,66,512);stripes(446,0,66,512);
+      ctx.save();ctx.scale(1,5);
+      text('SERVICE BAY',89,54,45);
+      text('WEST QUAY   /   02',91,84,21,'#e4b356');
+      ctx.restore();
+    } else if(kind==='display') {
+      ctx.save();ctx.scale(1,1.77);
+      ctx.fillStyle='#09222e';ctx.fillRect(0,0,512,290);
+      ctx.fillStyle='#1b4d5d';ctx.fillRect(0,0,512,42);
+      text('NORTH QUAY    /    BERTH LOG',12,28,19,'#badde2');
+      for(let i=0;i<7;i++){
+        const y=71+30*i;
+        ctx.fillStyle='#123140';ctx.fillRect(0,y-18,510,24);
+        text('0'+(i+1)+'     NQ '+(917+i*29)+'      '+(10+i)+':30',14,y,16,'#98b9c7');
+        text(i%3?'DOCKED':'INBOUND',380,y,15,i%3?'#7cdcc5':'#efbc65');
+      }
+      ctx.restore();
+    } else if(kind==='rating') {
+      ctx.fillStyle='#263236';ctx.fillRect(0,0,512,512);
+      ctx.strokeStyle='#abae9b';ctx.lineWidth=5;ctx.strokeRect(7,7,498,498);
+      text('22G1   /   ISO',28,62,48);
+      for(const [i,line] of ['MAX GROSS    30 480 KG','TARE          2 230 KG','PAYLOAD      28 250 KG','CAPACITY       33.2 M³'].entries()){
+        ctx.font='bold 33px monospace';ctx.fillText(line,27,133+i*63);
+      }
+      stripes(25,366,462,29);text('CSC  /  APPROVED',29,473,41);
+    } else if(kind==='warning') {
+      ctx.fillStyle='#d6ab46';ctx.fillRect(0,0,512,512);border();
+      text('CAUTION',44,129,86,'#282924');text('2.6 m',64,302,134,'#282924');
+      stripes(22,362,468,119);
     } else if(kind==='power') {
       ctx.fillStyle='#6b7972';ctx.fillRect(0,0,512,512);ctx.strokeStyle='#384a43';ctx.lineWidth=6;ctx.strokeRect(20,20,472,472);
       ctx.fillStyle='#d8bb56';ctx.beginPath();ctx.moveTo(256,80);ctx.lineTo(383,297);ctx.lineTo(129,297);ctx.closePath();ctx.fill();
@@ -67,12 +98,33 @@ export function createDockDetailAtlas(renderer) {
   }
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   const material=new THREE.MeshStandardMaterial({map,roughness:.86,metalness:.12});
+  // The first two atlas cells contain shutters and glazing. Keep the frame
+  // matte and only light the panes, with a different occupancy per window.
+  material.onBeforeCompile = shader => {
+    shader.uniforms.nightShift={value:isDay ? 0 : 1};
+    shader.vertexShader='attribute float room; varying float roomId;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nroomId=room;');
+    shader.fragmentShader='varying float roomId; uniform float nightShift;\n'+shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `
+        #include <roughnessmap_fragment>
+        vec2 tileUV=vMapUv*4.;
+        float displayMask=step(3.,tileUV.x)*(1.-step(1.,tileUV.y));
+        totalEmissiveRadiance+=diffuseColor.rgb*displayMask*1.16;
+        float glassMask=step(3.,tileUV.y)*step(1.,tileUV.x)*(1.-step(2.,tileUV.x))
+          *smoothstep(.043,.095,diffuseColor.g);
+        float shutterMask=step(3.,tileUV.y)*(1.-step(1.,tileUV.x));
+        roughnessFactor=mix(roughnessFactor-.32*shutterMask,.16,glassMask);
+        float occupied=step(.48,fract(sin(roomId+floor(tileUV.x*4.)*13.73)*412.3));
+        totalEmissiveRadiance+=vec3(1.,.69,.38)*nightShift*occupied*glassMask*.38;
+      `);
+  };
   const pose=new THREE.Matrix4(),local=new THREE.Matrix4(),rotation=new THREE.Quaternion(),scale=new THREE.Vector3(),position=new THREE.Vector3();
   return {
     panel(root,kind,x,y,z,w,h,angle=0) {
       root.updateWorldMatrix(true,false);
       const g=new THREE.PlaneGeometry(w,h),uv=g.getAttribute('uv'),index=tiles[kind];
       if(index===undefined)throw Error('Unknown dock detail tile: '+kind);
+      g.setAttribute('room',new THREE.Float32BufferAttribute(new Float32Array(4).fill(geometries.length),1));
       const col=index%4,row=Math.floor(index/4),inset=2/2048;
       for(let i=0;i<uv.count;i++)uv.setXY(i,col/4+inset+uv.getX(i)*(.25-2*inset),1-(row+1)/4+inset+uv.getY(i)*(.25-2*inset));
       rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,angle);position.set(x,y,z);scale.set(1,1,1);
