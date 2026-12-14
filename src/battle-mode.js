@@ -557,7 +557,7 @@ export function createBattleMode({
       return typeof lastClip === 'function' ? lastClip() : lastClip;
     },
     getScoreboard: () => getScoreboard(match),
-    navigationDebug:()=>match.actors.filter(a=>a.id && a.alive).map(a=>({id:a.id,goal:a.goal,reason:a.routeReason,path:a.path,rawPath:a.rawPath,trajectory:a.trajectory,observations:a.observations,personallyVisible:a.personallyVisible,replans:a.replans,blockedFor:a.blockedFor})),
+    navigationDebug:()=>match.actors.filter(a=>a.id && a.alive).map(a=>({id:a.id,style:a.style,duty:a.duty,slot:a.slot,goal:a.goal,reason:a.routeReason,path:a.path,rawPath:a.rawPath,trajectory:a.trajectory,observations:a.observations,personallyVisible:a.personallyVisible,replans:a.replans,blockedFor:a.blockedFor})),
     getMatchState: () => ({
       rule:match.rule,goal:match.goal,limit:match.limit,hardcore:match.hardcore,countdown:match.countdown,
       time: match.time, smokes:match.smokes?.length ?? 0, hardpoint:match.hardpoint && {...match.hardpoint},

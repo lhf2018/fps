@@ -9,6 +9,7 @@ import {
   respawnActor,
 } from '../src/battle-combat.js';
 import { weapons } from '../src/weapons.js';
+import { advance, assignDuties, resetMovement, patrolGoal } from '../src/battle-movement.js';
 import { resetBot, tickBot } from '../src/battle-ai.js';
 import { Vector3 } from 'three';
 import { chooseSpawnPoint } from '../src/battle-spawn.js';
@@ -309,4 +310,64 @@ test('visible actors beyond 40m still receive attenuated hits and nearer cover w
  assert.ok(damageActor(match,red,blue,battleDamage(weapons.carbine,impact.distance,impact.zone),impact.zone,()=>{}));
  assert.ok(red.hp+red.armor<hp+armor);
  assert.equal(intersectSoldier(ray,50,0,0,-65,0,0,impact),false,'wall closer than enemy blocks the shot');
+});
+
+
+function walker(id,x,z) {
+  const a={id,x,z,team:'red',alive:true,path:[],blockedFor:0};
+  resetMovement(a,()=>.5);
+  return a;
+}
+
+test('hardpoint allocates two slots, replaces casualties and counts the human player',()=>{
+  const actors=Array.from({length:6},(_,i)=>walker(i+1,i+1,-6));
+  const match={actors,time:0,hardpoint:{index:0}};
+  assignDuties(match);
+  assert.deepEqual(actors.map(a=>a.duty),['capture','capture','perimeter','perimeter','patrol','roam']);
+  actors[0].alive=false;
+  match.time++;
+  assignDuties(match);
+  assert.equal(actors[2].duty,'capture');
+  actors.push(walker(0,0,-6));
+  match.time++;
+  assignDuties(match);
+  assert.equal(actors.filter(a=>a.alive && a.duty==='capture').length,1);
+});
+
+test('two bots approaching head-on separate before reaching collision distance and pass',()=>{
+  const actors=[walker(1,-3,0),walker(2,3,0)];
+  const world={match:{actors,time:0},open:()=>true};
+  const goals=[[4,0],[-4,0]];
+  let closest=Infinity;
+  for(let i=0;i<180;i++){
+    world.match.time+=1/60;
+    actors.forEach((a,j)=>{
+      const {x,z}=a;
+      advance(a,world,1/60,goals[j],2);
+      a.vx=(a.x-x)*60;
+      a.vz=(a.z-z)*60;
+    });
+    closest=Math.min(closest,Math.hypot(actors[0].x-actors[1].x,actors[0].z-actors[1].z));
+  }
+  assert.ok(closest>.9);
+  assert.ok(actors[0].x>1 && actors[1].x< -1);
+});
+
+test('a blocked route re-plans and then chooses a different destination',()=>{
+  const a=walker(1,0,0),next=[1,0];
+  const world={match:{time:0,actors:[a]},random:()=>.5,open:(_,x,z)=>Math.hypot(x,z)>3};
+  for(let i=0;i<121;i++){
+    world.match.time+=1/60;
+    advance(a,world,1/60,next,2);
+    if(i===65) assert.equal(a.rerouted,true);
+  }
+  assert.ok(a.detour && a.avoid.until>world.match.time);
+  assert.ok(Math.hypot(a.detour.goal.x,a.detour.goal.z)>3);
+});
+
+test('patrol selection respects other bots reserved destinations',()=>{
+  const a=walker(1,0,0),b=walker(6,0,0);
+  const world={match:{time:0,actors:[a,b]},open:()=>true,random:()=>.5};
+  a.goal=patrolGoal(a,world);
+  assert.notDeepEqual(patrolGoal(b,world),a.goal);
 });

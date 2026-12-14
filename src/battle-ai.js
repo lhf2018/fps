@@ -1,4 +1,4 @@
-import {sectors} from './hardpoint.js';
+import { advance, assignDuties, objectiveGoal, patrolGoal, resetMovement } from './battle-movement.js';
 import { reactionWeight } from './hit-reactions.js';
 import { readySpring, strideLength } from './frontline-motion.js';
 import * as THREE from 'three';
@@ -7,6 +7,7 @@ import { weapons } from './weapons.js';
 const aimRay = new THREE.Ray();
 const aimAt = new THREE.Vector3();
 export function resetBot(bot, time, random) {
+  resetMovement(bot,random);
   Object.assign(bot, {
     path: [], goal:null, replans:0, blockedFor:0, trajectory:[], observations:[],
     role: bot.weapon === 'l96' ? 'sniper' : ['entry', 'anchor', 'flank', 'support'][bot.id % 4],
@@ -58,7 +59,8 @@ export function tickBot(bot, world, dt) {
     return Math.hypot(x - bot.x, z - bot.z) < (target.noiseRadius ?? 0);
   };
   if (t >= bot.nextPlan) {
-    bot.nextPlan = t + 0.7 + random() * 0.5;
+    assignDuties(match);
+    bot.nextPlan = t + .32 + random() * .24;
     let best = Infinity,
       enemy = null,
       sight = false;
@@ -86,6 +88,7 @@ export function tickBot(bot, world, dt) {
     const eastPatrol = bot.x > 24 || (match.actors.length > 12 && bot.id % 4 === 3);
     const lane = eastPatrol ? 38 : bot.role === 'flank' ? ((bot.id % 2) ? 15 : -15) : ((bot.id % 3) - 1) * 9;
     let goal = { x: lane, z: bot.role === 'sniper' ? (bot.team === 'blue' ? -6 : -22) : -12 };
+    bot.personallyVisible=sight;
     if(enemy){
       const heard = !sight && hear(bot, enemy);
       const precision = sight ? 0 : heard ? 2.4 : 1.8;
@@ -95,7 +98,7 @@ export function tickBot(bot, world, dt) {
       bot.observations.push({source:sight?'vision':heard?'sound':'recon',time:t,precision,x:mx,z:mz});
       if(bot.observations.length>12)bot.observations.shift();
       if(sight)bot.lastSeen=t;
-      bot.teamKnownAt=t;bot.personallyVisible=sight;
+      bot.teamKnownAt=t;
     }
     bot.cover=null;
     const engage = bot.weapon === 'shotgun' || bot.weapon === 'doublebarrel' ? 11
@@ -106,9 +109,7 @@ export function tickBot(bot, world, dt) {
       if(bot.memory && t-bot.lastSeen<3.2){
         bot.phase='seek';
         goal=bot.memory;
-      }else if(Math.abs(bot.z+12)<6){
-        goal={x:eastPatrol ? 36 : lane*.7,z:bot.team==='blue'?-22:-4};
-      }
+      } else if (!match.hardpoint || bot.duty==='patrol') goal=patrolGoal(bot,world);
     }
     else if (t - bot.hurtAt < 1.8 || (bot.hp < 35 && sight)) {
       bot.phase = bot.hp < 35 ? 'retreat' : 'take-cover';
@@ -127,9 +128,15 @@ export function tickBot(bot, world, dt) {
       bot.phase='engage';
       const dx=bot.memory.x-bot.x,dz=bot.memory.z-bot.z,len=Math.max(.01,Math.hypot(dx,dz));
       const offset=bot.strafeSide*(1.2+random()*1.6);
-      const candidate={x:bot.x+dz/len*offset,z:bot.z-dx/len*offset};
-      goal=open(bot,candidate.x,candidate.z) && visible(candidate,enemy)?candidate:bot;
-      if(!world.corridor?.(bot,candidate))bot.strafeSide*=-1;
+      goal=bot;
+      for (const scale of [1,-1,.5,-.5]) {
+        const candidate={x:bot.x+dz/len*offset*scale,z:bot.z-dx/len*offset*scale};
+        if (open(bot,candidate.x,candidate.z) && (world.corridor?.(bot,candidate)??true) && visible(candidate,enemy)) {
+          goal=candidate;
+          if (scale<0) bot.strafeSide*=-1;
+          break;
+        }
+      }
     }
     else {
       bot.phase = bot.id % 3 && Math.abs(enemy.z-bot.z)>10 ? 'flank' : 'seek';
@@ -139,25 +146,37 @@ export function tickBot(bot, world, dt) {
           : bot.memory;
     }
     if (match.hardpoint && bot.phase !== 'retreat' && bot.phase !== 'take-cover') {
-      const sector = sectors[match.hardpoint.index];
-      const angle = bot.id * 2.39996;
-      const spot = {x:sector.x + 2*Math.cos(angle), z:sector.z + 2*Math.sin(angle)};
-      if (Math.hypot(bot.x-sector.x, bot.z-sector.z) > 3 || !sight) {
-        goal = Math.hypot(bot.x-spot.x,bot.z-spot.z)<.9 ? bot : spot;
-        if (!sight) bot.phase = 'objective';
-      } else if (Math.hypot(goal.x-sector.x,goal.z-sector.z)>3) goal = bot;
+      goal=objectiveGoal(bot,world,goal,sight);
     }
-    const changed=!bot.goal || Math.hypot(goal.x-bot.goal.x,goal.z-bot.goal.z)>2;
-    const next=bot.path[0];
-    if(goal===bot)bot.path=[];
-    else if(changed || !next || bot.blockedFor>1.5){
-      bot.goal={x:goal.x,z:goal.z};bot.routeReason=changed?'goal-changed':!next?'route-complete':'no-progress';
-      bot.path=route(bot,goal).slice(1);bot.rawPath=bot.path.map(p=>[...p]);bot.replans++;bot.blockedFor=0;
+    if (bot.detour && (t>=bot.detour.until || Math.hypot(bot.detour.goal.x-bot.x,bot.detour.goal.z-bot.z)<1)) bot.detour=null;
+    if (bot.detour) goal=bot.detour.goal;
+    const changed=!bot.goal || Math.hypot(goal.x-bot.goal.x,goal.z-bot.goal.z)>(bot.phase==='engage' ? .9 : 2);
+    if (goal===bot) {
+      bot.path=[];
+      bot.goal=null;
+      bot.stalled=bot.blockedFor=0;
+      bot.rerouted=false;
+    } else if (changed || !bot.path.length || (bot.rerouted && bot.blockedFor>=1)) {
+      bot.goal={x:goal.x,z:goal.z};
+      bot.routeReason=bot.detour?'detour':bot.rerouted?'no-progress':changed?'goal-changed':'route-complete';
+      bot.path=route(bot,goal).slice(1);
+      bot.rawPath=bot.path.map(p=>[...p]);
+      bot.replans++;
+      bot.blockedFor=0;
+      if (!bot.path.length && goal===bot.patrol) bot.patrol=null;
     }
+  }
+  // Respect the collision grid but skip redundant staircase corners on clear runs.
+  if (world.corridor && bot.path.length>1 && bot.shortcutFrom!==bot.path[0]) {
+    for (let i=Math.min(6,bot.path.length-1);i>0;i--) {
+      const [x,z]=bot.path[i];
+      if (world.corridor(bot,{x,z})) { bot.path.splice(0,i); break; }
+    }
+    bot.shortcutFrom=bot.path[0];
   }
   const next = bot.path[0];
   const oldX=bot.x,oldZ=bot.z;
-  let moving = 0;
+
   if (next && t >= bot.downUntil) {
     const dx = next[0] - bot.x,
       dz = next[1] - bot.z,
@@ -167,27 +186,12 @@ export function tickBot(bot, world, dt) {
     const corner=following ? Math.abs(Math.atan2(following[0]-next[0],following[1]-next[1])-Math.atan2(dx,dz)) : 0;
     const cornerSpeed=corner>.7 && d<1.5 ? .55 : 1;
     const roleSpeed = bot.role === 'entry' ? 1.12 : bot.role === 'anchor' ? .84 : bot.role === 'sniper' ? .72 : bot.role === 'support' ? .92 : 1;
-    const scale = Math.min(1, (dt * cornerSpeed * strideFactor * roleSpeed * (bot.phase==='engage'?1.75:3.1)) / Math.max(0.001, d));
-    const x = bot.x + dx * scale,
-      z = bot.z + dz * scale;
-    if (open(bot, x, z)) {
-      bot.x = x;
-      bot.z = z;
-      moving = 1;
-    } else if(bot.blockedFor>.55) {
-      const side = bot.id % 2 ? 1 : -1;
-      const slideX = bot.x - dz * scale * side,
-        slideZ = bot.z + dx * scale * side;
-      if (open(bot, slideX, slideZ)) {
-        bot.x = slideX;
-        bot.z = slideZ;
-        moving = 1;
-      }
-    }
-    bot.blockedFor=moving?0:bot.blockedFor+dt;
-    if (scale === 1 && moving) bot.path.shift();
-    bot.turnGoal = Math.atan2(-dx, -dz);
+    const tempo=bot.phase==='engage'?1.75:3.1*(1+.12*Math.sin(t*1.6+bot.id));
+    advance(bot,world,dt,next,tempo*bot.pace*cornerSpeed*strideFactor*roleSpeed);
+    if (d>.09) bot.turnGoal = Math.atan2(-dx, -dz);
   }
+  bot.vx=(bot.x-oldX)/dt;
+  bot.vz=(bot.z-oldZ)/dt;
   const enemy = bot.target;
   if (bot.grenades > 0 && t >= bot.grenadeReady && enemy?.alive && !bot.personallyVisible && bot.memory) {
     const lobDistance = Math.hypot(bot.memory.x - bot.x, bot.memory.z - bot.z);
@@ -202,7 +206,9 @@ export function tickBot(bot, world, dt) {
     // Idle sentries sweep their arc instead of staring at a fixed heading.
     bot.turnGoal += Math.sin(t * .7 + bot.id * 2.3) * dt * 1.15;
   }
-  const turn=Math.atan2(Math.sin(bot.turnGoal-bot.yaw),Math.cos(bot.turnGoal-bot.yaw));
+  const glance=!enemy && next ? Math.sin(t*1.9+bot.id)*(bot.style==='careful' ? .38 : .18) : 0;
+  const desired=bot.turnGoal+glance-bot.yaw;
+  const turn=Math.atan2(Math.sin(desired),Math.cos(desired));
   bot.yaw+=THREE.MathUtils.clamp(turn,-dt*5.8,dt*5.8);
   const peeking = bot.phase !== 'take-cover' || bot.peekOut;
   if (enemy?.alive && Math.abs(turn)<.22 && t >= bot.nextFire && (bot.phase === 'engage' || (bot.phase === 'take-cover' && peeking)) && visible(bot, enemy)) {
