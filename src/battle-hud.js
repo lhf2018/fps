@@ -1,3 +1,4 @@
+import {sites, spectator, objective as nearby, orders} from './demolition.js';
 import {sectors,radius,rotationSeconds} from './hardpoint.js';
 import { dockBounds } from './dock-scene.js';
 import {callSign} from './call-signs.js';
@@ -10,13 +11,53 @@ import {createKillFeedback} from './kill-feedback.js';
 const clock = (t) => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 const throwableNames = { frag: '高爆手雷', smoke: '烟雾弹', flash: '闪光弹' };
 const weaponName = id => weapons[id]?.label ?? throwableNames[id] ?? id ?? '未知武器';
-export function createBattleHud(obstacles, playSound, clearInput, feedback = null) {
+export function createBattleHud(obstacles, playSound, clearInput, feedback = null, binds={interact:'KeyE'}) {
   const range = document.querySelector('#range');
   const hud = document.createElement('section');
   hud.id = 'battle-hud';
   hud.hidden = true;
   hud.innerHTML =
     '<div class="battle-score"><span class="team blue"><small>蓝队</small><b>0</b></span><span class="match-clock"><small>团队竞技</small><time>8:00</time></span><span class="team red"><strong>0</strong><small>红队</small></span></div><div class="battle-compass" aria-hidden="true"><div class="compass-strip"></div><span class="compass-mark"></span></div><div class="battle-status"><span>击杀 <b></b></span><span>死亡 <b></b></span><span>助攻 <b></b></span><em></em></div><div class="battle-feed"></div><div class="battle-callout" hidden></div><div class="battle-countdown" hidden></div><section class="battle-board" hidden><h2>团队计分板</h2><div class="board-columns"></div></section><div class="battle-pickup" hidden></div>';
+  const briefing=document.createElement('div');
+  briefing.className='demolition-info';
+  briefing.hidden=true;
+  briefing.innerHTML='<b></b><span></span><progress max="1"></progress>';
+  hud.append(briefing);
+  const [status,hint,taskProgress]=briefing.children;
+  let lastBeep;
+  function updateRound(m) {
+    const d=m.demolition;
+    briefing.hidden=!d;
+    if (!d) return;
+    const me=m.actors[0], watch=spectator(m);
+    const living=team=>m.actors.filter(a=>a.team===team && a.alive).length;
+    const side=d.attack==='blue'?'进攻':'防守';
+    const left=Math.ceil(d.remaining);
+    const action=d.action?.id===0?d.action:null;
+    const task=d.planted?'拆除':'安装';
+    const carrier=m.actors[d.carrier];
+    status.textContent='蓝 '+living('blue')+'　·　'+(d.planted?d.planted.code+' 点已安装':side+'方 · 先胜 4 局')+'　·　红 '+living('red');
+    briefing.dataset.state=d.winner?(d.winner==='blue'?'win':'loss'):d.planted?'alert':'';
+    taskProgress.hidden=!action;
+    if (action) taskProgress.value=action.elapsed/action.total;
+    if (d.winner) {
+      status.textContent=(d.winner==='blue'?'回合胜利':'回合失败')+'　'+d.reason;
+      hint.textContent='MVP　'+d.mvp+'　·　'+Math.ceil(d.pause)+' s';
+    } else if (!me.alive) {
+      hint.textContent=watch?'观战 '+watch.name+' · '+Math.ceil(watch.hp)+' HP · 左右键切换 · 按住空格加速':'等待回合结束 · 按住空格加速';
+    } else if (d.menu) {
+      hint.textContent='1 前往 A　2 前往 B　3 跟随我\n4 原地防守　5 请求支援　6 自由行动';
+    } else if (m.countdown>0) {
+      hint.textContent=(d.round===4?'攻守互换 · ':'')+'B 切换主武器 · '+(weapons[me.weapon]?.label??'空手')+'　Z 指挥';
+    } else if (nearby(m,me)) {
+      hint.textContent=action?'正在'+task+' · '+(action.total-action.elapsed).toFixed(1)+'s':'按住 '+binds.interact.replace('Key','')+' '+task;
+    } else {
+      const mission=d.planted?(side==='进攻'?'守住目标':'前往拆除'):side==='防守'?'守卫 A / B':d.dropped?'拾取掉落的任务包':carrier===me?'携包前往 A / B':carrier.name+' 携包';
+      hint.textContent=(living('blue')===1?'最后一人 · ':'')+mission+'　|　Z '+(d.order?orders[d.order]:'指挥');
+    }
+    if (d.planted && !d.winner && left<=10 && lastBeep!==left) playSound('ui-tab',.7);
+    lastBeep=left;
+  }
   let boardSignature;
   const tables = {};
   for (const team of ['blue','red']) {
@@ -94,7 +135,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
     calloutTimer = setTimeout(() => { callout.hidden = true; }, 2400);
   }
   function updateRadar(b) {
-    const p = b.player, t = b.match.time;
+    const p = (b.match.demolition && spectator(b.match)) || b.player, t = b.match.time;
     const recon = b.match.reconUntil[p.team] > t;
     radar.classList.toggle('scanning', recon);
     const caption = recon ? '侦察在线 · ' + Math.ceil(b.match.reconUntil[p.team] - t) + 's' : '战术雷达';
@@ -107,6 +148,20 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
     map.translate(-p.x, -p.z);
     map.fillStyle = '#7e9498';
     for (const {min, max} of obstacles) if (min.y < 1.8) map.fillRect(min.x, min.z, max.x-min.x, max.z-min.z);
+    if (b.match.demolition) {
+      const d=b.match.demolition;
+      for (const s of [...sites,...(d.attack==='blue' && d.dropped?[d.dropped]:[])]) {
+        map.save();
+        const dx=s.x-p.x,dz=s.z-p.z;
+        const factor=Math.min(1,19/Math.max(.1,Math.hypot(dx,dz)));
+        map.translate(p.x+factor*dx,p.z+factor*dz);
+        map.rotate(-p.yaw);
+        map.fillStyle=s.code==='B'?'#56e3df':'#ffae48';
+        map.font='bold 4px Arial';
+        map.fillText(s.code||'◆',-1.5,1.5);
+        map.restore();
+      }
+    }
     if (b.match.hardpoint) {
       const sector = sectors[b.match.hardpoint.index];
       map.strokeStyle = '#ffd881';
@@ -558,7 +613,8 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       } else if (!countdownEl.hidden) {
         countdownEl.hidden = true;
       }
-      if (time < nextUpdate) return;
+      if (time < nextUpdate && !b.match.demolition?.winner && !countdown && !b.match.demolition?.action) return;
+      updateRound(b.match);
       nextUpdate = time + 0.1;
       const p = b.player,
         s = p.stats;
@@ -576,8 +632,8 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       } else if (!pickupEl.hidden) {
         pickupEl.hidden = true;
       }
-      label('.match-clock small',(b.match.hardpoint?'热点 · '+goal+' 分':goal===null?'限时赛':goal+' 杀获胜')+(b.match.hardcore?' · 真实':''));
-      label('time',clock(limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
+      label('.match-clock small',b.match.demolition?'第 '+b.match.demolition.round+' 回合':(b.match.hardpoint?'热点 · '+goal+' 分':goal===null?'限时赛':goal+' 杀获胜')+(b.match.hardcore?' · 真实':''));
+      label('time',clock(b.match.demolition?Math.ceil(b.match.demolition.remaining):limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
       const hp=Math.ceil(p.hp);
       const armor=Math.ceil(p.armor);
       label('.battle-health label:first-child b',String(hp));
@@ -637,7 +693,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       report.querySelector('p').textContent='个人排名　'+rank+' / '+rows.length+'　｜　'+rows.length+' 名干员';
       const metrics=report.querySelector('.report-metrics');
       metrics.replaceChildren();
-      for(const [name,value] of [['击杀',p.kills],['死亡',p.deaths],['助攻',p.assists],['K/D',p.kd.toFixed(2)],['得分',p.score],['命中率',(p.accuracy*100).toFixed(1)+'%'],['伤害',Math.round(p.damage)],['爆头',p.headshots],['最长连杀',p.bestStreak],['复活',p.respawns],...(m.hardpoint?[['控制时间',Math.floor(p.holdSeconds)+' 秒']]:[])]){
+      for(const [name,value] of [['击杀',p.kills],['死亡',p.deaths],['助攻',p.assists],['K/D',p.kd.toFixed(2)],['得分',p.score],['命中率',(p.accuracy*100).toFixed(1)+'%'],['伤害',Math.round(p.damage)],['爆头',p.headshots],['最长连杀',p.bestStreak],...(m.demolition?[['安装',b.player.stats.plants||0],['拆除',b.player.stats.defuses||0],['回合 MVP',b.player.stats.mvps||0]]:[['复活',p.respawns]]),...(m.hardpoint?[['控制时间',Math.floor(p.holdSeconds)+' 秒']]:[])]){
         const tile=document.createElement('div'),label=document.createElement('small'),number=document.createElement('b');
         label.textContent=name;number.textContent=value;tile.append(label,number);metrics.append(tile);
       }

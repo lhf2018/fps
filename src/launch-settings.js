@@ -8,7 +8,7 @@ const numeric = (min, max, step) => Array.from(
 );
 
 const values = {
-  battleType: ['tdm', 'hardpoint'],
+  battleType: ['tdm', 'hardpoint', 'demolition'],
   battleGoal: [...new Set(Object.values(battleGoals).flat().map((option) => option.value))],
   battleTime: battleTimes.map((option) => option.value),
   battleSize: battleTeamSizes.map(String),

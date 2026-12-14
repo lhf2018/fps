@@ -1,6 +1,50 @@
+import {sites} from './demolition.js';
 import * as THREE from 'three';
 import { createMissionProps } from './mission-visuals.js';
-export function createBattleMap(root, concrete) {
+
+function createMarkers(root) {
+  for (const site of sites) {
+    const color=site.code==='A'?'#ffae48':'#56e3df';
+    const circle=new THREE.Mesh(new THREE.RingGeometry(3.08,3.2,80),
+      new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));
+    circle.rotation.x=-Math.PI/2;
+    circle.position.set(site.x,.048,site.z);
+    root.add(circle);
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=256;
+    const ctx=canvas.getContext('2d');
+    ctx.translate(128,128);
+    ctx.rotate(Math.PI/4);
+    ctx.fillStyle='#0d1c25';
+    ctx.fillRect(-84,-84,168,168);
+    ctx.strokeStyle=color;
+    ctx.lineWidth=9;
+    ctx.strokeRect(-80,-80,160,160);
+    ctx.rotate(-Math.PI/4);
+    ctx.fillStyle=color;
+    ctx.font='900 126px Arial';
+    ctx.textAlign='center';
+    ctx.fillText(site.code,0,44);
+    const map=new THREE.CanvasTexture(canvas);
+    map.colorSpace=THREE.SRGBColorSpace;
+    const marker=new THREE.Sprite(new THREE.SpriteMaterial({map,depthTest:false,depthWrite:false,fog:false}));
+    marker.scale.set(1.65,1.65,1);
+    marker.position.set(site.x,3.7,site.z);
+    marker.renderOrder=50;
+    root.add(marker);
+  }
+  const token=new THREE.Mesh(new THREE.BoxGeometry(.52,.28,.38),new THREE.MeshBasicMaterial({color:0xffc458}));
+  root.add(token);
+  token.visible=false;
+  return (d,t)=>{
+    const point=d.planted || (d.attack==='blue' && d.dropped);
+    token.visible=!!point && !d.winner;
+    if (!point) return;
+    token.position.set(point.x,.28+.06*Math.sin(4*t),point.z);
+    token.material.color.set(d.planted?0xff4535:0xffc458);
+  };
+}
+export function createBattleMap(root, concrete, demolition) {
   const { cover } = createMissionProps(concrete);
   const shadowMap=document.createElement('canvas');
   shadowMap.width=192;shadowMap.height=96;
@@ -13,7 +57,11 @@ export function createBattleMap(root, concrete) {
     polygonOffset:true,polygonOffsetFactor:-1,
   });
   const shadowPlane=new THREE.PlaneGeometry(3.65,1.7);
-  const covers = [
+  const layout = demolition ? [
+    [-6,1,1.5],[5,1,1.6],[-4,-9,1.8],[3,-15,1.7],
+    [-9,-16,1.5],[-13,-7,1.2],[8,-20,1.6],[12,-29,1.3],
+    [-4,-26,1.3],[2,-24,1.8],
+  ] : [
     [-5, 3, 1.8],
     [4, 2, 1.8],
     [-6, -28, 1.8],
@@ -22,7 +70,8 @@ export function createBattleMap(root, concrete) {
     [-9, -9, 1],
     [8, -17, 1],
     [-3, -19, 1.4],
-  ].map(([x, z, height]) => {
+  ];
+  const covers = layout.map(([x, z, height]) => {
     const mesh = cover();
     mesh.scale.y = height;
     mesh.position.set(x, 0, z);
@@ -39,6 +88,7 @@ export function createBattleMap(root, concrete) {
   });
   return {
     covers,
+    updateObjective: demolition ? createMarkers(root) : null,
     points(team, route, obstacles, teamSize) {
       const points = [];
       const xs = [0, -4, 4, -8, 8, -12, 12, -16, 16];

@@ -7,10 +7,11 @@ import {createRenderDiagnostics} from './render-diagnostics.js';
 import {firstPersonFall} from './character-motion.js';
 import {createFrameProfiler} from './performance-profiler.js';
 import {world, firstPerson, weaponLightLayer} from './world-scale.js';
-import {boltProgress, pumpProgress, shotSound, meleeWeapons} from './weapons.js';
+import {boltProgress, pumpProgress, shotSound, meleeWeapons, primaryWeapons} from './weapons.js';
 import { shotMotion } from './frontline-motion.js';
 import {createKillerView} from './battle-killcam.js';
 import {battleTeamSize, describeRule, resolveBattle} from './battle-rules.js';
+import {issueOrder, spectator} from './demolition.js';
 import {createBattleMode} from './battle-mode.js';
 import {createBattleHud} from './battle-hud.js';
 import {createKillFeedback} from './kill-feedback.js';
@@ -130,8 +131,9 @@ export async function startGame(settings, progress) {
   const cheat = readCheatSettings(settings);
   const binds = readKeybinds();
   const battleSpec = resolveBattle(settings.get('battleType'), settings.get('battleGoal'), settings.get('battleTime'));
+  const demolition=battleSpec.type==='demolition';
   battleSpec.hardcore = settings.get('rules') === 'hardcore';
-  const missionTitle = selectedMode === 'battle' ? (battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
+  const missionTitle = selectedMode === 'battle' ? (demolition ? '休闲爆破' : battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
   await progress(12, '正在初始化 3D 渲染');
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   // ACES keeps the filmic shoulder; the vivid look switches to the Neutral curve, which
@@ -461,7 +463,7 @@ export async function startGame(settings, progress) {
     // The respawn picker lives under the mouse cursor. Holding pointer lock
     // hides it and routes every click to the canvas, which made the cards
     // impossible to choose by mouse.
-    releasePointerForLoadout();
+    if (!demolition) releasePointerForLoadout();
     deathSequence++;
     throwAction = null;
     cancelThrow();
@@ -543,7 +545,7 @@ export async function startGame(settings, progress) {
     renderKillerView = createKillerView(renderer, scene, id => soldiers.createSoldier(viewmodel.worldWeapon(id)), replayGun,mission.makeDrone,selectedMode === 'battle' ? 2*teamSize : 1, weaponLightRig);
   }
   function prepareBattle() {
-    return battle ??= createBattleMode({scene, concrete:dock.concrete, obstacles, route:mission.walkingRoute,
+    return battle ??= createBattleMode({scene, demolition, concrete:dock.concrete, obstacles, route:mission.walkingRoute,
       staticHit, makeSoldier:(weapon, team)=>soldiers.createSoldier(
         weapon === 'shotgun' ? viewmodel.worldWeapon(weapon) : null, team,
       ), worldWeapon: viewmodel.worldWeapon, random:()=>random(), cheat,
@@ -561,6 +563,18 @@ export async function startGame(settings, progress) {
         suppression = Math.min(1, suppression + strength * .55);
       },
       onSpawn(a) {
+        if (demolition) {
+          deathSequence++;
+          deathTransition=null;
+          battleHud.hideDeath();
+          battleHud.close();
+          range.classList.remove('player-falling');
+          clearControls();
+          throwables.clear();
+          slots=[roundPrimary,'pistol',selectedMelee];
+          lookYaw=a.yaw;
+          recoilYaw=0;
+        }
         if (battleHud.respawnWeapon) {
           slots[0] = battleHud.respawnWeapon;
           battleHud.clearLoadout();
@@ -597,7 +611,7 @@ export async function startGame(settings, progress) {
       onEvent(e,clip) {
         if(e.type === 'death' && e.actor === 0){
           playSound('battle-death');
-          battleHud.openLoadout(slots[0] || weaponId);
+          if (!demolition) battleHud.openLoadout(slots[0] || weaponId);
           battleHud.callout('蓝队：玩家阵亡');
           beginDeath(clip, battle.player.hitSide);
         }
@@ -734,6 +748,7 @@ export async function startGame(settings, progress) {
   let score = 0;
   let best = null;
   let trainingChain = 0, trainingLastKill = -Infinity;
+  let roundPrimary=primary;
   let slots = [primary, 'pistol', selectedMelee];
   let slotIndex = 0;
   let weaponId = primary;
@@ -1123,6 +1138,7 @@ let shellsInserted = 0;
   }
   function throwGrenade() {
     if (state !== 'playing' || deathTransition || activeMode !== 'battle' || !weaponId || weapon.melee) return false;
+    if (battle?.match?.demolition && (battle.match.countdown || battle.match.demolition.winner || battle.match.demolition.action?.id===0)) return false;
     if (refilledAt || sprint > .55 || !battle?.player.alive || throwAction) return false;
     const kind = throwableOrder[throwableIndex];
     if (!throwableCounts[kind]) return false;
@@ -1332,6 +1348,7 @@ let shellsInserted = 0;
     takePickup(pickup);
   }
   function meleeSwing(time) {
+    if (activeMode==='battle' && demolition && (battle.match.countdown || battle.match.demolition.action?.id===0)) return false;
     if (time + .01 < nextShot || time + .01 < switchStarted + switchDuration) return false;
     nextShot = time + weapon.interval;
     playSound('melee-swing', .6, 0, 1, true);
@@ -1498,14 +1515,15 @@ let shellsInserted = 0;
     // both render through it, so the glyphs and flashes cannot drift apart.
     combatFeedback ??= createKillFeedback(document.querySelector('#range .hud'));
     combatFeedback.reset();
-    if(mode !== 'training') battleHud ??= createBattleHud(obstacles, playSound, clearControls, combatFeedback);
+    if(mode !== 'training') battleHud ??= createBattleHud(obstacles, playSound, clearControls, combatFeedback, binds);
     battleHud?.reset(mode === 'battle');
     if(mode === 'battle'){
       const arena=prepareBattle();
       obstacles.push(...arena.covers.map(c=>c.bounds));
       shotBoxes.push(...arena.covers);
     }
-    battleSpec.countdown = simulatedInput ? 0 : 3.0;
+    roundPrimary=primary;
+    battleSpec.countdown = simulatedInput ? 0 : demolition ? 10 : 3.0;
     battle?.resetBattle(mode === 'battle',difficulty,battleSpec,teamSize);
     if (battle?.match) battle.match.smokes = throwables.smokes;
     // Soldier and corpse rigs are deliberately left out of the puddle mirror; a 6v6
@@ -1569,7 +1587,7 @@ let shellsInserted = 0;
             : '行动超时';
     settlementKicker.textContent = kicker;
     settlementMode.textContent = activeMode === 'battle'
-      ? (battle.match?.hardpoint ? '热点争夺 · 码头' : '团队竞技 · 码头')
+      ? (demolition ? '休闲爆破 · 港区' : battle.match?.hardpoint ? '热点争夺 · 码头' : '团队竞技 · 码头')
       : activeMode === 'mission' ? '码头撤离 · 单人行动' : '60 秒训练';
     settlementClock.textContent = new Date().toLocaleTimeString('zh-CN', {
       hour12: false, hour: '2-digit', minute: '2-digit',
@@ -1643,7 +1661,7 @@ let shellsInserted = 0;
   function fire(time) {
     if (throwAction) return false;
     if ((activeMode === 'training' && time >= roundLength) || time + .01 < nextShot || time + .01 < switchStarted + switchDuration || refilledAt || sprint > .52) return false;
-    if(activeMode === 'battle' && (!battle.player.alive || battle.match.result || battle.match.countdown > 0)) return false;
+    if(activeMode === 'battle' && (!battle.player.alive || battle.match.result || battle.match.demolition?.winner || battle.match.demolition?.action?.id===0 || battle.match.countdown > 0)) return false;
     if (!weaponId) return false;
     if (weapon.melee) return meleeSwing(time);
     // The M134 cannot fire until its motor has spun the cluster up to speed.
@@ -1898,6 +1916,10 @@ let shellsInserted = 0;
   window.addEventListener('mousedown', event => {
     if (deathTransition || battleHud?.watchingKillcam) return;
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
+    if (activeMode==='battle' && demolition && !battle.player.alive) {
+      battle.match.demolition.watch+=event.button===2?-1:1;
+      return;
+    }
     if (event.button === 2) {
       rightHeld = true;
       if (weaponId === 'l96') cycleSniperScope();
@@ -2141,6 +2163,36 @@ let shellsInserted = 0;
       return;
     }
     if (event.altKey || event.metaKey || (event.ctrlKey && !heldKeys.has(event.code) && event.code !== binds.jump)) return;
+    if (activeMode==='battle' && demolition) {
+      const d=battle.match.demolition;
+      if (!battle.player.alive && event.code==='Space') keys.add(event.code);
+      if (!battle.player.alive || d.winner) return;
+      if (battle.match.countdown>0 && event.code==='KeyB') {
+        if (event.repeat) return;
+        roundPrimary=primaryWeapons[(primaryWeapons.indexOf(roundPrimary)+1)%primaryWeapons.length];
+        battle.player.weapon=slots[0]=weaponId=roundPrimary;
+        slotIndex=0;
+        weapon=weapons[weaponId];
+        pendingWeapon=queuedWeapon=nextWeapon='';
+        pendingSlotTransition=false;
+        switchStarted=boltStarted=-Infinity;
+        refilledAt=reloadProgress=0;
+        ammo=magazines[weaponId]=weapon.capacity;
+        reserves[weaponId]=weapon.reserve;
+        setWeapon(weaponId);
+        updateAmmo();
+        return;
+      }
+      if (event.code==='KeyZ') {
+        if (!event.repeat) d.menu=!d.menu;
+        return;
+      }
+      if (d.menu && /^Digit[1-6]$/.test(event.code)) {
+        issueOrder(battle.match,Number(event.code.slice(-1))%6);
+        return;
+      }
+      if (event.code===binds.interact) keys.add(event.code);
+    }
     if (activeMode === 'battle' && event.code === 'KeyV' && !event.repeat && battle?.clip) battleHud.startKillcam(battle.clip);
     if (heldKeys.has(event.code)) {
       event.preventDefault();
@@ -2311,7 +2363,8 @@ let shellsInserted = 0;
         finish();
         return;
       }
-      if(activeMode==='battle' && (!battle.player.alive || battleHud.watchingKillcam)){
+      if(activeMode==='battle' && (!battle.player.alive || battleHud.watchingKillcam || battle.match.demolition?.winner)){
+        if (battle.match.demolition && !battle.match.demolition.winner) throwables.update(dt);
         const outcome=battle.tickBattle(dt,{},!!deathTransition || battleHud.watchingKillcam);
         if(outcome)finish(outcome);
         return;
@@ -2476,6 +2529,7 @@ let shellsInserted = 0;
         const dx = player.x-oldX, dz = player.z-oldZ;
         const yaw = camera.rotation.y, cos = Math.cos(yaw), sin = Math.sin(yaw);
         const outcome = battle.tickBattle(dt, {
+          interacting:demolition && keys.has(binds.interact),
           x:player.x, y:player.y, z:player.z, yaw, pitch:camera.rotation.x, weapon:weaponId,
           gait:stride, movingWeight:strideWeight, groundY:jumpHeight, readyWeight:1-sprint, aim, reloadProgress,
           crouch:(standingHeight-eyeHeight)/(standingHeight-crouchingHeight),
@@ -2951,6 +3005,9 @@ let shellsInserted = 0;
       accumulator += dt;
       while (accumulator + 1e-8 >= fixedStep && state === 'playing') {
         simulate(fixedStep);
+        if (demolition && activeMode==='battle' && keys.has('Space') && !deathTransition && !battleHud.watchingKillcam) {
+          for (let i=0;i<3 && !battle.player.alive && !battle.match.demolition.winner;i++) simulate(fixedStep);
+        }
         accumulator -= fixedStep;
       }
       camera.position.lerpVectors(previousPlayer, player, THREE.MathUtils.clamp(accumulator / fixedStep, 0, 1));
@@ -3021,7 +3078,18 @@ let shellsInserted = 0;
       renderer.shadowMap.needsUpdate = true;
       shadowTick = nextShadowTick;
     }
-    draw(now, frameMs);
+    const localView = !deathTransition && !battleHud?.watchingKillcam && state === 'playing';
+    const watched=localView && activeMode==='battle' && demolition && spectator(battle.match);
+    if (watched) {
+      const body=watched.model.root;
+      const visible=body.visible, armed=blaster.visible;
+      body.visible=blaster.visible=false;
+      camera.position.set(watched.x,watched.y,watched.z);
+      camera.rotation.set(watched.pitch||0,watched.yaw,0);
+      draw(now,frameMs);
+      body.visible=visible;
+      blaster.visible=armed;
+    } else draw(now, frameMs);
     if (shakePitch || shakeYaw) {
       camera.rotation.x -= shakePitch;
       camera.rotation.y -= shakeYaw;

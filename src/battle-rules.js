@@ -1,4 +1,4 @@
-export const battleTeamSizes = [6, 1, 3, 8, 12];
+export const battleTeamSizes = [6, 1, 3, 5, 8, 12];
 
 export function battleTeamSize(value) {
   const size = Number(value);
@@ -6,6 +6,7 @@ export function battleTeamSize(value) {
 }
 
 export const battleTypes = {
+  demolition: { label: '休闲爆破', goalLabel: '回合', hint: '七局四胜' },
   tdm: { label: '团队竞技', goalLabel: '击杀目标', hint: '击杀得分' },
   hardpoint: { label: '码头热点', goalLabel: '得分目标', hint: '占领热点得分' },
 };
@@ -43,11 +44,13 @@ export function battleTime(value) {
 }
 
 export function resolveBattle(type, goalValue, timeValue) {
+  if (type === 'demolition') return { type, rule:type, goal:4, limit:null };
   const key = Object.hasOwn(battleTypes, type) ? type : 'tdm';
   return { type: key, rule: key, goal: battleGoal(key, goalValue).goal, limit: battleTime(timeValue).limit };
 }
 
 export function describeRule({ type, goal, limit }) {
+  if (type === 'demolition') return '七局四胜，三局后换边，每局两分钟，一次生命';
   if (type === 'hardpoint') {
     return (goal != null ? '先得 ' + goal + ' 分获胜' : '不限得分')
       + (limit != null ? '，' + limit / 60 + ' 分钟到时比较比分' : '，时间不限');

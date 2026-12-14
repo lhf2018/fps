@@ -17,6 +17,7 @@ import {
   getScoreboard,
   battleDamage,
 } from './battle-combat.js';
+import { beginRound, tickRound } from './demolition.js';
 import { chooseSpawnPoint } from './battle-spawn.js';
 import { createBattleMap } from './battle-map.js';
 import { createReplay } from './battle-replay.js';
@@ -29,6 +30,7 @@ import { playerDamageScale } from './cheat-mode.js';
 export function createBattleMode({
   scene,
   concrete,
+  demolition=false,
   obstacles,
   route,
   staticHit,
@@ -45,7 +47,7 @@ export function createBattleMode({
   const root = new THREE.Group();
   scene.add(root);
   root.visible = false;
-  const map = createBattleMap(root, concrete);
+  const map = createBattleMap(root, concrete, demolition);
   const sectorsRoot = new THREE.Group();
   root.add(sectorsRoot);
   let updateBeacons;
@@ -273,12 +275,21 @@ export function createBattleMode({
     onEvent(e, lastClip);
   }
   function spawn(a, initial = false) {
-    const p = chooseSpawnPoint(points[a.team], a, match, visible, deaths);
+    const side = match.demolition ? (a.team===match.demolition.attack?'blue':'red') : a.team;
+    const p = chooseSpawnPoint(points[side], a, match, visible, deaths);
     if (!p) {
       a.reviveAt = match.time + 0.05;
       return false;
     }
     respawnActor(a, p, match.time, initial);
+    if (match.demolition) {
+      if (a.model) {
+        a.model.beam.visible=false;
+        if (a.model.mark) a.model.mark.visible=a.team==='blue';
+      }
+      a.yaw=side==='blue'?0:Math.PI;
+      a.protectedUntil=match.time;
+    }
     a.noiseTime = -Infinity;
     a.noiseUntil = 0;
     if (a.model) {
@@ -328,6 +339,10 @@ export function createBattleMode({
     bodyWarm = 0;
     if (!active) return;
     match = createMatch(difficulty,rule);
+    if (match.type==='demolition') {
+      beginRound(match,teamSize,random);
+      map.updateObjective(match.demolition,0);
+    }
     sectorsRoot.visible = !!match.hardpoint;
     if (match.hardpoint) {
       updateBeacons ??= createSectorBeacons(sectorsRoot);
@@ -452,6 +467,24 @@ export function createBattleMode({
   };
   function tickBattle(dt, input, deferPlayerSpawn=false) {
     if (match.result) return match.result;
+    const d=match.demolition;
+    if (d?.winner) {
+      d.pause-=dt;
+      if (d.pause>0) return null;
+      if (match.scores[d.winner]>=match.goal) return match.result=d.winner;
+      beginRound(match,match.actors.length/2,random);
+      match.countdown=10;
+      map.updateObjective(match.demolition,match.time);
+      clearPickups();
+      dust.clear();
+      deaths.length=feed.length=0;
+      replay.reset();
+      lastClip=null;
+      for (const body of fallen.values()) body.model.root.visible=false;
+      for (const a of match.actors) a.alive=false;
+      for (const a of match.actors) spawn(a,true);
+      return null;
+    }
     if (match.countdown > 1e-6) {
       match.countdown = Math.max(0, match.countdown - dt);
       if (match.countdown < 1e-6) match.countdown = 0;
@@ -470,7 +503,7 @@ export function createBattleMode({
       if (a.model && match.time - a.lastShot > 0.045) a.model.beam.visible = false;
       if (!a.alive) {
         if (a.model) a.model.root.visible = false;
-        if ((a.id !== 0 || !deferPlayerSpawn) && match.time + 1e-8 >= a.reviveAt) spawn(a);
+        if (!d && (a.id !== 0 || !deferPlayerSpawn) && match.time + 1e-8 >= a.reviveAt) spawn(a);
       } else if (a.model) tickBot(a, world, dt);
       else if (a.protectedUntil <= match.time) a.phase = 'engage';
     }
@@ -479,6 +512,11 @@ export function createBattleMode({
       updateBeacons(match.hardpoint,match.time);
     }
     if (++ticks % 2 === 0) replay.capture(match);
+    if (d) {
+      tickRound(match,dt,input.interacting);
+      map.updateObjective(d,match.time);
+      return null;
+    }
     return (match.result ??= decideResult(match));
   }
   return {
@@ -559,6 +597,7 @@ export function createBattleMode({
     getScoreboard: () => getScoreboard(match),
     navigationDebug:()=>match.actors.filter(a=>a.id && a.alive).map(a=>({id:a.id,style:a.style,duty:a.duty,slot:a.slot,goal:a.goal,reason:a.routeReason,path:a.path,rawPath:a.rawPath,trajectory:a.trajectory,observations:a.observations,personallyVisible:a.personallyVisible,replans:a.replans,blockedFor:a.blockedFor})),
     getMatchState: () => ({
+      demolition:match.demolition && {...match.demolition},
       rule:match.rule,goal:match.goal,limit:match.limit,hardcore:match.hardcore,countdown:match.countdown,
       time: match.time, smokes:match.smokes?.length ?? 0, hardpoint:match.hardpoint && {...match.hardpoint},
       fallen: [...fallen].filter(([,body])=>body.model.root.visible).map(([id,body])=>({

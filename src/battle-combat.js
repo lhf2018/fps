@@ -111,7 +111,7 @@ export function killActor(match, victim, killer, emit, zone = 'body', weapon = k
   killer.stats.score += points;
   killer.stats.bestStreak = Math.max(killer.stats.bestStreak, ++killer.stats.streak);
   if (killer.stats.streak % 3 === 0) match.reconUntil[killer.team] = match.time + 6;
-  if (!match.hardpoint) match.scores[killer.team]++;
+  if (!match.demolition && !match.hardpoint) match.scores[killer.team]++;
   for (const [other, time] of victim.contributors) {
     if (other === killer || time < match.time - 5) continue;
     other.stats.assists++;
@@ -124,12 +124,12 @@ export function killActor(match, victim, killer, emit, zone = 'body', weapon = k
     distance: Math.round(Math.hypot(killer.x - victim.x, killer.z - victim.z)),
   });
   emit('death', victim, killer);
-  if (!match.hardpoint) match.result = decideResult(match);
+  if (!match.demolition && !match.hardpoint) match.result = decideResult(match);
   return true;
 }
 
 export function damageActor(match, victim, attacker, amount, zone, emit, weapon = attacker?.weapon, options = null) {
-  if (match.result || !attacker?.alive || !victim?.alive || victim.team === attacker.team || !(amount > 0))
+  if (match.demolition?.winner || match.result || !attacker?.alive || !victim?.alive || victim.team === attacker.team || !(amount > 0))
     return false;
   attacker.protectedUntil = 0;
   if (match.time < victim.protectedUntil) return false;

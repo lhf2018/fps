@@ -85,6 +85,15 @@ const MISSIONS = [
     deployLabel: '准备部署',
   },
   {
+    id: 'demolition', name: '休闲爆破',
+    mode: 'battle', battleType: 'demolition',
+    fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team'],
+    defaults: { difficulty:'normal', rules:'arcade', cheat:'0', weather:'clear', light:'day', team:'5' },
+    tag: '七局四胜',
+    brief: '港区双点 · 每局一条命，三局后换边。按住互动键安装或拆除，Z 指挥队友。',
+    deployLabel: '准备部署',
+  },
+  {
     id: 'tdm', name: '团队竞技',
     mode: 'battle', battleType: 'tdm',
     fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'time', 'goal'],
@@ -175,7 +184,7 @@ function missionFromSettings() {
   const mode = settings.get('mode');
   if (mode === 'mission') return 'extraction';
   if (mode === 'training') return 'livefire';
-  if (mode === 'battle') return settings.get('battleType') === 'hardpoint' ? 'hardpoint' : 'tdm';
+  if (mode === 'battle') return settings.get('battleType');
   return null;
 }
 function fallbackMissionId() {
@@ -440,7 +449,7 @@ function renderProfile() {
     for (const record of battles) {
       const row = document.createElement('div');
       const label = document.createElement('span');
-      label.textContent = (record.rule === 'hardpoint' ? '热点' : '竞技') + ' · ' + (record.scores?.blue ?? 0) + ' : ' + (record.scores?.red ?? 0);
+      label.textContent = (record.rule === 'demolition' ? '爆破' : record.rule === 'hardpoint' ? '热点' : '竞技') + ' · ' + (record.scores?.blue ?? 0) + ' : ' + (record.scores?.red ?? 0);
       const value = document.createElement('b');
       value.className = record.outcome === 'blue' ? 'win' : '';
       value.textContent = record.outcome === 'blue' ? '胜利' : record.outcome === 'red' ? '失败' : '平局';
@@ -543,7 +552,7 @@ function renderRecords() {
       result.textContent = record.outcome === 'blue' ? '胜' : record.outcome === 'red' ? '负' : '平';
       const detail = document.createElement('span');
       const when = record.at ? new Date(record.at).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) + ' · ' : '';
-      detail.textContent = when + (record.rule === 'hardpoint' ? '热点' : '竞技') + ' · '
+      detail.textContent = when + (record.rule === 'demolition' ? '爆破' : record.rule === 'hardpoint' ? '热点' : '竞技') + ' · '
         + record.scores.blue + ':' + record.scores.red + ' · '
         + record.kills + '/' + record.deaths + '/' + record.assists
         + ' · ' + Math.round(record.duration) + ' 秒';

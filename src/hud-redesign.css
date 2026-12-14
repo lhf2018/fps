@@ -1927,3 +1927,17 @@
   #range #mission-vitals { gap: 5px; }
   #range #mission-vitals strong { font-size: 20px; }
 }
+
+#range .demolition-info {
+  position:absolute; left:50%; top:104px; transform:translateX(-50%);
+  padding:8px 20px; text-align:center; background:rgba(7,17,23,.86);
+  border-top:2px solid #64dbdb; color:#fff; font-size:15px;
+  white-space:pre-line; line-height:1.65; letter-spacing:1px;
+}
+#range .demolition-info span {display:block; font-size:13px; color:#ffe2a8}
+#range .demolition-info progress {width:100%; accent-color:#fcb750}
+#range .demolition-info[data-state="alert"],
+#range .demolition-info[data-state="loss"] {background:#541e19ed; border-color:#ff795d}
+#range .demolition-info:is([data-state="win"],[data-state="loss"]) {
+  top:31%; font-size:26px; padding:16px 52px; box-shadow:0 16px 48px #0005;
+}

@@ -1,3 +1,4 @@
+import { roundGoal } from './demolition.js';
 import { advance, assignDuties, objectiveGoal, patrolGoal, resetMovement } from './battle-movement.js';
 import { reactionWeight } from './hit-reactions.js';
 import { readySpring, strideLength } from './frontline-motion.js';
@@ -149,7 +150,10 @@ export function tickBot(bot, world, dt) {
       goal=objectiveGoal(bot,world,goal,sight);
     }
     if (bot.detour && (t>=bot.detour.until || Math.hypot(bot.detour.goal.x-bot.x,bot.detour.goal.z-bot.z)<1)) bot.detour=null;
-    if (bot.detour) goal=bot.detour.goal;
+    if (match.demolition && (!sight || match.demolition.action?.id===bot.id || match.demolition.planted)) {
+      goal=roundGoal(match,bot);
+    }
+    if (bot.detour && match.demolition?.action?.id!==bot.id) goal=bot.detour.goal;
     const changed=!bot.goal || Math.hypot(goal.x-bot.goal.x,goal.z-bot.goal.z)>(bot.phase==='engage' ? .9 : 2);
     if (goal===bot) {
       bot.path=[];
@@ -193,7 +197,7 @@ export function tickBot(bot, world, dt) {
   bot.vx=(bot.x-oldX)/dt;
   bot.vz=(bot.z-oldZ)/dt;
   const enemy = bot.target;
-  if (bot.grenades > 0 && t >= bot.grenadeReady && enemy?.alive && !bot.personallyVisible && bot.memory) {
+  if (match.demolition?.action?.id!==bot.id && bot.grenades > 0 && t >= bot.grenadeReady && enemy?.alive && !bot.personallyVisible && bot.memory) {
     const lobDistance = Math.hypot(bot.memory.x - bot.x, bot.memory.z - bot.z);
     if (lobDistance > 7 && lobDistance < 20 && world.botGrenade?.(bot, bot.memory.x, bot.memory.z)) {
       bot.grenades--;
@@ -211,7 +215,7 @@ export function tickBot(bot, world, dt) {
   const turn=Math.atan2(Math.sin(desired),Math.cos(desired));
   bot.yaw+=THREE.MathUtils.clamp(turn,-dt*5.8,dt*5.8);
   const peeking = bot.phase !== 'take-cover' || bot.peekOut;
-  if (enemy?.alive && Math.abs(turn)<.22 && t >= bot.nextFire && (bot.phase === 'engage' || (bot.phase === 'take-cover' && peeking)) && visible(bot, enemy)) {
+  if (match.demolition?.action?.id!==bot.id && enemy?.alive && Math.abs(turn)<.22 && t >= bot.nextFire && (bot.phase === 'engage' || (bot.phase === 'take-cover' && peeking)) && visible(bot, enemy)) {
     const weapon = weapons[bot.weapon];
     const error = world.reaction * (0.17 + Math.hypot(bot.x - enemy.x, bot.z - enemy.z) * 0.024);
     bot.model.root.position.set(bot.x,0,bot.z);
