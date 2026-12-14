@@ -17,6 +17,7 @@ import {createBattleHud} from './battle-hud.js';
 import {createKillFeedback} from './kill-feedback.js';
 import * as THREE from 'three';
 import { RangeAudio, decodeGunshots } from './synth-audio.js';
+import { createPresence, underRoof } from './presence.js';
 import { createDockReflection, directViewLayer, isPuddle } from './dock-reflection.js';
 import { createViewmodel } from './viewmodel.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
@@ -167,7 +168,7 @@ export async function startGame(settings, progress) {
       .then(async value => { await stage(25, '码头场景已就绪'); return value; }),
     createViewmodel(primary, selectedMode !== 'training' || debugEnabled)
       .then(async value => { await stage(11, '武器和手部已就绪'); return value; }),
-    (selectedMode !== 'training' || debugEnabled ? loadDockSoldiers()
+    (selectedMode !== 'training' || debugEnabled ? loadDockSoldiers(daylightMode === 'night')
       : Promise.resolve([]))
       .then(async value => {
         if (selectedMode !== 'training' || debugEnabled) await stage(10, '人物资源已就绪');
@@ -183,6 +184,8 @@ export async function startGame(settings, progress) {
     startThrow, cancelThrow, throwReleaseTime, throwOrigin, setRigDebug, rig, sightCenter, dot, flash } = viewmodel;
   await progress(76, '正在组装任务和界面');
 
+  const presence = createPresence(scene, lamps, daylightMode === 'day');
+  let sheltered = false, exertion = 0, nextBreath = 0;
   const target = createTrainingTarget(targetMaterial);
 
   const transient = new THREE.Group();
@@ -213,7 +216,7 @@ export async function startGame(settings, progress) {
   const weaponView = new THREE.Group();
   weaponView.add(blaster);
   camera.add(weaponView);
-  const viewmodelLight = new THREE.PointLight(0xd7e6f1, quality.lighting ? .18 : 0, 1.25);
+  const viewmodelLight = new THREE.PointLight(0xd7e6f1, quality.lighting ? .075 : 0, 1.25);
   viewmodelLight.position.set(-0.20, 0.13, -0.32);
   // The mirror camera does not enable this layer, so reflections stay free of the
   // studio key that lights the first-person weapon.
@@ -224,11 +227,11 @@ export async function startGame(settings, progress) {
   // A dedicated three-point rig for the first-person weapon and hands. These lights
   // live on their own layer, so the mirror keeps its own daylight; the killer replay
   // camera enables the same layer so both cameras compile the same light configuration.
-  const weaponKey = new THREE.PointLight(0xfff2dd, quality.lighting ? .30 : 0, 1.20, 2);
+  const weaponKey = new THREE.PointLight(0xfff2dd, quality.lighting ? .14 : 0, 1.20, 2);
   weaponKey.position.set(-.27, .17, -.22);
   weaponKey.layers.set(weaponLightLayer);
   camera.add(weaponKey);
-  const weaponFill = new THREE.PointLight(0xb9d6ee, quality.lighting ? .14 : 0, 1.30, 2);
+  const weaponFill = new THREE.PointLight(0xb9d6ee, quality.lighting ? .065 : 0, 1.30, 2);
   weaponFill.position.set(.29, .015, -.34);
   weaponFill.layers.set(weaponLightLayer);
   camera.add(weaponFill);
@@ -241,17 +244,17 @@ export async function startGame(settings, progress) {
   // as a light source reflected on the steel.
   // A soft front fill reads the flats of the receiver without bleaching the
   // blued steel to chrome.
-  const weaponFace = new THREE.PointLight(0xffe7cc, quality.lighting ? .08 : 0, 1.55, 2);
+  const weaponFace = new THREE.PointLight(0xffe7cc, quality.lighting ? .022 : 0, 1.55, 2);
   weaponFace.position.set(.055, .020, -.235);
   weaponFace.layers.set(weaponLightLayer);
   camera.add(weaponFace);
   RectAreaLightUniformsLib.init();
-  const weaponSoftbox = new THREE.RectAreaLight(0xfff1dc, .55, .55, .30);
+  const weaponSoftbox = new THREE.RectAreaLight(0xfff1dc, quality.lighting ? 2.15 : .55, .62, .19);
   weaponSoftbox.position.set(-.28, .30, -.28);
   weaponSoftbox.lookAt(0, 0, -.52);
   weaponSoftbox.layers.set(weaponLightLayer);
   camera.add(weaponSoftbox);
-  const weaponSoftboxCool = new THREE.RectAreaLight(0xc9e0ff, .25, .30, .20);
+  const weaponSoftboxCool = new THREE.RectAreaLight(0xc9e0ff, quality.lighting ? 1.35 : .25, .22, .42);
   weaponSoftboxCool.position.set(.44, .10, -.30);
   weaponSoftboxCool.lookAt(0, 0, -.52);
   weaponSoftboxCool.layers.set(weaponLightLayer);
@@ -1461,6 +1464,10 @@ let shellsInserted = 0;
     shownHit = false;
     hudSecond = -1;
     stride = strideWeight = reloadProgress = kickVelocity = landing = breath = 0;
+    presence.reset();
+    sheltered = false;
+    nextSpaceCheck = nextBreath = exertion = 0;
+    renderer.toneMappingExposure = quality.exposure;
     footstepDistance = 0;
     reloadSoundsPlayed = 0;
     accumulator = sprint = worstWristError = 0;
@@ -2331,9 +2338,11 @@ let shellsInserted = 0;
     previousPlayer.copy(player);
     const time = elapsed += dt * 1000;
   if (time >= nextSpaceCheck) {
-    nextSpaceCheck = time + 420;
+    nextSpaceCheck = time + 150;
+    sheltered = underRoof(obstacles, player);
+    sound?.shelterRain(sheltered);
     const inContainerAlley = player.x > -13 && player.x < 14 && player.z > -22 && player.z < -3;
-    sound?.setSpace(inContainerAlley ? .18 : .92);
+    sound?.setSpace(sheltered ? .05 : inContainerAlley ? .18 : .92);
   }
   if (time >= nextRipple) {
     nextRipple = time + 170;
@@ -2497,14 +2506,25 @@ let shellsInserted = 0;
       }
       const distance = Math.hypot(camera.position.x - oldX, camera.position.z - oldZ);
       const walking = !airborne && distance > 0.00001;
+      const stepLength = crouching ? .94 : .68;
+      presence.move(camera.position.x-oldX,camera.position.z-oldZ,camera.rotation.y,dt,stepLength);
+      exertion = THREE.MathUtils.damp(exertion, walking ? sprint : 0, walking && running ? .58 : .35, dt);
+      if (sound && exertion > .38 && time >= nextBreath) {
+        nextBreath = time + 1650 - exertion*670;
+        sound.filteredNoise(.39,.045*exertion,1150,480);
+      }
       if (walking) {
         footstepDistance += distance;
-        const stepLength = crouching ? .94 : .68;
         if (footstepDistance >= stepLength) {
           footstepDistance %= stepLength;
-          // 脚步声不再播放；落点只作为 AI 听觉判定，水面比硬地更轻。
+          const surface = footstepSurface(camera.position.x, camera.position.z, jumpHeight);
+          presence.step(surface,camera.position,jumpHeight,camera.rotation.y,time);
+          if (surface === 'water') {
+            ripplePoint.set(camera.position.x,.012,camera.position.z);
+            impacts.emit({object:{userData:{surface:'ground'}},point:ripplePoint,normal:rippleNormal},false,rippleNormal);
+          }
+          if (gameplay.stepVolume > 0) playSound('step-'+surface,gameplay.stepVolume*(crouching ? .35 : .8+sprint*.2),0,1,true);
           if (activeMode === 'battle' && battle?.player?.alive) {
-            const surface = footstepSurface(camera.position.x, camera.position.z, jumpHeight);
             battle.noise(player.x, player.z, surface === 'water' ? 9 : 12);
           }
         }
@@ -2673,7 +2693,10 @@ let shellsInserted = 0;
     const lmgFraming = weaponId === 'lmg';
     const rpgFraming = weaponId === 'rpg';
     const hipBias = 1 - sightWeight;
-    if (shotgunFraming) {
+    if (weaponId === 'pistol') {
+      blaster.position.z += .024 * hipBias;
+      blaster.rotation.y += .045 * hipBias;
+    } else if (shotgunFraming) {
       blaster.position.x += .046 * hipBias;
       blaster.position.y -= .020 * hipBias;
       blaster.position.z -= .104 * hipBias;
@@ -3079,6 +3102,10 @@ let shellsInserted = 0;
       shadowTick = nextShadowTick;
     }
     const localView = !deathTransition && !battleHud?.watchingKillcam && state === 'playing';
+    renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure,
+      quality.exposure * (localView && sheltered ? 1.23 : 1), sheltered ? 2.2 : 4, dt);
+    const offset = presence.render(camera,jumpHeight,eyeHeight,grounded,strideWeight,landing,aim,elapsed,localView,sheltered);
+    if(localView) camera.position.y += offset;
     const watched=localView && activeMode==='battle' && demolition && spectator(battle.match);
     if (watched) {
       const body=watched.model.root;
@@ -3090,6 +3117,7 @@ let shellsInserted = 0;
       body.visible=visible;
       blaster.visible=armed;
     } else draw(now, frameMs);
+    if(localView) camera.position.y -= offset;
     if (shakePitch || shakeYaw) {
       camera.rotation.x -= shakePitch;
       camera.rotation.y -= shakeYaw;
@@ -3135,6 +3163,7 @@ let shellsInserted = 0;
       kill(id=0){return this.forceKill(id);},
       getInputState(){return {fullscreen:document.fullscreenElement===range,
         pointerLocked:document.pointerLockElement===canvas,keyboardLocked};},
+      presence(){return {...presence.stats(),sheltered,exposure:renderer.toneMappingExposure,rain:sound?.rainFilter?.frequency.value};},
       getAudioState(){return {context:audio?.state ?? 'inactive',...sound?.diagnostics()};},
       getPerformanceStats(){return {warmPrograms,warmRegistry:warmRegistry.names,programs:renderer.info.programs.length,...stats,quality:quality.name,gpu:quality.gpu,maxFps:gameplay.maxFps,
         scale:renderer.getPixelRatio(),width:canvas.width,height:canvas.height,devicePixelRatio:window.devicePixelRatio,

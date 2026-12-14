@@ -2,6 +2,8 @@ import {createP9} from './riposte/p9.js';
 import {gripShape,gripSdf} from './riposte/grip.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
+import { shadeModel } from './model-shading.js';
+import { satinFinish } from './satin-finish.js';
 import { createGlove, createSleeve, createMeleeHand, sleeveMaterial, surfaceGrain } from './hand-rig.js';
 import { createMeleeWeapon, meleeWeapons } from './melee.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -177,11 +179,34 @@ function applyImportedFinishes(asset, id) {
       finished.add(material);
       const coated = material.metalness >= .3;
       material.bumpMap = coated ? metal : surfaceGrain();
-      material.bumpScale = coated ? .00014 : .00026;
-      material.roughnessMap = material.bumpMap;
+      material.bumpScale = coated ? .00009 : .00013;
+      if (!coated && material.roughness < .9) material.color.set(id === 'l96' ? 0x343c32 : 0x252827);
+      material.envMapIntensity = coated ? .88 : .58;
+      if (!material.roughnessMap) material.roughnessMap = coated ? satinFinish() : material.bumpMap;
       if (!coated) material.roughness = Math.max(.80,material.roughness);
     }
   });
+  // Raised rubber panels on the imported shells. Keep the source GLBs intact.
+  const pads = [];
+  const long = id === 'l96';
+  const height = long ? .035 : .059;
+  const z = long ? .149 : .187;
+  const width = long ? .042 : .034;
+  pads.push(new RoundedBoxGeometry(width,.006,long ? .066 : .084,3,.0028).translate(0,height,z));
+  for (let i=0;i<12;i++) {
+    pads.push(new RoundedBoxGeometry(width-.007,.002,.0026,1,.00085)
+      .translate(0,height+.003,z+(i-5.5)*(long ? .005 : .006)));
+  }
+  if (long) {
+    for (const side of [-1,1]) {
+      pads.push(new RoundedBoxGeometry(.004,.022,.124,2,.002).translate(side*.025,.013,.079));
+    }
+  }
+  const trim = new THREE.MeshStandardMaterial({color:0x15191b, roughness:.89,
+    bumpMap:surfaceGrain(), bumpScale:.00016});
+  source.getObjectByName('body').add(new THREE.Mesh(mergeGeometries(pads),trim));
+  for (const g of pads) g.dispose();
+  shadeModel(source);
   if (id === 'l96') separateSniperBolt(source);
   return source;
 }
@@ -200,7 +225,9 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     const source = await getPrimaryModel(id);
     if (source) imported.set(id, {source, parts: [], offset: new THREE.Vector3()});
   }));
-  imported.set('pistol',{source:createP9(),parts:[],offset:new THREE.Vector3()});
+  const sidearm = createP9();
+  shadeModel(sidearm);
+  imported.set('pistol',{source:sidearm,parts:[],offset:new THREE.Vector3()});
   const left = createGlove('left');
   const right = createGlove('right');
   left.root.name = 'left';
@@ -348,14 +375,14 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   // envMapIntensity moderate stops the daylight IBL from turning the gun into
   // the chrome silhouette it had before.
   const alloy = new THREE.MeshPhysicalMaterial({
-    color: '#141719', map: coating, roughnessMap: wear, roughness: .60, metalness: .52,
+    color: '#24292d', map: coating, roughnessMap: satinFinish(), roughness: .58, metalness: .70,
     normalMap: normal, normalScale: new THREE.Vector2(.17, .17), vertexColors: true,
-    clearcoat: .08, clearcoatRoughness: .55, envMapIntensity: .22,
+    clearcoat: .12, clearcoatRoughness: .43, envMapIntensity: .42,
   });
   const dark = new THREE.MeshStandardMaterial({
-    color: '#0a0c0d', map: coating, roughness: .76, roughnessMap: wear, metalness: .38,
+    color: '#16191b', map: coating, roughness: .76, roughnessMap: wear, metalness: .38,
     normalMap: normal, normalScale: new THREE.Vector2(.12, .12), vertexColors: true,
-    envMapIntensity: .16,
+    envMapIntensity: .26,
   });
   const contact = new THREE.MeshStandardMaterial({
     color: '#3f4649', roughness: .38, metalness: .70, envMapIntensity: .32,
@@ -378,7 +405,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
         for (let i = 0; i < normals.count; i++) {
           const bevel = 1 - Math.max(Math.abs(normals.getX(i)), Math.abs(normals.getY(i)), Math.abs(normals.getZ(i)));
           const patch = fbm((positions.getZ(i) + z) * 64, (positions.getX(i) + x + positions.getY(i) + y) * 90);
-          const polish = bevel * 6 * patch;
+          const polish = bevel * 9 * patch;
           colors.set([1 + polish, 1 + polish * .94, 1 + polish * .85], i * 3);
         }
       }
@@ -404,9 +431,9 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   flushParts(sandStock);
   model.add(classicStock, sandStock);
 
-  shell(dark, 0, -0.015, 0.012, 0.106, 0.091, 0.32);
-  shell(alloy, 0, 0.045, 0.004, 0.101, 0.065, 0.295, 0.028);
-  shell(polymer, 0, -0.018, -0.281, 0.086, 0.076, 0.222, 0.024);
+  shell(dark, 0, -0.015, 0.012, 0.106, 0.091, 0.32, .005);
+  shell(alloy, 0, 0.045, 0.004, 0.094, 0.065, 0.29, 0.014);
+  shell(polymer, 0, -0.018, -0.281, 0.086, 0.076, 0.222, 0.011);
   shell(polymer, 0, 0.055, -0.292, 0.078, 0.045, 0.19, 0.019);
   shell(dark, 0, 0.007, -0.395, 0.085, 0.093, 0.027);
 
@@ -464,12 +491,17 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     path.lineTo(-w,-h+r); path.quadraticCurveTo(-w,-h,-w+r,-h);
     return path;
   }
-  const surround = aperture(new THREE.Shape(), .045,.040,.012);
-  surround.holes.push(aperture(new THREE.Path(), .036,.032,.008));
+  const surround = aperture(new THREE.Shape(), .045,.040,.015);
+  surround.holes.push(aperture(new THREE.Path(), .036,.032,.010));
   const opticDepth = .060;
   const windowFrame = new THREE.ExtrudeGeometry(surround, {
     depth: opticDepth, bevelSize:.0015, bevelThickness:.0015, bevelSegments:3, curveSegments:10,
   });
+  const gasket = aperture(new THREE.Shape(), .043,.038,.013);
+  gasket.holes.push(aperture(new THREE.Path(), .035,.031,.009));
+  part(dark, new THREE.ExtrudeGeometry(gasket, {
+    depth:.003, bevelSize:.0006, bevelThickness:.0006, bevelSegments:2,
+  }), 0,sightCenter.y,sightCenter.z+opticDepth/2);
   part(alloy, windowFrame, 0,sightCenter.y,sightCenter.z-opticDepth/2);
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(.071,.063),
     new THREE.MeshPhysicalMaterial({
@@ -504,6 +536,32 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   const inset=new THREE.MeshStandardMaterial({color:0x090b0b,roughness:.62,metalness:.24});
   const edge=new THREE.MeshStandardMaterial({color:0x596266,roughness:.34,metalness:.88,envMapIntensity:.55});
   // The rear cover is the closest painted metal face in the hip view.
+  // Layered seams and a chamfered transition on the near end of the cover.
+  shell(inset,0,.018,.004,.098,.005,.292,.001);
+  const cover = new THREE.Shape();
+  cover.moveTo(-.044,.016);
+  cover.lineTo(.044,.016);
+  cover.lineTo(.044,.049);
+  cover.quadraticCurveTo(.044,.074,.023,.074);
+  cover.lineTo(-.023,.074);
+  cover.quadraticCurveTo(-.044,.074,-.044,.049);
+  cover.closePath();
+  part(alloy,new THREE.ExtrudeGeometry(cover, {
+    depth:.009, bevelSize:.002, bevelThickness:.002, bevelSegments:3,
+  }),0,0,.144);
+  shell(inset,0,.043,.156,.051,.023,.004,.002);
+  shell(dark,0,.043,.158,.044,.017,.004,.002);
+  for (const x of [-.032,.032]) {
+    part(contact,new THREE.CylinderGeometry(.004,.004,.002,20),x,.043,.156).rotation.x=Math.PI/2;
+    part(inset,new THREE.CylinderGeometry(.0024,.0024,.001,6),x,.043,.157).rotation.x=Math.PI/2;
+  }
+  for (const side of [-1,1]) {
+    shell(dark,side*.044,.044,.005,.009,.026,.257,.003);
+    shell(alloy,side*.048,.048,.005,.003,.009,.251,.001);
+    for (let j=0;j<9;j++) {
+      shell(inset,side*.049,.041,.117-j*.009,.002,.017,.004,.0008).rotation.x=-.34;
+    }
+  }
   shell(inset,0,-.015,.172,.098,.081,.005,.006);
   shell(alloy,0,-.015,.174,.092,.076,.004,.005);
   for (const side of [-1,1]) {
@@ -541,8 +599,9 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     }
 
   }
+  shell(dark,0,.077,.021,.052,.007,.205,.0015);
   for (let i=0; i<12; i++) {
-    shell(alloy, 0,.086,.115-i*.017,.058,.010,.009,.002);
+    shell(alloy, 0,.084,.115-i*.017,.058,.010,.009,.001);
   }
   for (const side of [-1,1]) {
     for (let j=0;j<2;j++) {
@@ -572,11 +631,13 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       new THREE.MeshBasicMaterial({map:ink,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
     decal.rotation.y=side*Math.PI/2;decal.position.set(side*.0533,-.019,.027);model.add(decal);
   }
+  let carbineFinishes;
   function setVariant(variant) {
     const modern = variant === 'sand';
     classicStock.visible = !modern;
     sandStock.visible = modern;
     polymer.color.set(modern ? '#a5906d' : '#454a40');
+    carbineFinishes?.get(polymer)?.color.copy(polymer.color);
     ctx.clearRect(0, 0, 500, 70);
     ctx.font = 'bold 49px monospace';
     ctx.fillText(modern ? 'AX / 02' : 'AX / 01', 24, 62);
@@ -727,15 +788,19 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   // Melee blades live outside the firearm housing. Each one carries its own
   // fist, built around the same handle frame, so the grip never inherits a
   // rifle's trigger/support pose.
+  const guard = createGlove('left', true);
+  guard.root.visible = false;
+  model.add(guard.root);
   const meleeRigs = new Map();
   const meleeBase = {
-    knife: { position: new THREE.Vector3(.066, .010, -.100), rotation: new THREE.Euler(.55, .45, .10), scale: .58 },
-    stiletto: { position: new THREE.Vector3(.062, .004, -.094), rotation: new THREE.Euler(.42, .36, .08), scale: .59 },
-    bowie: { position: new THREE.Vector3(.072, .008, -.108), rotation: new THREE.Euler(.58, .50, .12), scale: .61 },
+    knife: { position: new THREE.Vector3(.086, -.066, -.059), rotation: new THREE.Euler(.30, 1.08, -.26), scale: 1.12 },
+    stiletto: { position: new THREE.Vector3(.083, -.065, -.064), rotation: new THREE.Euler(.30, 1.05, -.22), scale: 1.08 },
+    bowie: { position: new THREE.Vector3(.095, -.069, -.078), rotation: new THREE.Euler(.32, 1.10, -.26), scale: 1.13 },
   };
   for (const id of meleeWeapons) {
     const weapon = createMeleeWeapon(id);
-    const hand = createMeleeHand(1.25);
+    weapon.rotation.z = id === 'knife' ? -.50 : -.32;
+    const hand = createMeleeHand(2.52);
     const rigGroup = new THREE.Group();
     rigGroup.name = 'melee-rig-' + id;
     rigGroup.add(weapon, hand.root);
@@ -898,6 +963,8 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   const baseShell = new THREE.Group();
   // Every AX component belongs to AX, including stocks, optic and decorations.
   carbine.add(...housing.children.filter(child => ![mag,spareMag,carbine,shotgun,smg,gatling,pistol,pistolDot].includes(child)));
+  carbineFinishes = shadeModel(carbine,housing.scale);
+  for (const root of [shotgun,smg,gatling,dmr,doubleBarrel,lmg,rpg]) shadeModel(root,housing.scale);
   baseShell.add(carbine,shotgun,smg,gatling,dmr,doubleBarrel,lmg,rpg,pistol,pistolDot);
   housing.add(baseShell);
   const originalSight = sightCenter.clone(), originalMuzzle = anchors.muzzle.clone();
@@ -1063,7 +1130,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     muzzle.position.copy(anchors.muzzle);
   }
   const meleeEuler = new THREE.Euler();
-  const meleeWrist = new THREE.Vector3();
+  const meleeWrist = new THREE.Vector3(), meleeHeel = new THREE.Vector3(-.014,.012,0);
   const meleeShoulder = new THREE.Vector3(), meleeElbow = new THREE.Vector3();
   function poseMelee(time) {
     const data = meleeRigs.get(currentWeapon);
@@ -1080,7 +1147,11 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     let x = Math.sin(time * 1.15) * .0015;
     let y = Math.cos(time * 1.7) * .0012;
     let z = 0;
-    let rx = 0, ry = 0, rz = 0;
+    // Wrist motion lags the translation slightly during the return.
+    const settle = THREE.MathUtils.smoothstep(u,.58,.84) * (1-THREE.MathUtils.smoothstep(u,.84,1));
+    let rx = .012*Math.sin(time*1.7) - .055*settle;
+    let ry = .014*Math.sin(time*1.15+.6);
+    let rz = .018*Math.cos(time*1.15) + .075*settle;
     if (data.style === 'thrust') {
       z += wind * .070;
       y -= wind * .012;
@@ -1123,15 +1194,20 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
 
     left.root.visible = false;
     right.root.visible = false;
-    poseLeftSleeve.setVisible(false);
+    poseLeftSleeve.setVisible(true);
+    guard.root.position.set(-.305 - .036*hit, -.071 - .05*hit + .003*Math.sin(time*1.7), -.009);
+    guard.root.rotation.set(.16, -1.02, -.49);
+    poseLeftSleeve(shoulder.set(-.28,-.34,-.12).applyMatrix4(bodyToModel),
+      elbow.set(-.49,-.32,-.12).applyMatrix4(bodyToModel), guard.root.position, guard.root.quaternion,
+      sleeveStart.set(-.56,-.42,.02).applyMatrix4(bodyToModel), time, guard.palmHeel);
     poseRightSleeve.setVisible(true);
 
     meleeWrist.copy(data.hand.wrist).multiplyScalar(data.base.scale)
       .applyQuaternion(data.rig.quaternion).add(data.rig.position);
     meleeShoulder.set(.27, -.38, -.18).applyMatrix4(bodyToModel);
-    meleeElbow.set(.36, -.52, -.10).applyMatrix4(bodyToModel);
+    meleeElbow.set(.24, -.48, -.015).applyMatrix4(bodyToModel);
     poseRightSleeve(meleeShoulder, meleeElbow, meleeWrist, data.rig.quaternion,
-      sleeveStart.set(.46, -.64, -.04).applyMatrix4(bodyToModel), time);
+      sleeveStart.set(.46, -.64, -.04).applyMatrix4(bodyToModel), time, meleeHeel);
 
     rig.phase = u > 0 && u < 1 ? 'melee-' + data.style : 'melee-guard';
     rig.wristError = 0;
@@ -1147,6 +1223,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
 
   function poseReload(progress, aim = 0, kick = 0, time = 0, cycle = 0, release = 0, spin = 0) {
     const meleeData = meleeRigs.get(currentWeapon);
+    guard.root.visible = !!meleeData;
     if (meleeData) { poseMelee(time); return; }
     const shotgunActive = currentWeapon === 'shotgun';
     const smgActive = currentWeapon === 'smg';
@@ -1539,7 +1616,10 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     pistolTactical = variant === 'tactical';
     pistolFrame.color.set(pistolTactical ? '#8a7a58' : '#2a2d2b');
     const p9=imported.get('pistol');
-    p9.source=createP9(pistolTactical);
+    if (p9.source.getObjectByName('p9-tactical').visible !== pistolTactical) {
+      p9.source=createP9(pistolTactical);
+      shadeModel(p9.source);
+    }
     for(const part of p9.parts){part.traverse(mesh=>{if(mesh.name==='p9-tactical')mesh.visible=pistolTactical; if(mesh.isMesh && mesh.material.roughness===.8)mesh.material.color.set(pistolTactical?0x8a7a58:0x2a2d2b);});}
     if(currentWeapon==='pistol')setWeapon('pistol');
   }

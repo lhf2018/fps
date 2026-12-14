@@ -141,10 +141,10 @@ function walnut() {
   const normalMapTex = normalMap(size, height, 1.5);
   normalMapTex.repeat.set(2.4, 1.15);
   cachedWood = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, map: texture(color, { srgb: true, repeat: [2.4, 1.15] }),
+    color: 0xcab39d, map: texture(color, { srgb: true, repeat: [2.4, 1.15] }),
     roughnessMap: texture(rough, { repeat: [2.4, 1.15] }),
     normalMap: normalMapTex, normalScale: new THREE.Vector2(.55, .55),
-    roughness: 1, metalness: 0, clearcoat: .42, clearcoatRoughness: .44,
+    roughness: 1, metalness: 0, clearcoat: .25, clearcoatRoughness: .36,
     sheen: .16, sheenRoughness: .72, sheenColor: new THREE.Color(0x6b4a2e),
     envMapIntensity: .9,
   });
@@ -205,7 +205,7 @@ function rubberPad() {
   normalMapTex.repeat.set(3, 3);
   return new THREE.MeshStandardMaterial({
     color: 0x191b1c, map: texture(canvas, { srgb: true, repeat: [3, 3] }),
-    normalMap: normalMapTex, normalScale: new THREE.Vector2(1.1, 1.1),
+    normalMap: normalMapTex, normalScale: new THREE.Vector2(.52, .52),
     roughness: .93, metalness: .02,
   });
 }
@@ -228,6 +228,7 @@ function checkerFrom(base) {
   const material = base.clone();
   material.normalMap = normal;
   material.normalScale = new THREE.Vector2(1.1, 1.1);
+  material.color.set(0x90725a);
   material.roughness = .97;
   material.clearcoat = .30;
   return material;
@@ -612,6 +613,8 @@ export function createShotgunModel(housingScale = DEFAULT_HOUSING) {
     z, hw, hh: (top - bottom) / 2, cy: (top + bottom) / 2, p,
   }));
   b.add(loftZ(stockRings, 44), 'wood');
+  const trim = stockRings.slice(0,2).map((r,i) => ({...r,z:.059+i*.009,hw:r.hw+.001,hh:r.hh+.0015}));
+  b.add(loftZ(trim,44), 'matte');
 
   // Recoil pad, slightly proud of the wood with a rounded heel.
   const padRings = [
@@ -622,7 +625,7 @@ export function createShotgunModel(housingScale = DEFAULT_HOUSING) {
   b.add(loftZ(padRings, 44), 'pad');
 
   // Checkering panel on the wrist: a conforming loft floated 0.4 mm proud.
-  const checkerRings = stockRings.filter(r => r.z >= .140 && r.z <= .206).map(r => ({
+  const checkerRings = stockRings.filter(r => r.z >= .126 && r.z <= .218).map(r => ({
     z: r.z, hw: r.hw + .0004, hh: r.hh + .0004, cy: r.cy, p: r.p,
   }));
   b.add(loftZ(checkerRings, 44, { capStart: false, capEnd: false }), 'checker');

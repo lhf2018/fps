@@ -12,8 +12,16 @@ export function createRpgModel() {
   root.name = 'rpg';
   root.add(metric);
 
+  for (const z of [-.046,.093,.17]) {
+    cylinder(m.gunmetal,0,.030,z,.030,.009,'z',40);
+    torus(m.darksteel,0,.030,z+.004,.029,.0012);
+  }
+  for (let i=0;i<8;i++) {
+    const angle = i*Math.PI/4;
+    box(m.wood,.0335*Math.cos(angle),.03+.0335*Math.sin(angle),-.175,.002,.012,.20,.0008,0,0,angle);
+  }
   // Main tube, rear venturi and front mouth.
-  cylinder(m.olive, 0, .030, -.145, .028, .760, 'z', 24);
+  cylinder(m.olive, 0, .030, -.145, .028, .760, 'z', 48);
   cylinder(m.gunmetal, 0, .030, .270, .040, .130, 'z', 24);
   cylinder(m.olive, 0, .030, .205, .048, .040, 'z', 24);
   const bell = new THREE.Mesh(new THREE.CylinderGeometry(.044, .068, .135, 24, 1, true), m.gunmetal);
@@ -26,7 +34,7 @@ export function createRpgModel() {
 
   // Wooden heat shield around the middle of the tube.
   cylinder(m.wood, 0, .030, -.175, .0345, .210, 'z', 22);
-  for (let i = 0; i < 4; i++) cylinder(m.black, 0, .030, -.095 - i * .052, .0355, .007, 'z', 22);
+  for (let i = 0; i < 4; i++) cylinder(m.black, 0, .030, -.095 - i * .052, .0365, .007, 'z', 40);
   // Reinforcement bands at both ends of the wood.
   torus(m.gunmetal, 0, .030, -.072, .0355, .004, 'z');
   torus(m.gunmetal, 0, .030, -.278, .0355, .004, 'z');
@@ -38,8 +46,8 @@ export function createRpgModel() {
   box(m.steel, 0, -.045, .000, .008, .032, .006, .002, -.28);
   // Folded bipod / support spigot under the heat shield.
   for (const side of [-1, 1]) {
-    cylinder(m.gunmetal, side * .012, -.036, -.195, .005, .150, 'z', 8);
-    box(m.black, side * .012, -.100, -.205, .012, .012, .020, .003);
+    cylinder(m.gunmetal, side * .012, -.006, -.195, .005, .150, 'z', 8);
+    box(m.black, side * .012, -.012, -.205, .012, .012, .020, .003);
   }
   // Shoulder rest at the rear.
   box(m.wood, 0, -.020, .360, .042, .035, .130, .010);
@@ -59,7 +67,7 @@ export function createRpgModel() {
   warhead.rotation.x = -Math.PI / 2;
   warhead.position.z = -.085;
   rocket.add(warhead);
-  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(.060, .034, .070, 28), m.olive);
+  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(.034, .060, .070, 36), m.olive);
   shoulder.rotation.x = Math.PI / 2;
   shoulder.position.z = .020;
   rocket.add(shoulder);
@@ -80,7 +88,7 @@ export function createRpgModel() {
     rocket.add(fin);
   }
   // A thin white marking band on the warhead.
-  const band = cylinder(m.steel, 0, 0, 0, .063, .012, 'z', 24);
+  const band = cylinder(m.steel, 0, 0, 0, .041, .009, 'z', 36);
   rocket.add(band);
   band.position.set(0, 0, -.065);
   // Carry handle and sling loops.

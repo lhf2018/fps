@@ -280,15 +280,15 @@ function materials() {
   const anodized = anodizedSet(58);
   const polymer = polymerSet(27);
   const box = ammoBoxSet();
-  const env = { envMapIntensity: 1.40 };
+  const env = { envMapIntensity: 1.03 };
   const receiver = new THREE.MeshPhysicalMaterial({
     color: 0xffffff, map: park.color, roughnessMap: park.roughness,
     metalness: .64, metalnessMap: park.metalness,
     normalMap: park.normal, normalScale: new THREE.Vector2(.32, .32),
-    roughness: .46, clearcoat: .30, clearcoatRoughness: .30, ...env,
+    roughness: .58, clearcoat: .18, clearcoatRoughness: .38, ...env,
   });
   const steel = new THREE.MeshPhysicalMaterial({
-    color: 0xd7dcdf, map: heat.color, roughnessMap: heat.roughness,
+    color: 0xacbac5, map: heat.color, roughnessMap: heat.roughness,
     metalness: .76, metalnessMap: heat.metalness,
     normalMap: heat.normal, normalScale: new THREE.Vector2(.23, .23),
     roughness: .40, clearcoat: .30, clearcoatRoughness: .22, envMapIntensity: 1.22,
@@ -755,6 +755,12 @@ export function createGatlingModel(housingScale = DEFAULT_HOUSING) {
       .translate(Math.cos(a) * .066, D.axisY + Math.sin(a) * .066, -.118), 'bright');
   }
 
+  for (const side of [-1,1]) {
+    for (let i=0;i<10;i++) {
+      b.add(new RoundedBoxGeometry(.003,.014,.004,1,.001)
+        .rotateX(-.35).translate(side*.111,.13,.018+i*.006), 'matteSteel');
+    }
+  }
   b.flush(body, mats);
   body.traverse(part => { if (part.isMesh) { part.castShadow = true; part.receiveShadow = true; } });
 

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { satinFinish } from './satin-finish.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // Shared builders for the four new service weapons. Every model is authored in
@@ -36,12 +38,12 @@ function woodTexture(size = 256) {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
-      const wander = Math.sin(y * .035 + Math.sin(x * .021) * 2.2) * 7;
-      const line = Math.sin((x + wander) * .42) * .5 + .5;
+      const wander = 4*Math.sin(y*.012+x*.037)+1.6*Math.sin(x*.14+y*.022);
+      const line = .5 + .24*Math.sin((x+wander)*.36) + .15*Math.sin((x+wander)*.93) + .11*Math.cos(x*.073+y*.016);
       const pore = Math.sin((x * 2.1 + y * .17) + Math.sin(y * .09) * 2) > .72 ? 1 : 0;
-      image.data[i] = 92 + line * 38 - pore * 30;
-      image.data[i + 1] = 58 + line * 22 - pore * 20;
-      image.data[i + 2] = 34 + line * 12 - pore * 14;
+      image.data[i] = 74 + line * 38 - pore * 30;
+      image.data[i + 1] = 43 + line * 22 - pore * 20;
+      image.data[i + 2] = 25 + line * 12 - pore * 14;
       image.data[i + 3] = 255;
     }
   }
@@ -72,7 +74,7 @@ export function createWeaponKit() {
       color: 0x232622, map: grain, roughness: .84, metalness: .08, envMapIntensity: .30,
     }),
     tan: new THREE.MeshStandardMaterial({
-      color: 0x81745a, map: grain, roughness: .72, metalness: .16, envMapIntensity: .34,
+      color: 0x71634c, map: grain, roughness: .72, metalness: .16, envMapIntensity: .34,
     }),
     olive: new THREE.MeshStandardMaterial({
       color: 0x45503e, map: grain, roughness: .74, metalness: .20, envMapIntensity: .34,
@@ -101,6 +103,14 @@ export function createWeaponKit() {
     }),
     red: new THREE.MeshBasicMaterial({ color: 0xff3b23, toneMapped: false }),
   };
+  for (const metal of [materials.gunmetal, materials.steel, materials.darksteel, materials.brass]) {
+    metal.roughnessMap = satinFinish();
+    metal.roughness *= 1.15;
+  }
+  for (const molded of [materials.polymer, materials.tan, materials.olive, materials.rubber]) {
+    molded.bumpMap = grain;
+    molded.bumpScale = .00012;
+  }
   const boxCache = new Map();
   function rounded(w, h, d, r) {
     const key = [w, h, d, r].map(v => v.toFixed(4)).join('|');
@@ -160,6 +170,25 @@ export function createWeaponKit() {
     return out;
   }
   function finish(rootGroup) {
+    // Leave named meshes and animated groups independent.
+    const batches = new Map();
+    for (const mesh of metric.children) {
+      if (!mesh.isMesh || mesh.name || mesh.material.transparent) continue;
+      if (!batches.has(mesh.material)) batches.set(mesh.material,[]);
+      batches.get(mesh.material).push(mesh);
+    }
+    for (const [material,meshes] of batches) {
+      if (meshes.length < 2) continue;
+      const pieces = meshes.map(mesh => {
+        mesh.updateMatrix();
+        const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+        return g.applyMatrix4(mesh.matrix);
+      });
+      const combined = mergeGeometries(pieces);
+      for (const g of pieces) g.dispose();
+      metric.remove(...meshes);
+      metric.add(new THREE.Mesh(combined,material));
+    }
     rootGroup.traverse(node => {
       if (node.isMesh) {
         node.castShadow = false;

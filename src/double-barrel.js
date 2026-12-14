@@ -12,11 +12,22 @@ export function createDoubleBarrelModel() {
   root.name = 'doublebarrel';
   root.add(metric);
 
-  // Butt stock and wrist, authored as one lofted-looking set of boxes.
-  box(m.wood, 0, -.030, .225, .046, .075, .28, .016, .055);
-  box(m.wood, 0, -.068, .355, .050, .100, .075, .016, .10);
+  // Continuous oval sections keep the grain flowing over the curved profile.
+  const rings = [[.08,-.008,.021,.028],[.114,-.012,.019,.028],
+    [.163,-.020,.017,.026],[.20,-.023,.019,.031],[.247,-.027,.022,.039],
+    [.304,-.043,.024,.051],[.359,-.059,.025,.057],[.393,-.070,.025,.055]];
+  const wood = new THREE.PlaneGeometry(1,1,36,rings.length-1);
+  const pos = wood.attributes.position;
+  rings.forEach(([z,y,w,h],j) => {
+    for (let i=0;i<=36;i++) {
+      const angle=i*Math.PI/18;
+      pos.setXYZ(j*37+i,w*Math.cos(angle),y-h*Math.sin(angle),z);
+    }
+  });
+  wood.computeVertexNormals();
+  metric.add(new THREE.Mesh(wood,m.wood));
   box(m.rubber, 0, -.072, .397, .048, .108, .016, .006, .10);
-  box(m.wood, 0, -.008, .095, .040, .052, .075, .014);
+  box(m.gunmetal, 0, -.006, .09, .048, .060, .012, .005);
   box(m.black, 0, -.050, .080, .030, .012, .055, .004);
 
   // Colour-case boxlock receiver.
@@ -57,6 +68,7 @@ export function createDoubleBarrelModel() {
   }
   barrelMesh(-.0185);
   barrelMesh(.0185);
+  const start = metric.children.length;
   // Top and bottom ribs, front bead.
   box(m.gunmetal, 0, .0148, -.365, .017, .007, .72, .002);
   box(m.gunmetal, 0, -.0148, -.365, .026, .008, .71, .002);
@@ -68,6 +80,7 @@ export function createDoubleBarrelModel() {
   // Barrel band and sling swivel.
   box(m.steel, 0, -.008, -.445, .060, .012, .012, .003);
   torus(m.gunmetal, 0, -.055, -.438, .012, .003, 'y');
+  for (const piece of metric.children.slice(start)) barrels.add(piece);
   // Receiver engraving plates.
   for (const side of [-1, 1]) {
     cylinder(m.steel, side * .0345, .020, .010, .010, .002, 'x', 18);

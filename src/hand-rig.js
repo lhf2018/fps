@@ -200,7 +200,16 @@ const leftDigits = [
 
 // Blend the palm, thumb web, heel and knuckle roots into one glove shell.
 // Dimensions here are millimetres in hand-local space. Bake once per side.
-function buildPalm(skin, left, finish) {
+// Relaxed left hand, with the fingertips following a shallow arc.
+const guardDigits = [
+  [[.022,-.021,-.363],[.026,-.017,-.387],[.029,-.019,-.408],[.029,-.031,-.422],[.029,-.043,-.429]],
+  [[.005,-.021,-.370],[.006,-.016,-.395],[.007,-.018,-.417],[.007,-.031,-.431],[.007,-.045,-.437]],
+  [[-.012,-.022,-.367],[-.014,-.017,-.390],[-.016,-.021,-.411],[-.017,-.030,-.426],[-.015,-.047,-.430]],
+  [[-.027,-.024,-.357],[-.031,-.021,-.377],[-.034,-.025,-.393],[-.036,-.034,-.405],[-.032,-.048,-.407]],
+  [[.014,-.030,-.320],[.031,-.037,-.335],[.045,-.046,-.351],[.054,-.051,-.368],[.056,-.052,-.383]],
+];
+
+function buildPalm(skin, left, finish, digits) {
   const center = left ? [0,-22,-340] : [2,-48,44];
   const lobes = left ? [
     [0,-21,-345,32,18,42], [-5,-29,-316,30,21,28],
@@ -211,7 +220,7 @@ function buildPalm(skin, left, finish) {
     [-14,-45,41,19,30,18], [-22,-32,32,13,16,15],
     [20,-43,36,17,37,16],
   ];
-  for (const [base,next] of (left ? leftDigits : rightDigits).slice(0,4)) {
+  for (const [base,next] of digits.slice(0,4)) {
     const at = base.map((v,k)=>1000*(v*.53+next[k]*.47));
     lobes.push([...at,...(left ? [13,14,10] : [12,11,15])]);
   }
@@ -266,18 +275,19 @@ function buildPalm(skin, left, finish) {
   skin.add(new THREE.Mesh(geometry,finish));
 }
 
-export function createGlove(side) {
+export function createGlove(side, guard = false) {
   const left = side === 'left';
   const root = new THREE.Group();
   const skin = new THREE.Group();
-  const wrist = new THREE.Vector3(...(left ? leftWrist : rightWrist));
+  const digits = guard ? guardDigits : left ? leftDigits : rightDigits;
+  const wrist = guard ? new THREE.Vector3(0,-.023,-.290) : new THREE.Vector3(...(left ? leftWrist : rightWrist));
   skin.position.copy(wrist).negate();
   root.add(skin);
   const {palm,fingers} = gloveFinishes();
-  buildPalm(skin,left,palm);
+  buildPalm(skin,left,palm,digits);
   const palmPoint = new THREE.Vector3(...(left ? [0,-.020,-.345] : [.002,-.048,.044])).sub(wrist);
   const palmHeel = new THREE.Vector3(...(left ? [-.004,-.028,-.319] : [.008,-.069,.049])).sub(wrist);
-  const curves = (left ? leftDigits : rightDigits).map((row,i) => {
+  const curves = digits.map((row,i) => {
     const rest = row.map(p => new THREE.Vector3(...p));
     const joints = rest.map(p=>p.clone());
     const lengths = rest.map((p,j)=>j ? p.distanceTo(rest[j-1]) : 0);
@@ -587,9 +597,9 @@ export function createMeleeHand(roll = 0) {
   const root = new THREE.Group();
   root.name = 'melee-hand';
   const skin = new THREE.Group();
-  const wrist = new THREE.Vector3(.090, -.076, .035);
+  const wrist = new THREE.Vector3(.009, .100, .053);
   root.add(skin);
-  const {textile, leather, armor, thread} = gloveFinishes();
+  const {textile, leather, armor, thread, fingers: fabric} = gloveFinishes();
 
   function add(geometry, material, x, y, z) {
     const mesh = new THREE.Mesh(geometry, material);
@@ -607,14 +617,17 @@ export function createMeleeHand(roll = 0) {
     new THREE.Vector3(.034, -.003, -.010),
     new THREE.Vector3(.031, .000, -.050),
   ]);
+  const padding = add(new THREE.SphereGeometry(1, 24, 16), leather, .022, .006, .002);
+  padding.scale.set(.022, .030, .057);
   const palmSurface = createSurface(skin, 22, 24, () => 1, textile);
   for (let j = 0; j < palmSurface.rings; j++) {
     const t = j / (palmSurface.rings - 1);
     palmCurve.getPoint(t, ringCenter);
     palmCurve.getTangent(t, tangent);
     const crown = Math.sin(Math.PI * t);
-    const width = .025 + .009 * crown - .003 * Math.max(0, t - .80) / .20;
-    const depth = .0115 + .0025 * crown;
+    const taper = Math.sqrt(Math.min(1, t*6, (1-t)*7));
+    const width = (.024 + .009 * crown) * taper;
+    const depth = (.012 + .004 * crown) * taper;
     setRing(palmSurface, j, ringCenter, tangent, width, depth, new THREE.Vector3(0, 1, 0));
   }
   invalidate(palmSurface);
@@ -634,27 +647,27 @@ export function createMeleeHand(roll = 0) {
   for (let i = 0; i < 7; i++) {
     const stitch = new THREE.Mesh(new THREE.OctahedronGeometry(1), thread);
     stitch.scale.set(.0006, .0012, .0006);
-    stitch.position.set(.0528, .024, .027 - i * .0085);
+    stitch.position.set(.048, .019, .027 - i * .0085);
     skin.add(stitch);
   }
 
   // The wrist sits down and to the right of the handle, so the forearm enters
   // from the edge of frame instead of pointing a cuff cap at the camera.
-  const bridgeStart = new THREE.Vector3(.047, -.021, .034);
+  const bridgeStart = new THREE.Vector3(.026, .013, .012);
   const bridgeAxis = wrist.clone().sub(bridgeStart);
   const bridgeRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), bridgeAxis.clone().normalize());
-  const bridge = add(new THREE.CylinderGeometry(.0215, .026, bridgeAxis.length() + .010, 24), textile, 0, 0, 0);
+  const bridge = add(new THREE.CylinderGeometry(.030, .032, bridgeAxis.length() + .010, 24), textile, 0, 0, 0);
   bridge.position.lerpVectors(bridgeStart, wrist, .5);
   bridge.quaternion.copy(bridgeRotation);
 
-  const cuffStart = new THREE.Vector3(.066, -.048, .026);
+  const cuffStart = new THREE.Vector3(.021, .039, .025);
   const cuffAxis = wrist.clone().sub(cuffStart).normalize();
   const cuffRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), cuffAxis);
   for (const [t, r, length, material] of [
-    [.48, .0255, wrist.distanceTo(cuffStart) + .014, leather],
-    [.62, .0265, .014, armor],
-    [.54, .0265, .0022, thread],
-    [.80, .0265, .0024, armor],
+    [.48, .0375, wrist.distanceTo(cuffStart) + .014, leather],
+    [.62, .0395, .017, armor],
+    [.54, .0395, .0022, leather],
+    [.80, .0395, .0024, armor],
   ]) {
     const cuff = add(new THREE.CylinderGeometry(r, r * .95, length, 32), material, 0, 0, 0);
     cuff.position.lerpVectors(cuffStart, wrist, t);
@@ -662,7 +675,7 @@ export function createMeleeHand(roll = 0) {
   }
   const strap = add(new RoundedBoxGeometry(.028, .013, .009, 3, .003), armor, 0, 0, 0);
   strap.position.lerpVectors(cuffStart, wrist, .66);
-  strap.position.x += .014;
+  strap.position.x += .038;
   strap.quaternion.copy(cuffRotation);
 
   const fingerPlane = new THREE.Vector3(0, 0, 1);
@@ -671,10 +684,10 @@ export function createMeleeHand(roll = 0) {
   // the palm. The old path bulged outward first and stopped on the far side,
   // which left an open C and visible daylight through the fist.
   const fingerRows = [
-    {z: -.035, radius: .0102, wrap: .0277, start: .88, end: 5.30},
+    {z: -.035, radius: .0100, wrap: .0270, start: .88, end: 5.30},
     {z: -.012, radius: .0106, wrap: .0273, start: .80, end: 5.24},
     {z: .011, radius: .0102, wrap: .0266, start: .74, end: 5.14},
-    {z: .034, radius: .0093, wrap: .0256, start: .68, end: 5.04},
+    {z: .034, radius: .0088, wrap: .0245, start: .68, end: 5.04},
   ];
   const fingers = fingerRows.map(({z, radius, wrap, start, end}) => {
     const steps = [0, .16, .32, .50, .68, .85, 1];
@@ -682,10 +695,10 @@ export function createMeleeHand(roll = 0) {
       const angle = start + (end - start) * t;
       const knuckle = 1 + .034 * Math.exp(-Math.pow((t - .30) * 8.5, 2))
         + .024 * Math.exp(-Math.pow((t - .64) * 8.5, 2));
-      return new THREE.Vector3(Math.cos(angle) * wrap * knuckle, Math.sin(angle) * wrap * knuckle, z);
+      return new THREE.Vector3(Math.cos(angle) * wrap * knuckle, Math.sin(angle) * wrap * knuckle, z + .003 * t * Math.sign(-z));
     });
     const curve = new THREE.CatmullRomCurve3(points);
-    const surface = createSurface(skin, 29, 16, () => 1, textile);
+    const surface = createSurface(skin, 29, 16, (u,t) => .65 + .35*Math.sin(u*Math.PI*2)**2 - .15*t, fabric);
     for (let j = 0; j < surface.rings; j++) {
       const t = j / (surface.rings - 1);
       curve.getPoint(t, ringCenter);
@@ -694,13 +707,13 @@ export function createMeleeHand(roll = 0) {
       const knuckles = 1 + .05 * Math.exp(-Math.pow((t - .30) * 7.5, 2)) + .04 * Math.exp(-Math.pow((t - .64) * 7.5, 2));
       const tip = 1 - .30 * THREE.MathUtils.smoothstep(t, .86, 1);
       const width = radius * (1 - .07 * t) * knuckles * tip;
-      setRing(surface, j, ringCenter, tangent, width, width * .90, fingerPlane);
+      setRing(surface, j, ringCenter, tangent, width * 1.11, width * .93, fingerPlane);
     }
     invalidate(surface);
     surface.geometry.computeVertexNormals();
     // Cap the tip: an open tube reads as a black hole when the fist is backlit.
     curve.getPoint(1, ringCenter);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(radius * .70, 12, 9), textile);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(radius * .70, 12, 9), leather);
     cap.position.copy(ringCenter);
     cap.scale.set(1, .92, 1.05);
     skin.add(cap);
@@ -715,7 +728,7 @@ export function createMeleeHand(roll = 0) {
     for (const t of [.33, .66]) {
       curve.getPoint(t, ringCenter);
       curve.getTangent(t, tangent);
-      const torus = new THREE.TorusGeometry(radius * .93, .00042, 4, 18);
+      const torus = new THREE.TorusGeometry(radius * .87, .00032, 4, 18);
       torus.applyMatrix4(new THREE.Matrix4().compose(
         ringCenter,
         new THREE.Quaternion().setFromUnitVectors(creaseAxis, tangent),
@@ -731,13 +744,13 @@ export function createMeleeHand(roll = 0) {
   const thumbPoints = [
     new THREE.Vector3(.027, .018, -.016),
     new THREE.Vector3(.031, .025, -.028),
-    new THREE.Vector3(.027, .031, -.040),
-    new THREE.Vector3(.017, .033, -.050),
-    new THREE.Vector3(.005, .029, -.057),
-    new THREE.Vector3(-.003, .021, -.053),
+    new THREE.Vector3(.025, .036, -.040),
+    new THREE.Vector3(.014, .039, -.046),
+    new THREE.Vector3(-.001, .036, -.048),
+    new THREE.Vector3(-.013, .029, -.043),
   ];
   const thumbCurve = new THREE.CatmullRomCurve3(thumbPoints);
-  const thumb = createSurface(skin, 27, 16, () => 1, textile);
+  const thumb = createSurface(skin, 27, 16, () => 1, fabric);
   for (let j = 0; j < thumb.rings; j++) {
     const t = j / (thumb.rings - 1);
     thumbCurve.getPoint(t, ringCenter);
@@ -759,7 +772,7 @@ export function createMeleeHand(roll = 0) {
     creaseGeometries.push(torus);
   }
   thumbCurve.getPoint(1, ringCenter);
-  const thumbCap = new THREE.Mesh(new THREE.SphereGeometry(.0082, 12, 9), textile);
+  const thumbCap = new THREE.Mesh(new THREE.SphereGeometry(.0082, 12, 9), leather);
   thumbCap.position.copy(ringCenter);
   thumbCap.scale.set(1, .9, 1.04);
   skin.add(thumbCap);
@@ -789,7 +802,7 @@ export function createMeleeHand(roll = 0) {
   skin.add(thumbPad);
 
   // A stitched leather wedge closes the gap between the index finger and thumb.
-  const web = new THREE.Mesh(new RoundedBoxGeometry(.014, .024, .020, 3, .0055), leather);
+  const web = new THREE.Mesh(new RoundedBoxGeometry(.024, .028, .026, 3, .010), leather);
   web.position.set(.027, .018, -.020);
   web.rotation.z = -.24;
   skin.add(web);

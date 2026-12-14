@@ -69,7 +69,19 @@ export function createDmrModel() {
 
   // Compact reflex sight on the top rail. An open rectangular hood keeps the
   // sight picture clear at aim; the illuminated dot is the shared HUD reticle.
-  box(m.black, 0, .098, -.045, .034, .014, .090, .004);
+  box(m.black, 0, .098, -.064, .038, .014, .112, .004);
+  box(m.darksteel, 0, .110, -.101, .032, .012, .028, .002);
+  for (const side of [-1,1]) {
+    box(m.gunmetal,side*.032,.029,.089,.004,.035,.125,.002);
+    box(m.tan,side*.034,.027,.089,.003,.026,.116,.001);
+    for (const z of [.042,.133]) {
+      cylinder(m.darksteel,side*.036,.028,z,.005,.003,'x');
+      cylinder(m.black,side*.038,.028,z,.0025,.001,'x',6);
+    }
+    for (let i=0;i<6;i++) box(m.black,side*.033,.049,.068+i*.013,.003,.004,.008,.001);
+  }
+  box(m.black,0,.034,.177,.060,.059,.008,.003);
+  box(m.tan,0,.034,.186,.061,.057,.010,.004);
   box(m.gunmetal, 0, .118, -.105, .032, .007, .012, .002);
   box(m.gunmetal, 0, .150, -.105, .032, .007, .012, .002);
   for (const side of [-1, 1]) {
@@ -81,8 +93,8 @@ export function createDmrModel() {
 
   // Folding bipod under the handguard.
   for (const side of [-1, 1]) {
-    cylinder(m.gunmetal, side * .018, -.030, -.34, .0055, .18, 'z', 8);
-    box(m.black, side * .018, -.040, -.43, .012, .012, .020, .003);
+    cylinder(m.gunmetal, side * .018, -.005, -.34, .0055, .18, 'z', 8);
+    box(m.black, side * .018, -.010, -.43, .012, .012, .020, .003);
   }
 
   // Charging handle and ejection port.

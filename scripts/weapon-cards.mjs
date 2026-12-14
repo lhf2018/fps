@@ -125,6 +125,11 @@ for (const [id, file, type, variant] of firearms) {
     if (variant) vm.setVariant(variant);
     else vm.setVariant('classic');
     vm.setWeapon(id);
+    vm.poseReload(0,0,0,0);
+    for (const name of ['left','right']) vm.model.getObjectByName(name).visible = false;
+    vm.sleeves.left.setVisible(false);
+    vm.sleeves.right.setVisible(false);
+    vm.dot.visible = false;
     vm.model.updateMatrixWorld(true);
     return card.snapshot(vm.model, type === 'webp' ? 'image/webp' : 'image/png');
   }, {id, type, variant});
@@ -141,7 +146,9 @@ await page.evaluate(() => { window.card.scene.remove(window.card.vm.model); });
 for (const variant of ['standard', 'tactical']) {
   const url = await page.evaluate(async (variant) => {
     const {createP9} = await import('/src/riposte/p9.js');
+    const {shadeModel} = await import('/src/model-shading.js');
     const gun = createP9(variant === 'tactical');
+    shadeModel(gun);
     window.card.scene.add(gun);
     const data = window.card.snapshot(gun, 'image/png');
     window.card.detach(gun);

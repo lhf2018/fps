@@ -193,12 +193,12 @@ function materials() {
   const bright = steelSet({ base: 92, roughBase: 62, brushed: true });
   const polymer = polymerSet(29);
   const magazine = magazineSet();
-  const env = { envMapIntensity: 1.35 };
+  const env = { envMapIntensity: .96 };
   const receiver = new THREE.MeshPhysicalMaterial({
     color: 0xc6cdd3, map: bluedSteel.color, roughnessMap: bluedSteel.roughness,
     metalness: .62, metalnessMap: bluedSteel.metalness,
     normalMap: bluedSteel.normal, normalScale: new THREE.Vector2(.22, .22),
-    roughness: .40, clearcoat: .32, clearcoatRoughness: .28, envMapIntensity: 1.50,
+    roughness: .40, clearcoat: .32, clearcoatRoughness: .28, envMapIntensity: 1.08,
   });
   const steel = new THREE.MeshPhysicalMaterial({
     color: 0xc4cbd1, map: bluedSteel.color, roughnessMap: bluedSteel.roughness,
@@ -837,6 +837,10 @@ export function createSmgModel(housingScale = DEFAULT_HOUSING) {
   st.add(new RoundedBoxGeometry(.0030, .0120, .0180, 2, .0012)
     .translate(-.0290, .0420, .0700), 'wornEdge');
 
+  for (let i=0;i<9;i++) {
+    st.add(new RoundedBoxGeometry(.019,.00125,.0014,1,.00045)
+      .translate(0,.017+i*.0037,.212), 'rubber');
+  }
   st.flush(stock, mats);
 
   // ---- markings -----------------------------------------------------------

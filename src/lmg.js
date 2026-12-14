@@ -19,8 +19,15 @@ export function createLmgModel() {
   for (let i = 0; i < 7; i++) box(m.gunmetal, 0, .120, -.105 + i * .040, .060, .006, .018, .002);
   // Feed cover on the left side, hinged at the top.
   const feedCover = group('lmg-feed-cover', -.038, .090, -.010);
-  box(m.darksteel, 0, 0, 0, .010, .050, .160, .006);
-  box(m.black, -.006, -.010, 0, .006, .030, .120, .004);
+  feedCover.add(box(m.darksteel, 0, 0, 0, .010, .050, .160, .006));
+  feedCover.add(box(m.black, -.006, -.010, 0, .006, .030, .120, .004));
+  for (const side of [-1,1]) {
+    box(m.gunmetal,side*.041,.042,.136,.004,.034,.147,.002);
+    for (let i=0;i<8;i++) box(m.olive,side*.043,.042,.083+i*.015,.004,.023,.008,.001,-.27);
+    for (const z of [.073,.20]) cylinder(m.darksteel,side*.044,.042,z,.005,.002,'x');
+  }
+  box(m.black,0,.086,.170,.069,.032,.008,.003);
+  box(m.gunmetal,0,.086,.175,.054,.024,.006,.002);
   // Ejection port and charging handle.
   box(m.black, .040, .050, -.030, .008, .030, .090, .004);
   const charging = box(m.steel, .050, .065, -.045, .022, .014, .060, .004);
@@ -54,8 +61,8 @@ export function createLmgModel() {
   box(m.gunmetal, 0, -.020, .398, .022, .014, .170, .004);
   box(m.olive, 0, .018, .472, .046, .082, .040, .010);
   box(m.rubber, 0, .010, .498, .050, .092, .018, .006);
-  box(m.black, 0, .078, .385, .018, .010, .120, .004);
-  torus(m.gunmetal, 0, -.070, .430, .012, .003, 'y');
+  box(m.black, 0, .066, .385, .018, .010, .120, .004);
+  torus(m.gunmetal, 0, -.028, .468, .012, .003, 'x');
 
   // Pistol grip, trigger guard and trigger.
   box(m.polymer, 0, -.075, .070, .042, .150, .058, .012, -.18);
@@ -65,10 +72,13 @@ export function createLmgModel() {
 
   // 100-round assault pack, belt and feed chute.
   const ammoBox = group('lmg-ammo-box', 0, -.185, -.040);
-  box(m.black, 0, 0, 0, .105, .150, .190, .016);
-  box(m.olive, 0, .066, 0, .098, .026, .176, .008);
-  box(m.rubber, 0, -.070, 0, .090, .012, .170, .006);
-  for (let i = 0; i < 5; i++) box(m.brass, .048, .030 - i * .024, .020, .018, .009, .013, .002);
+  ammoBox.add(box(m.black, 0, 0, 0, .105, .150, .190, .016));
+  ammoBox.add(box(m.olive, 0, .066, 0, .098, .026, .176, .008));
+  ammoBox.add(box(m.rubber, 0, -.070, 0, .090, .012, .170, .006));
+  for (let i = 0; i < 5; i++) ammoBox.add(box(m.brass, .048, .030 - i * .024, .020, .018, .009, .013, .002));
+  box(m.polymer,0,-.068,-.059,.064,.09,.104,.008);
+  box(m.gunmetal,0,-.018,-.152,.022,.025,.063,.005);
+  box(m.gunmetal,0,-.103,-.056,.078,.018,.116,.004);
   // Belt links climb from the pack into the feed tray.
   for (let i = 0; i < 5; i++) {
     const y = -.080 + i * .022, z = -.070 + i * .010;
@@ -80,14 +90,14 @@ export function createLmgModel() {
   // Folding bipod under the heat shield. The legs hang down from the gas block
   // and meet the deck when the gun is braced, rather than floating in profile.
   for (const side of [-1, 1]) {
-    cylinder(m.gunmetal, side * .020, -.070, -.390, .006, .120, 'y', 8);
+    cylinder(m.gunmetal, side * .020, -.054, -.390, .006, .152, 'y', 8);
     box(m.black, side * .020, -.132, -.390, .014, .010, .022, .003);
     cylinder(m.steel, side * .020, -.140, -.390, .004, .026, 'y', 8);
   }
   box(m.gunmetal, 0, -.124, -.390, .046, .008, .012, .003);
 
   // Sling loop.
-  torus(m.gunmetal, 0, -.095, -.155, .014, .003, 'y');
+  torus(m.gunmetal, 0, -.012, -.155, .014, .003, 'x');
 
   const anchorMetres = {
     grip: new THREE.Vector3(0, -.018, .050),
@@ -110,7 +120,7 @@ export function createLmgModel() {
     const drop = smooth(reload, .05, .25);
     const seat = smooth(reload, .62, .88);
     ammoBox.position.y = -.185 - drop * .20 + seat * .20;
-    ammoBox.rotation.x = drop * .18;
+    ammoBox.rotation.x = (drop-seat) * .18;
     ammoBox.visible = reload < .34 || reload > .68;
     feedCover.rotation.z = -.75 * (smooth(reload, .03, .12) * (1 - smooth(reload, .86, .97)));
     const handle = metric.getObjectByName('lmg-charging');

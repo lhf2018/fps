@@ -712,7 +712,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   glowCtx.fillRect(0, 0, 64, 64);
   const glowTexture = new THREE.CanvasTexture(glowCanvas);
   glowTexture.colorSpace = THREE.SRGBColorSpace;
-  const coneGeometry = new THREE.CylinderGeometry(.055, 2.4, 1, 12, 1, true);
+  const coneGeometry = new THREE.CylinderGeometry(.055, 2.4, 1, 32, 1, true);
   function lamp(x, z, height, reachX, reachZ, power, castsShadow) {
     const pole = tube(scene, galvanized, x, height / 2, z, 0.086, height);
     block(pole);
@@ -760,8 +760,24 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
       color: vivid ? 0xff8f38 : 0xffb45d, transparent: true, opacity: 0,
       depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
     }));
-    cone.position.set(x, height / 2, z + .55);
-    cone.scale.y = height;
+    const axis = light.position.clone().sub(light.target.position);
+    cone.position.lerpVectors(light.position,light.target.position,.5);
+    cone.scale.y = axis.length();
+    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis.normalize());
+    cone.layers.set(directViewLayer);
+    cone.material.side = THREE.FrontSide;
+    cone.material.opacity = (quality.storm ? .14 : .085) * (dusk ? .55 : 1);
+    cone.material.onBeforeCompile = shader => {
+      const vary = 'varying float shaftFade;\n';
+      shader.vertexShader = vary + shader.vertexShader.replace('#include <project_vertex>',`
+        #include <project_vertex>
+        float edge=abs(dot(normalize(normalMatrix*normal),normalize(mvPosition.xyz)));
+        shaftFade=smoothstep(0.,.83,edge)*smoothstep(0.,.8,uv.y)
+          *smoothstep(.3,2.,length(mvPosition.xyz));
+      `);
+      shader.fragmentShader = vary + shader.fragmentShader.replace('#include <opaque_fragment>',
+        'diffuseColor.a *= shaftFade;\n#include <opaque_fragment>');
+    };
     cone.renderOrder = 2;
     scene.add(cone);
     localLights.push({ light, power, emitter, glow, cone });
@@ -1021,20 +1037,18 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   floor.aoMap.channel = 2;
 
   // Only prepare the environment chosen in the launcher.
-  // Night is intentionally blue, but the deck and the soldiers on it need to
-  // stay readable. Raise the two existing fill sources and the baked
-  // environment instead of adding real-time lights; the shader light count and
-  // shadow topology stay unchanged.
-  scene.environmentIntensity = isDay ? .67 : .80;
+  // Open vertical surfaces with diffuse sky and bounced light. Keep the
+  // sky, lamp highlights and camera exposure independent of this lift.
+  scene.environmentIntensity = isDay ? .67 : .92;
   scene.fog.color.set(isDay ? '#a6b9c6' : '#26364a');
   scene.fog.density = quality.storm ? (isDay ? .0095 : .0132)
     : isDay ? (quality.atmosphere ? .0063 : .004) : (quality.atmosphere ? .0072 : .0052);
   if (quality.storm) scene.fog.color.set(isDay ? '#6e7d84' : '#1e2a34');
-  fill.color.set(isDay ? 0xc2e1ff : 0xb4d5ff);
-  fill.groundColor.set(isDay ? 0xa89a83 : 0x6a5848);
-  fill.intensity = isDay ? .73 : .72;
+  fill.color.set(isDay ? 0xc2e1ff : 0xbad6ff);
+  fill.groundColor.set(isDay ? 0xa89a83 : 0x998e84);
+  fill.intensity = isDay ? .73 : 1.24;
   moonlight.color.set(isDay ? 0xffedd3 : 0xaecfff);
-  moonlight.intensity = isDay ? 3.12 : .96;
+  moonlight.intensity = isDay ? 3.12 : 1.54;
   // Keep the entire yard in front of the shadow camera, even at night.
   moonlight.position.set(...(isDay ? [-32, 30, -18] : [-8, 11, -12]))
     .setLength(65).add(moonlight.target.position);
@@ -1061,7 +1075,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     light.intensity = quality.lighting ? power * (isDay ? .02 : dusk ? .61 : 1.12) : 0;
     emitter.emissiveIntensity = isDay ? .12 : dusk ? 2 : 3.7;
     glow.material.opacity = isDay || !quality.lighting ? 0 : .52;
-    cone.visible = false;
+    cone.visible = !isDay && quality.lighting && quality.name !== 'PERFORMANCE';
     light.shadow.needsUpdate = true;
   }
   cyan.emissiveIntensity = isDay ? .44 : 3.8;
@@ -1118,6 +1132,8 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
           +exp(-length((p.xz-vec2(-15.5,-27.0))*0.24))
           +exp(-length((p.xz-vec2(15.0,-18.0))*0.24));
         opacity=smoothstep(1.5,4.5,viewDistance)*(1.0-smoothstep(10.0,27.0,viewDistance));
+        if ((p.y<5.83 && abs(p.x+20.)<5.24 && abs(p.z+37.)<3.3)
+          || (p.y<5.97 && abs(p.x-23.)<3.21 && abs(p.z+4.2)<3.82)) opacity=0.;
         opacity*=smoothstep(0.0,0.6,p.y)*(1.0-smoothstep(7.0,10.0,p.y))*(0.035+0.19*lamp);
         opacity*= (dropEnd>0.0?0.11:1.0) * mix(1.0,.30,daylight) * mix(1.0,2.3,storm);
         gl_Position=projectionMatrix*eye;

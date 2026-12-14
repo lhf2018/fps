@@ -7,6 +7,7 @@ export const gameplayFields = [
   { key: 'sensitivity', label: '鼠标灵敏度', min: .2, max: 2, step: .05, value: 1, suffix: '×', digits: 2 },
   { key: 'adsSensitivity', label: '开镜灵敏度', min: .2, max: 1.2, step: .05, value: .7, suffix: '×', digits: 2 },
   { key: 'masterVolume', label: '主音量', min: 0, max: 1, step: .05, value: .8, percent: true },
+  { key: 'stepVolume', label: '自己的脚步声', min: 0, max: 1, step: .05, value: .35, percent: true },
   { key: 'crosshairScale', label: '准星大小', min: .6, max: 1.8, step: .1, value: 1, suffix: '×', digits: 1 },
   { key: 'uiScale', label: '界面缩放', min: .85, max: 1.15, step: .05, value: 1, suffix: '×', digits: 2 },
 ];

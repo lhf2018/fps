@@ -1,3 +1,4 @@
+import {satinFinish} from '../satin-finish.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 // Adapted from Riposte: Frontline, BenDBSS (MIT).
 // Revision 31ca050d8ce59f4885c01a3237f68cdf186c9b60; see public/credits/riposte-frontline/LICENSE.
@@ -142,6 +143,9 @@ function buildP9(c) {
     part(sl, dotG, M.dotW, 0, Py(126), Pz(299) + 0.0001, 0.0011, 0.0011, 0.0004);
   }
 
+  // Shallow relief on the camera-facing end of the slide.
+  rb(sl,K,0,Py(269),Pz(1608),.019,.012,.0028,.001,-.19);
+  for (let j=0;j<3;j++) rb(sl,B,0,Py(247+j*22),Pz(1621+j*4),.015,.001,.001,.00035);
   // ----- canon fixe : couronne et âme au ras du nez -----
   cz(g, M.metal, 0, by, Pz(188) + 0.006, 0.0068, 0.012);
   cz(g, K, 0, by, Pz(188) - 0.0001, 0.0046, 0.0006);
@@ -227,6 +231,11 @@ function buildP9(c) {
 export function createP9(tactical=false){
  const g=new THREE.Group(), frame=new THREE.MeshStandardMaterial({color:tactical?0x8a7a58:0x2a2d2b,roughness:.8});
  const M={blued:new THREE.MeshStandardMaterial({color:0x272e32,metalness:.75,roughness:.34}),polyM:frame,rubber:new THREE.MeshStandardMaterial({color:0x131818,roughness:.9}),metal:new THREE.MeshStandardMaterial({color:0x7e8587,metalness:.85,roughness:.28}),grip:frame,dot:new THREE.MeshBasicMaterial({color:0xdd3830}),dotW:new THREE.MeshBasicMaterial({color:0xe5ebd2})};
+ M.blued.roughnessMap = M.metal.roughnessMap = satinFinish();
+ M.blued.roughness = .52;
+ M.blued.color.set(0x353c42);
+ frame.bumpMap = satinFinish();
+ frame.bumpScale = .00012;
  const info={magHome:new THREE.Vector3(),gripR:new THREE.Vector3(),gripL:new THREE.Vector3(),mount:{},muzzle:new THREE.Object3D(),eject:new THREE.Object3D()};
  buildP9({g,M,info,optic:tactical});
  g.name='body';info.slide.name='slide';

@@ -214,11 +214,6 @@ function helmetGeometry() {
   return geometry;
 }
 
-// Every team accessory is merged into one vertex-coloured mesh per bone, so a
-// full kit costs four extra draw calls rather than a dozen.
-const gearMaterial = new THREE.MeshStandardMaterial({
-  vertexColors: true, roughness: .82, metalness: .12,
-});
 const palettes = {
   blue: {
     suit: 0x5a76a8, gear: 0x33445c, plate: 0x2c3d54, helmet: 0x31445e,
@@ -231,7 +226,23 @@ const palettes = {
   },
 };
 
-export async function loadDockSoldiers() {
+// Approximate diffuse bounce and broad sky reflections before material AO
+// and fog, using the existing view-space normal and view direction.
+function nightBounce(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
+    float grazing = 1.0 - saturate(dot(normal, geometryViewDir));
+    reflectedLight.indirectDiffuse += sqrt(max(material.diffuseColor, vec3(0.0))) * vec3(.34, .33, .32);
+    reflectedLight.indirectSpecular += vec3(.055, .079, .108) * grazing * grazing;
+    #include <aomap_fragment>
+  `);
+}
+
+export async function loadDockSoldiers(night = false) {
+  // All merged accessories share one material across both teams.
+  const gearMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: .82, metalness: .12,
+  });
+  if (night) gearMaterial.onBeforeCompile = nightBounce;
   const { scene } = await new GLTFLoader().loadAsync('/characters/dock-soldier.glb');
   const materials = new Set();
   scene.traverse(mesh => {
@@ -240,6 +251,7 @@ export async function loadDockSoldiers() {
     if (mesh.material.name === 'HeadphonesT') mesh.visible = false;
   });
   for (const material of materials) {
+    if (night && /_Head$/i.test(material.name)) material.onBeforeCompile = nightBounce;
     for (const map of [material.map, material.normalMap, material.roughnessMap]) {
       if (map) map.anisotropy = 8;
     }
@@ -250,6 +262,7 @@ export async function loadDockSoldiers() {
     color: palettes.red.cap, roughness: .93, metalness: .02,
     normalMap: clothNormal, normalScale: new THREE.Vector2(.32, .32),
   });
+  if (night) redCapMaterial.onBeforeCompile = nightBounce;
   const shadowMaterial = new THREE.MeshBasicMaterial({ map: contactMap(), transparent: true, depthWrite: false });
   const shadowPlane = new THREE.PlaneGeometry(1.04, .78);
   const rifleTemplate = rifle();
@@ -289,6 +302,7 @@ export async function loadDockSoldiers() {
       }
       if (/Head|Eye/i.test(name)) return;
       mesh.material = mesh.material.clone();
+      if (night) mesh.material.onBeforeCompile = nightBounce;
       if (/Pads|Puches/i.test(name)) mesh.material.color.setHex(pal.gear);
       else if (/Plate/i.test(name)) mesh.material.color.setHex(pal.plate);
       else mesh.material.color.setHex(pal.suit);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { satinFinish } from './satin-finish.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // All melee models share one grip frame: the handle runs along local Z, centred
@@ -7,11 +8,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 export const meleeWeapons = ['knife', 'stiletto', 'bowie'];
 
 const PROFILES = {
-  // Tactical tanto: clipped spine, reinforced point and a short serrated ramp.
+  // Dark satin finish with a clipped silhouette.
   knife: {
     blade: [[-.062,.019],[-.148,.019],[-.196,.015],[-.238,.004],[-.244,-.006],[-.218,-.017],[-.150,-.022],[-.092,-.021],[-.062,-.017]],
     thickness: .0064,
-    bladeColor: 0x3b4448,
+    bladeColor: 0x606b71,
     bladeRoughness: .27,
     edge: 0xb9c6c9,
     guard: 0x24292a,
@@ -60,68 +61,56 @@ function roundedBox(w, h, d, r = .004) {
   return new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w * .45, h * .45, d * .45));
 }
 
-function bladeGeometry(profile, thickness) {
-  const shape = new THREE.Shape();
-  profile.forEach(([z, y], index) => {
-    if (index) shape.lineTo(z, y);
-    else shape.moveTo(z, y);
-  });
-  shape.closePath();
-  const bevel = Math.min(.0011, thickness * .22);
-  const depth = Math.max(.0008, thickness - bevel * 2);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: bevel,
-    bevelOffset: -bevel,
-    bevelSegments: 2,
-    curveSegments: 6,
-    steps: 1,
-  });
-  geometry.translate(0, 0, -depth / 2);
-  // Profile X becomes world Z, extrusion becomes blade thickness on X.
-  geometry.rotateY(-Math.PI / 2);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
+// Build one closed surface. Adjacent bands share their boundary positions,
+// with separate normals at the polished facets so grazing highlights travel.
 function addBlade(group, spec, bladeMaterial, edgeMaterial) {
-  const blade = new THREE.Mesh(bladeGeometry(spec.blade, spec.thickness), bladeMaterial);
-  group.add(blade);
-
-  // A narrow polished bevel follows the cutting edge on both faces. It sits a
-  // hair proud of the blade so the highlight reads at viewmodel distance.
-  const edge = spec.blade.slice(0, Math.max(3, spec.blade.length - 3));
-  const cutting = spec.blade.slice(-4);
-  const edgeShape = new THREE.Shape();
-  const edgePoints = [...cutting, ...edge.reverse()].map(([z, y]) => [z, y * .72 + .001]);
-  edgePoints.forEach(([z, y], index) => index ? edgeShape.lineTo(z, y) : edgeShape.moveTo(z, y));
-  edgeShape.closePath();
-  const edgeGeometry = new THREE.ExtrudeGeometry(edgeShape, {
-    depth: spec.thickness * 1.08, bevelEnabled: false, curveSegments: 4, steps: 1,
-  });
-  edgeGeometry.translate(0, 0, -spec.thickness * .54);
-  edgeGeometry.rotateY(-Math.PI / 2);
-  const bevel = new THREE.Mesh(edgeGeometry, edgeMaterial);
-  bevel.scale.set(1, 1.012, 1);
-  group.add(bevel);
-
-  // Fuller / forged line down the middle of each face.
-  const line = new THREE.Mesh(new THREE.BoxGeometry(spec.thickness * 1.06, .0032, .105),
-    mat(0x1b2021, .35, .52));
-  line.position.set(0, spec.blade[0][1] * .12, -.158);
-  group.add(line);
-
-  if (spec.style === 'slash') {
-    for (let i = 0; i < 7; i++) {
-      const tooth = new THREE.Mesh(new THREE.ConeGeometry(.0032, .0065, 4), edgeMaterial);
-      tooth.position.set(0, .0195 - i * .0004, -.086 - i * .0105);
-      tooth.rotation.z = Math.PI;
-      tooth.rotation.x = .18;
-      group.add(tooth);
+  const tip = Math.min(...spec.blade.map(([z]) => z));
+  const index = spec.blade.findIndex(([z]) => z === tip);
+  const top = spec.blade.slice(0, index + 1);
+  const bottom = spec.blade.slice(index).reverse();
+  function sample(path, z) {
+    for (let i = 1; i < path.length; i++) {
+      const [a, y] = path[i - 1], [b, end] = path[i];
+      if (z >= b) return THREE.MathUtils.lerp(y, end, (z - a) / (b - a));
     }
+    return path.at(-1)[1];
   }
+  const slim = spec.style === 'thrust';
+  const sections = [...new Set(spec.blade.map(([z]) => z))].sort((a,b) => b-a).map(z => {
+    const high = sample(top,z), low = sample(bottom,z);
+    const half = spec.thickness * .5 * Math.min(1, (z-tip) / .060);
+    const point = (x,t) => [x*half, THREE.MathUtils.lerp(low,high,t), z];
+    const side = slim
+      ? [[.32,.055],[1,.50],[.32,.945]]
+      : [[.34,.052],[1,.34],[1,.84],[.74,.97]];
+    return [point(0,0), ...side.map(([x,t]) => point(x,t)), point(0,1),
+      ...side.reverse().map(([x,t]) => point(-x,t))];
+  });
+  const bands = [[],[]];
+  const count = sections[0].length;
+  for (let i = 0; i < count; i++) {
+    const next = (i+1)%count;
+    const polished = !i || !next || (slim && (i === count/2 || next === count/2));
+    const face = bands[Number(polished)];
+    for (let j = 1; j < sections.length; j++) {
+      const a = sections[j-1], b = sections[j];
+      face.push(...a[i], ...b[i], ...a[next]);
+      if (j < sections.length-1) face.push(...a[next], ...b[i], ...b[next]);
+    }
+    const base = sections[0];
+    if (i && next) bands[0].push(...base[0], ...base[i], ...base[next]);
+  }
+  bands.forEach((positions, i) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions,3));
+    geometry.computeVertexNormals();
+    const uv = [];
+    for (let k=0; k<positions.length; k+=3) {
+      uv.push((-positions[k+2]-.06)/.23, .5+positions[k+1]*14);
+    }
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+    group.add(new THREE.Mesh(geometry, i ? edgeMaterial : bladeMaterial));
+  });
 }
 
 function addHandle(group, spec) {
@@ -141,16 +130,21 @@ function addHandle(group, spec) {
     group.add(ring);
   }
 
-  const guard = new THREE.Mesh(roundedBox(.076, .013, .017, .004), metal);
+  const guard = new THREE.Mesh(roundedBox(.063, .034, .017, .004), metal);
   guard.position.set(0, .001, -.061);
   group.add(guard);
   for (const side of [-1, 1]) {
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(.0075, .0075, .019, 12), metal);
     cap.rotation.x = Math.PI / 2;
-    cap.position.set(side * .034, .001, -.059);
+    cap.position.set(side * .029, .001, -.059);
     group.add(cap);
   }
 
+  for (const z of [.051,.055,.064]) {
+    const trim = new THREE.Mesh(new THREE.TorusGeometry(.018,.001,8,32), z === .055 ? accent : wrap);
+    trim.position.z = z;
+    group.add(trim);
+  }
   const pommel = new THREE.Mesh(new THREE.CylinderGeometry(.019, .0165, .018, 18, 1), metal);
   pommel.rotation.x = Math.PI / 2;
   pommel.position.z = .058;
@@ -169,9 +163,10 @@ export function createMeleeWeapon(id = 'knife') {
   const spec = PROFILES[id] ?? PROFILES.knife;
   const group = new THREE.Group();
   group.name = 'melee-' + id;
-  const bladeMaterial = mat(spec.bladeColor, .88, spec.bladeRoughness,
+  const bladeMaterial = mat(spec.bladeColor, .81, spec.bladeRoughness,
     { clearcoat: .35, clearcoatRoughness: .26 });
-  const edgeMaterial = mat(spec.edge, .96, .18);
+  bladeMaterial.roughnessMap = satinFinish();
+  const edgeMaterial = mat(spec.edge, .92, .23);
   addBlade(group, spec, bladeMaterial, edgeMaterial);
   addHandle(group, spec);
   group.userData.melee = { id, style: spec.style, grip: new THREE.Vector3(0, 0, 0) };

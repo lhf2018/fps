@@ -431,8 +431,18 @@ export class RangeAudio {
     thump(now + .165, .40, 66);
   }
 
+  shelterRain(inside) {
+    if (!this.rainSource || this.inside === inside) return;
+    this.inside = inside;
+    const now = this.context.currentTime;
+    this.rainFilter.frequency.setTargetAtTime(inside ? 960 : 7900, now, .19);
+    this.rainGain.gain.setTargetAtTime(this.rainLevel * (inside ? .42 : 1), now, .24);
+  }
+
   startRain(level = .14) {
     if (this.rainSource) return;
+    this.rainLevel = level;
+    this.inside = false;
     const source = this.context.createBufferSource();
     const filter = this.context.createBiquadFilter();
     const gain = this.context.createGain();

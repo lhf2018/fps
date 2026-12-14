@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Vector3,Box3} from 'three';
 import {gripShape,gripSdf} from '../src/riposte/grip.js';
 import {navLinkClear} from '../src/riposte/navigation.js';
+import {shadeModel} from '../src/model-shading.js';
 import {createP9} from '../src/riposte/p9.js';
 import {createMeleeWeapon, meleeWeapons} from '../src/melee.js';
 import {primaryWeapons, replayWeapons, shotSound, weapons} from '../src/weapons.js';
@@ -59,6 +60,33 @@ test('the four new service weapons keep their intended roles',()=>{
   assert.equal(weapons.rpg.capacity,1);
   assert.ok(weapons.rpg.rocketDamage>=300&&weapons.rpg.rocketRadius>=8);
   assert.equal(shotSound('rpg'),'shot-rpg');
+});
+
+test('baked shading leaves shared geometry, lens and model bounds intact',()=>{
+  const model = createP9(true);
+  const original = model.clone();
+  const bounds = new Box3().setFromObject(model);
+  const samples = [];
+  original.traverseVisible(mesh=>{if(mesh.isMesh) samples.push(mesh);});
+  shadeModel(model);
+  let index=0, shaded=0;
+  model.traverseVisible(mesh=>{
+    if(!mesh.isMesh)return;
+    const before=samples[index++];
+    if(!before.material.isMeshStandardMaterial || before.material.transparent){
+      assert.equal(mesh.material,before.material);
+      return;
+    }
+    const {color,position}=mesh.geometry.attributes;
+    assert.equal(position,before.geometry.attributes.position);
+    assert.notEqual(mesh.geometry,before.geometry);
+    assert.equal(mesh.material.vertexColors,true);
+    assert.equal(color.count,position.count);
+    assert.ok(color.array.every(Number.isFinite));
+    shaded++;
+  });
+  assert.ok(shaded>0);
+  assert.ok(new Box3().setFromObject(model).equals(bounds));
 });
 
 test('three melee blades share a grip frame and stay in the kit',()=>{
