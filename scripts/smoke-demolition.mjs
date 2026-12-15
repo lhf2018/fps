@@ -19,6 +19,15 @@ try {
   await p.evaluate(()=>rangeDebug.reset('battle','easy'));
   await p.evaluate(()=>{rangeDebug.step(.2);});
 
+  const bSite=await p.evaluate(()=>{
+    rangeDebug.reset('battle','easy');
+    rangeDebug.place(13,-24);
+    rangeDebug.move('KeyE',true);
+    rangeDebug.step(3.1);
+    return rangeDebug.getMatchState().demolition.planted;
+  });
+  assert.equal(bSite?.code,'B');
+  await p.evaluate(()=>{rangeDebug.reset('battle','easy');rangeDebug.step(.2);});
   const result=await p.evaluate(()=>{
     const d=rangeDebug;
     const placed=d.place(-14,-12);
@@ -42,6 +51,7 @@ try {
     return d.getMatchState().demolition;
   });
   console.log('AI defense',defense);
+  assert.doesNotMatch(defense.contribution,/NaN/);
   assert.equal(defense.reason,'拆除成功');
   const handoff=await p.evaluate(()=>{
     const d=rangeDebug;

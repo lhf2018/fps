@@ -1221,7 +1221,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     rig.contactWeapon = null;
   }
 
-  function poseReload(progress, aim = 0, kick = 0, time = 0, cycle = 0, release = 0, spin = 0) {
+  function poseReload(progress, aim = 0, kick = 0, time = 0, cycle = 0, release = 0, spin = 0, interaction = null) {
     const meleeData = meleeRigs.get(currentWeapon);
     guard.root.visible = !!meleeData;
     if (meleeData) { poseMelee(time); return; }
@@ -1406,6 +1406,14 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     if (throwing) {
       handRotation.copy(supportRotation)
         .slerp(throwHandRotation, THREE.MathUtils.smoothstep(throwU, .02, .18));
+    }
+    if (interaction && !throwing && !progress) {
+      const t=interaction.elapsed;
+      const reach=THREE.MathUtils.smoothstep(Math.min(t,interaction.total-t),0,.27);
+      const pulse=.5+.5*Math.sin(t*11);
+      magWrist.set(-.085,-.19+.022*pulse,-.38-.035*pulse).applyMatrix4(bodyToModel);
+      left.root.position.lerp(magWrist,reach);
+      handRotation.slerp(throwHandRotation,reach*.8);
     }
     // During the hidden replacement window, turn into the new grip over several
     // simulation ticks. The new hand is settled before the weapon rises again.

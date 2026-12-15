@@ -17,7 +17,7 @@ import {
   getScoreboard,
   battleDamage,
 } from './battle-combat.js';
-import { beginRound, tickRound } from './demolition.js';
+import { beginRound, tickRound, equipRound } from './demolition.js';
 import { chooseSpawnPoint } from './battle-spawn.js';
 import { createBattleMap } from './battle-map.js';
 import { createReplay } from './battle-replay.js';
@@ -283,6 +283,7 @@ export function createBattleMode({
     }
     respawnActor(a, p, match.time, initial);
     if (match.demolition) {
+      equipRound(match,a);
       if (a.model) {
         a.model.beam.visible=false;
         if (a.model.mark) a.model.mark.visible=a.team==='blue';
@@ -341,6 +342,7 @@ export function createBattleMode({
     match = createMatch(difficulty,rule);
     if (match.type==='demolition') {
       beginRound(match,teamSize,random);
+      map.port.reset();
       map.updateObjective(match.demolition,0);
     }
     sectorsRoot.visible = !!match.hardpoint;
@@ -353,7 +355,7 @@ export function createBattleMode({
     finalClip = lastClip = null;
     replay.reset();
     world.match = match;
-    world.reaction = { easy: 1.65, normal: 1, hard: 0.7 }[difficulty] ?? 1;
+    world.reaction = { easy: 1.65, normal: 1, hard: 0.7, expert:.58 }[difficulty] ?? 1;
     points = { blue: map.points('blue', route, obstacles, teamSize), red: map.points('red', route, obstacles, teamSize) };
     const p = createActor(0, 'blue', '玩家');
     match.actors.push(p);
@@ -405,6 +407,7 @@ export function createBattleMode({
       }
     }
     if (target) max = impact.distance;
+    map.port?.shatter(ray,max);
     replay.record({type:'ray',time:match.time,actor:a.id,weapon:a.weapon,
       value:[...ray.origin.toArray(),...ray.direction.toArray(),max]});
     if (
@@ -474,6 +477,7 @@ export function createBattleMode({
       if (match.scores[d.winner]>=match.goal) return match.result=d.winner;
       beginRound(match,match.actors.length/2,random);
       match.countdown=10;
+      map.port.reset();
       map.updateObjective(match.demolition,match.time);
       clearPickups();
       dust.clear();
@@ -487,7 +491,7 @@ export function createBattleMode({
     }
     if (match.countdown > 1e-6) {
       match.countdown = Math.max(0, match.countdown - dt);
-      if (match.countdown < 1e-6) match.countdown = 0;
+      if (match.countdown < 1e-6) { match.countdown = 0; if(d) d.shop=false; }
       return null;
     }
     match.time += dt;
@@ -514,6 +518,10 @@ export function createBattleMode({
     if (++ticks % 2 === 0) replay.capture(match);
     if (d) {
       tickRound(match,dt,input.interacting);
+      if (d.winner && match.scores[d.winner]>=match.goal && feed.length) {
+        replay.capture(match);
+        finalClip=replay.clip(5.2);
+      }
       map.updateObjective(d,match.time);
       return null;
     }
@@ -597,7 +605,7 @@ export function createBattleMode({
     getScoreboard: () => getScoreboard(match),
     navigationDebug:()=>match.actors.filter(a=>a.id && a.alive).map(a=>({id:a.id,style:a.style,duty:a.duty,slot:a.slot,goal:a.goal,reason:a.routeReason,path:a.path,rawPath:a.rawPath,trajectory:a.trajectory,observations:a.observations,personallyVisible:a.personallyVisible,replans:a.replans,blockedFor:a.blockedFor})),
     getMatchState: () => ({
-      demolition:match.demolition && {...match.demolition},
+      demolition:match.demolition && {...match.demolition,cash:match.actors[0].cash,history:match.history},
       rule:match.rule,goal:match.goal,limit:match.limit,hardcore:match.hardcore,countdown:match.countdown,
       time: match.time, smokes:match.smokes?.length ?? 0, hardpoint:match.hardpoint && {...match.hardpoint},
       fallen: [...fallen].filter(([,body])=>body.model.root.visible).map(([id,body])=>({

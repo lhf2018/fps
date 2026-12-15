@@ -98,7 +98,15 @@ export function tickBot(bot, world, dt) {
       bot.memory={x:mx,z:mz};
       bot.observations.push({source:sight?'vision':heard?'sound':'recon',time:t,precision,x:mx,z:mz});
       if(bot.observations.length>12)bot.observations.shift();
-      if(sight)bot.lastSeen=t;
+      if(sight) {
+        bot.lastSeen=t;
+        const round=match.demolition;
+        if(round) {
+          if(bot.team==='blue' && (!round.contacts.blue || t-round.contacts.blue.time>6))
+            round.message={text:'发现敌人',until:t+2};
+          round.contacts[bot.team]={x:mx,z:mz,time:t};
+        }
+      }
       bot.teamKnownAt=t;
     }
     bot.cover=null;
@@ -190,7 +198,8 @@ export function tickBot(bot, world, dt) {
     const corner=following ? Math.abs(Math.atan2(following[0]-next[0],following[1]-next[1])-Math.atan2(dx,dz)) : 0;
     const cornerSpeed=corner>.7 && d<1.5 ? .55 : 1;
     const roleSpeed = bot.role === 'entry' ? 1.12 : bot.role === 'anchor' ? .84 : bot.role === 'sniper' ? .72 : bot.role === 'support' ? .92 : 1;
-    const tempo=bot.phase==='engage'?1.75:3.1*(1+.12*Math.sin(t*1.6+bot.id));
+    const cautious=match.demolition?.clutch[bot.team] && !match.demolition.planted && match.demolition.remaining>25;
+    const tempo=cautious?1.9:bot.phase==='engage'?1.75:3.1*(1+.12*Math.sin(t*1.6+bot.id));
     advance(bot,world,dt,next,tempo*bot.pace*cornerSpeed*strideFactor*roleSpeed);
     if (d>.09) bot.turnGoal = Math.atan2(-dx, -dz);
   }

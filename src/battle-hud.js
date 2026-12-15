@@ -1,4 +1,4 @@
-import {sites, spectator, objective as nearby, orders} from './demolition.js';
+import {market, sites, spectator, objective as nearby, orders} from './demolition.js';
 import {sectors,radius,rotationSeconds} from './hardpoint.js';
 import { dockBounds } from './dock-scene.js';
 import {callSign} from './call-signs.js';
@@ -11,7 +11,7 @@ import {createKillFeedback} from './kill-feedback.js';
 const clock = (t) => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 const throwableNames = { frag: '高爆手雷', smoke: '烟雾弹', flash: '闪光弹' };
 const weaponName = id => weapons[id]?.label ?? throwableNames[id] ?? id ?? '未知武器';
-export function createBattleHud(obstacles, playSound, clearInput, feedback = null, binds={interact:'KeyE'}) {
+export function createBattleHud(obstacles, playSound, clearInput, feedback = null, binds={interact:'KeyE'},speak=()=>{}) {
   const range = document.querySelector('#range');
   const hud = document.createElement('section');
   hud.id = 'battle-hud';
@@ -24,11 +24,43 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
   briefing.innerHTML='<b></b><span></span><progress max="1"></progress>';
   hud.append(briefing);
   const [status,hint,taskProgress]=briefing.children;
-  let lastBeep;
+  const roster=document.createElement('div');
+  roster.className='round-roster';
+  const shop=document.createElement('div');
+  shop.className='round-shop';
+  const ring=document.createElement('div');
+  ring.className='round-ring';
+  hud.append(roster,shop,ring);
+  roster.hidden=shop.hidden=ring.hidden=true;
+  let lastBeep, lastMessage, rosterKey;
+  function updateRoster(m,d) {
+    const key=[d.round,d.carrier,...m.actors.map(a=>+a.alive)].join('/');
+    if (rosterKey===key) return;
+    rosterKey=key;
+    roster.replaceChildren();
+    for(const team of ['blue','red']) {
+      const row=document.createElement('div');
+      row.className=team;
+      for(const a of m.actors.filter(a=>a.team===team)){
+        const badge=document.createElement('i');
+        badge.title=a.name;
+        badge.classList.toggle('dead',!a.alive);
+        badge.classList.toggle('self',!a.id);
+        badge.classList.toggle('carrying',team==='blue' && a.id===d.carrier);
+        row.append(badge);
+      }
+      roster.append(row);
+    }
+  }
   function updateRound(m) {
     const d=m.demolition;
     briefing.hidden=!d;
+    hud.classList.toggle('rounds',!!d);
+    roster.hidden=!d || !!d.winner;
+    shop.hidden=!d?.shop || !m.countdown || !!d.winner;
+    ring.hidden=d?.action?.id!==0;
     if (!d) return;
+    updateRoster(m,d);
     const me=m.actors[0], watch=spectator(m);
     const living=team=>m.actors.filter(a=>a.team===team && a.alive).length;
     const side=d.attack==='blue'?'进攻':'防守';
@@ -36,27 +68,54 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
     const action=d.action?.id===0?d.action:null;
     const task=d.planted?'拆除':'安装';
     const carrier=m.actors[d.carrier];
-    status.textContent='蓝 '+living('blue')+'　·　'+(d.planted?d.planted.code+' 点已安装':side+'方 · 先胜 4 局')+'　·　红 '+living('red');
+    const blue=living('blue'),red=living('red');
+    const matchPoint=Math.max(m.scores.blue,m.scores.red)===m.goal-1;
+    const score=blue+' VS '+red;
+    status.textContent=(matchPoint?'赛点  /  ':'')+score+'　·　'+side+'方　'+(d.planted?d.planted.code+' 点已安装':'先胜 '+m.goal+' 局');
+    const shopKey=[me.cash,d.choice].join('/');
+    if (!shop.hidden && shop.dataset.key!==shopKey) {
+      shop.dataset.key=shopKey;
+      shop.replaceChildren();
+      const title=document.createElement('strong');
+      shop.append(title);
+      market.forEach(([id,price],index)=>{
+        const item=document.createElement('div');
+        item.textContent=(index+1)%10+'　'+weaponName(id)+'　$'+price;
+        item.classList.toggle('selected',index===d.choice);
+        item.classList.toggle('costly',price>me.cash);
+        shop.append(item);
+      });
+      const footer=document.createElement('small');
+      footer.textContent='数字选择 · Enter 购买 · G 赠送 · B 关闭';
+      shop.append(footer);
+    }
+    if (!shop.hidden) shop.firstChild.textContent='装备采购　$'+me.cash+'　/　'+Math.ceil(m.countdown)+' s';
+    if (action) ring.style.setProperty('--done',360*action.elapsed/action.total+'deg');
     briefing.dataset.state=d.winner?(d.winner==='blue'?'win':'loss'):d.planted?'alert':'';
     taskProgress.hidden=!action;
     if (action) taskProgress.value=action.elapsed/action.total;
     if (d.winner) {
       status.textContent=(d.winner==='blue'?'回合胜利':'回合失败')+'　'+d.reason;
-      hint.textContent='MVP　'+d.mvp+'　·　'+Math.ceil(d.pause)+' s';
+      hint.textContent=(d.award?d.award+'\n':'')+'MVP　'+d.mvp+'　·　'+d.contribution+'\n'+m.history.map(r=>(r.team==='blue'?'胜':'负')+'·'+({'防守方全灭':'歼灭','进攻方全灭':'歼灭','进攻超时':'超时','拆除成功':'拆除','爆破成功':'爆破'})[r.reason]).join('  ')+'　'+Math.ceil(d.pause)+' s';
     } else if (!me.alive) {
       hint.textContent=watch?'观战 '+watch.name+' · '+Math.ceil(watch.hp)+' HP · 左右键切换 · 按住空格加速':'等待回合结束 · 按住空格加速';
     } else if (d.menu) {
       hint.textContent='1 前往 A　2 前往 B　3 跟随我\n4 原地防守　5 请求支援　6 自由行动';
     } else if (m.countdown>0) {
-      hint.textContent=(d.round===4?'攻守互换 · ':'')+'B 切换主武器 · '+(weapons[me.weapon]?.label??'空手')+'　Z 指挥';
+      hint.textContent=(d.round===m.goal?'攻守互换 · ':'')+'$'+me.cash+' · B 采购 · '+(weapons[me.weapon]?.label??'空手')+'　Z 指挥';
     } else if (nearby(m,me)) {
       hint.textContent=action?'正在'+task+' · '+(action.total-action.elapsed).toFixed(1)+'s':'按住 '+binds.interact.replace('Key','')+' '+task;
     } else {
       const mission=d.planted?(side==='进攻'?'守住目标':'前往拆除'):side==='防守'?'守卫 A / B':d.dropped?'拾取掉落的任务包':carrier===me?'携包前往 A / B':carrier.name+' 携包';
       hint.textContent=(living('blue')===1?'最后一人 · ':'')+mission+'　|　Z '+(d.order?orders[d.order]:'指挥');
     }
-    if (d.planted && !d.winner && left<=10 && lastBeep!==left) playSound('ui-tab',.7);
-    lastBeep=left;
+    if (!d.winner && d.message?.until>m.time && !d.menu && !action) {
+      if(!status.textContent.includes(d.message.text)) hint.textContent+='\n◈  '+d.message.text;
+      if (lastMessage!==d.message) { lastMessage=d.message; speak(d.message.text); }
+    }
+    const beat=Math.ceil(d.remaining*(left<=5?4:left<=10?2:1));
+    if (d.planted && !d.winner && lastBeep!==beat) playSound('ui-tab',left<=10?.72:.34,0,left<=5?1.6:1);
+    lastBeep=beat;
   }
   let boardSignature;
   const tables = {};
@@ -150,15 +209,23 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
     for (const {min, max} of obstacles) if (min.y < 1.8) map.fillRect(min.x, min.z, max.x-min.x, max.z-min.z);
     if (b.match.demolition) {
       const d=b.match.demolition;
-      for (const s of [...sites,...(d.attack==='blue' && d.dropped?[d.dropped]:[])]) {
+      const seen=d.contacts.blue;
+      const extra=[];
+      if (seen && t-seen.time<3) extra.push({...seen,code:'?'});
+      if (d.ping?.until>t) extra.push({...d.ping,code:'◎'});
+      for (const s of [...sites,...extra,...(d.attack==='blue' && d.dropped?[d.dropped]:[])]) {
         map.save();
         const dx=s.x-p.x,dz=s.z-p.z;
         const factor=Math.min(1,19/Math.max(.1,Math.hypot(dx,dz)));
         map.translate(p.x+factor*dx,p.z+factor*dz);
         map.rotate(-p.yaw);
-        map.fillStyle=s.code==='B'?'#56e3df':'#ffae48';
+        map.fillStyle=s.code==='?'?'#ff7660':s.code==='B'?'#56e3df':'#ffae48';
         map.font='bold 4px Arial';
         map.fillText(s.code||'◆',-1.5,1.5);
+        if(sites.includes(s)) {
+          map.font='bold 2.7px Arial';
+          map.fillText(Math.round(Math.hypot(dx,dz))+'m',-2.5,4.3);
+        }
         map.restore();
       }
     }
@@ -187,6 +254,13 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       map.fillStyle = friendly ? '#a6ecff' : '#ff8f78';
       map.globalAlpha = ping ? 1 - (t - a.lastShot) / 1.2 : 1;
       map.beginPath();
+      if (friendly && b.match.demolition) {
+        map.moveTo(a.x-1.8*Math.sin(a.yaw),a.z-1.8*Math.cos(a.yaw));
+        map.lineTo(a.x+.64*Math.cos(a.yaw),a.z-.64*Math.sin(a.yaw));
+        map.lineTo(a.x-.64*Math.cos(a.yaw),a.z+.64*Math.sin(a.yaw));
+        map.fill();
+        map.beginPath();
+      }
       map.arc(ping ? a.shotX : a.x, ping ? a.shotZ : a.z, friendly ? .76 : 1, 0, Math.PI*2);
       map.fill();
     }
@@ -607,7 +681,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       const { time, scores, limit, goal } = b.match;
       const countdown = b.match.countdown ?? 0;
       const countdownEl = hud.querySelector('.battle-countdown');
-      if (countdown > 0.02) {
+      if (countdown > 0.02 && !b.match.demolition?.shop) {
         countdownEl.hidden = false;
         countdownEl.textContent = String(Math.ceil(countdown));
       } else if (!countdownEl.hidden) {
@@ -632,7 +706,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       } else if (!pickupEl.hidden) {
         pickupEl.hidden = true;
       }
-      label('.match-clock small',b.match.demolition?'第 '+b.match.demolition.round+' 回合':(b.match.hardpoint?'热点 · '+goal+' 分':goal===null?'限时赛':goal+' 杀获胜')+(b.match.hardcore?' · 真实':''));
+      label('.match-clock small',b.match.demolition?'第 '+b.match.demolition.round+' / '+(2*b.match.goal-1)+' 回合':(b.match.hardpoint?'热点 · '+goal+' 分':goal===null?'限时赛':goal+' 杀获胜')+(b.match.hardcore?' · 真实':''));
       label('time',clock(b.match.demolition?Math.ceil(b.match.demolition.remaining):limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
       const hp=Math.ceil(p.hp);
       const armor=Math.ceil(p.armor);
@@ -702,7 +776,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
         version: 1,
         at: Date.now(),
         mode: 'battle',
-        rule: m.rule,
+        rule: m.rule, rounds:m.history,
         difficulty: m.difficulty,
         outcome: m.result,
         duration: m.time,

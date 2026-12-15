@@ -542,6 +542,12 @@ export class RangeAudio {
     this.musicTimer=setTimeout(schedule,0);
   }
 
+  setUrgency(active) {
+    const now=this.context.currentTime;
+    this.highMusic?.gain.setTargetAtTime(active?.32:.105,now,.25);
+    this.lowMusic?.gain.setTargetAtTime(active?.34:.19,now,.35);
+  }
+
   stopMusic() {
     clearTimeout(this.musicTimer);
     this.musicTimer = 0;

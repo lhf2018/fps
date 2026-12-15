@@ -24,7 +24,7 @@ const mode = settings.get('mode');
 const battleType = settings.get('battleType');
 const modeLabel = mode === 'training' ? '60 秒训练'
   : mode === 'mission' ? '码头撤离'
-    : battleType === 'hardpoint' ? '热点争夺' : battleType === 'demolition' ? '休闲爆破' : '团队竞技';
+    : battleType === 'hardpoint' ? '热点争夺' : battleType === 'demolition' ? (settings.get('format')==='classic'?'经典爆破':'休闲爆破') : '团队竞技';
 const loadingTitle = mode === 'training' ? '正在准备靶场'
   : mode === 'mission' ? '正在准备码头'
     : battleType === 'hardpoint' ? '正在准备热点' : '正在准备交火区';

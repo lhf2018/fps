@@ -85,12 +85,12 @@ const MISSIONS = [
     deployLabel: '准备部署',
   },
   {
-    id: 'demolition', name: '休闲爆破',
+    id: 'demolition', name: '港区爆破',
     mode: 'battle', battleType: 'demolition',
-    fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team'],
-    defaults: { difficulty:'normal', rules:'arcade', cheat:'0', weather:'clear', light:'day', team:'5' },
-    tag: '七局四胜',
-    brief: '港区双点 · 每局一条命，三局后换边。按住互动键安装或拆除，Z 指挥队友。',
+    fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'format'],
+    defaults: { format:'casual', difficulty:'normal', rules:'arcade', cheat:'0', weather:'clear', light:'day', team:'5' },
+    tag: '双点攻防',
+    brief: '港区双点 · 每局一条命，休闲七局四胜，经典十三局七胜。按住互动键安装或拆除，Z 指挥队友。',
     deployLabel: '准备部署',
   },
   {
@@ -131,7 +131,8 @@ function goalOptions(mission) {
 }
 function fieldDefinition(field, mission) {
   switch (field) {
-    case 'difficulty': return { cn: '难度', label: '难度', options: DIFFICULTY };
+    case 'format': return {cn:'赛制',label:'赛制',options:[{value:'casual',label:'休闲 · 七局四胜'},{value:'classic',label:'经典 · 十三局七胜'}]};
+    case 'difficulty': return { cn: '难度', label: '难度', options: mission.id==='demolition'?[...DIFFICULTY,{value:'expert',label:'专家'}]:DIFFICULTY };
     case 'rules': return { cn: '规则', label: '规则', options: RULES };
     case 'cheat': return { cn: '作弊', label: '作弊模式', options: cheatMasterOptions };
     case 'weather': return { cn: '天气', label: '天气', options: WEATHER };

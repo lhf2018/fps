@@ -7,11 +7,11 @@ import {createRenderDiagnostics} from './render-diagnostics.js';
 import {firstPersonFall} from './character-motion.js';
 import {createFrameProfiler} from './performance-profiler.js';
 import {world, firstPerson, weaponLightLayer} from './world-scale.js';
-import {boltProgress, pumpProgress, shotSound, meleeWeapons, primaryWeapons} from './weapons.js';
+import {boltProgress, pumpProgress, shotSound, meleeWeapons} from './weapons.js';
 import { shotMotion } from './frontline-motion.js';
 import {createKillerView} from './battle-killcam.js';
 import {battleTeamSize, describeRule, resolveBattle} from './battle-rules.js';
-import {issueOrder, spectator} from './demolition.js';
+import {issueOrder, spectator, buy, radio} from './demolition.js';
 import {createBattleMode} from './battle-mode.js';
 import {createBattleHud} from './battle-hud.js';
 import {createKillFeedback} from './kill-feedback.js';
@@ -131,10 +131,11 @@ export async function startGame(settings, progress) {
   applyGameplaySettings(gameplay, range);
   const cheat = readCheatSettings(settings);
   const binds = readKeybinds();
-  const battleSpec = resolveBattle(settings.get('battleType'), settings.get('battleGoal'), settings.get('battleTime'));
+  const battleSpec = resolveBattle(settings.get('battleType'), settings.get('battleType')==='demolition'?settings.get('format'):settings.get('battleGoal'), settings.get('battleTime'));
   const demolition=battleSpec.type==='demolition';
+  const classic=demolition && battleSpec.goal===7;
   battleSpec.hardcore = settings.get('rules') === 'hardcore';
-  const missionTitle = selectedMode === 'battle' ? (demolition ? '休闲爆破' : battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
+  const missionTitle = selectedMode === 'battle' ? (classic?'经典爆破':demolition ? '休闲爆破' : battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
   await progress(12, '正在初始化 3D 渲染');
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   // ACES keeps the filmic shoulder; the vivid look switches to the Neutral curve, which
@@ -574,7 +575,7 @@ export async function startGame(settings, progress) {
           range.classList.remove('player-falling');
           clearControls();
           throwables.clear();
-          slots=[roundPrimary,'pistol',selectedMelee];
+          slots=[a.owned||'','pistol',selectedMelee];
           lookYaw=a.yaw;
           recoilYaw=0;
         }
@@ -582,8 +583,8 @@ export async function startGame(settings, progress) {
           slots[0] = battleHud.respawnWeapon;
           battleHud.clearLoadout();
         }
-        slotIndex = 0;
-        weaponId = slots[0];
+        slotIndex = slots[0]?0:1;
+        weaponId = slots[slotIndex];
         weapon = weapons[weaponId] ?? UNARMED;
         setWeapon(weaponId);
         a.weapon = weaponId;
@@ -751,7 +752,6 @@ export async function startGame(settings, progress) {
   let score = 0;
   let best = null;
   let trainingChain = 0, trainingLastKill = -Infinity;
-  let roundPrimary=primary;
   let slots = [primary, 'pistol', selectedMelee];
   let slotIndex = 0;
   let weaponId = primary;
@@ -1522,14 +1522,21 @@ let shellsInserted = 0;
     // both render through it, so the glyphs and flashes cannot drift apart.
     combatFeedback ??= createKillFeedback(document.querySelector('#range .hud'));
     combatFeedback.reset();
-    if(mode !== 'training') battleHud ??= createBattleHud(obstacles, playSound, clearControls, combatFeedback, binds);
+    if(mode !== 'training') battleHud ??= createBattleHud(obstacles, playSound, clearControls, combatFeedback, binds, text=>{
+      if (!sound || !gameplay.masterVolume || !window.speechSynthesis || speechSynthesis.speaking) return;
+      const voice=speechSynthesis.getVoices().find(v=>v.localService && /^zh/i.test(v.lang));
+      if(!voice) return;
+      const line=new SpeechSynthesisUtterance(text);
+      line.voice=voice;
+      line.volume=gameplay.masterVolume;
+      speechSynthesis.speak(line);
+    });
     battleHud?.reset(mode === 'battle');
     if(mode === 'battle'){
       const arena=prepareBattle();
       obstacles.push(...arena.covers.map(c=>c.bounds));
       shotBoxes.push(...arena.covers);
     }
-    roundPrimary=primary;
     battleSpec.countdown = simulatedInput ? 0 : demolition ? 10 : 3.0;
     battle?.resetBattle(mode === 'battle',difficulty,battleSpec,teamSize);
     if (battle?.match) battle.match.smokes = throwables.smokes;
@@ -1594,7 +1601,7 @@ let shellsInserted = 0;
             : '行动超时';
     settlementKicker.textContent = kicker;
     settlementMode.textContent = activeMode === 'battle'
-      ? (demolition ? '休闲爆破 · 港区' : battle.match?.hardpoint ? '热点争夺 · 码头' : '团队竞技 · 码头')
+      ? (classic?'经典爆破 · 港区':demolition ? '休闲爆破 · 港区' : battle.match?.hardpoint ? '热点争夺 · 码头' : '团队竞技 · 码头')
       : activeMode === 'mission' ? '码头撤离 · 单人行动' : '60 秒训练';
     settlementClock.textContent = new Date().toLocaleTimeString('zh-CN', {
       hour12: false, hour: '2-digit', minute: '2-digit',
@@ -1923,6 +1930,20 @@ let shellsInserted = 0;
   window.addEventListener('mousedown', event => {
     if (deathTransition || battleHud?.watchingKillcam) return;
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
+    if (activeMode==='battle' && demolition && event.button===1 && battle.player.alive) {
+      event.preventDefault();
+      const m=battle.match;
+      if(m.demolition.winner) return;
+      ray.setFromCamera(center,camera);
+      const hit=new THREE.Vector3();
+      let length=ray.ray.direction.y<-.05 ? Math.min(26,-camera.position.y/ray.ray.direction.y):18;
+      for(const box of obstacles) if(ray.ray.intersectBox(box,hit)) length=Math.min(length,camera.position.distanceTo(hit));
+      ray.ray.at(Math.max(0,length-.7),hit);
+      issueOrder(m,0);
+      m.demolition.ping={x:hit.x,z:hit.z,until:m.time+8};
+      radio(m,'收到，前往标记点');
+      return;
+    }
     if (activeMode==='battle' && demolition && !battle.player.alive) {
       battle.match.demolition.watch+=event.button===2?-1:1;
       return;
@@ -2174,10 +2195,29 @@ let shellsInserted = 0;
       const d=battle.match.demolition;
       if (!battle.player.alive && event.code==='Space') keys.add(event.code);
       if (!battle.player.alive || d.winner) return;
-      if (battle.match.countdown>0 && event.code==='KeyB') {
+      if (event.code==='KeyB') {
+        if (!battle.match.countdown) {
+          if (!event.repeat) radio(battle.match,'准备期按 B 选择装备');
+          return;
+        }
+        if (!event.repeat) { d.shop=!d.shop; d.menu=false; battleHud.update(battle); }
+        return;
+      }
+      const shopping=battle.match.countdown>0 && d.shop;
+      if (shopping && /^Digit[0-9]$/.test(event.code)) {
+        d.choice=(Number(event.code.slice(-1))+9)%10;
+        return;
+      }
+      if (shopping && ['Enter','NumpadEnter','KeyG'].includes(event.code)) {
         if (event.repeat) return;
-        roundPrimary=primaryWeapons[(primaryWeapons.indexOf(roundPrimary)+1)%primaryWeapons.length];
-        battle.player.weapon=slots[0]=weaponId=roundPrimary;
+        const gift=event.code==='KeyG';
+        if (!buy(battle.match,battle.player,d.choice,gift)) {
+          radio(battle.match,'余额不足、已持有或无空位');
+          return;
+        }
+        if (gift) { radio(battle.match,'已赠送队友'); return; }
+        d.shop=false;
+        slots[0]=weaponId=battle.player.weapon;
         slotIndex=0;
         weapon=weapons[weaponId];
         pendingWeapon=queuedWeapon=nextWeapon='';
@@ -2191,7 +2231,7 @@ let shellsInserted = 0;
         return;
       }
       if (event.code==='KeyZ') {
-        if (!event.repeat) d.menu=!d.menu;
+        if (!event.repeat) { d.menu=!d.menu; d.shop=false; }
         return;
       }
       if (d.menu && /^Digit[1-6]$/.test(event.code)) {
@@ -2546,6 +2586,7 @@ let shellsInserted = 0;
         }
       } else if(activeMode === 'battle'){
         autoPickup();
+        if(demolition) battle.player.owned=slots[0];
         const dx = player.x-oldX, dz = player.z-oldZ;
         const yaw = camera.rotation.y, cos = Math.cos(yaw), sin = Math.sin(yaw);
         const outcome = battle.tickBattle(dt, {
@@ -2601,6 +2642,23 @@ let shellsInserted = 0;
     kick = decay * (kick * Math.cos(phase) + springY * Math.sin(phase));
     impacts.update(dt);
     explosions.update(dt);
+    const round=activeMode==='battle' && battle.match.demolition;
+    if (round?.planted) {
+      if (round.remaining<=10 && !round.winner && !round.pulse) {
+        round.pulse=true;
+        sound?.setUrgency(true);
+      }
+      if (round.winner && !round.celebrated) {
+        round.celebrated=true;
+        sound?.setUrgency(false);
+        if (round.reason==='爆破成功') {
+          const {x,z}=round.planted;
+          explosions.burst(new THREE.Vector3(x,.45,z),1.5);
+          shakeTrauma=.95;
+          playSound('grenade-blast',.9,0,.77,false,{x,y:.45,z});
+        }
+      }
+    }
     const inBattle = activeMode === 'battle';
     burstHeat = Math.max(0, burstHeat - dt*1.9);
     // Preserve a quick tap just before a weapon is ready, including the end of sprint.
@@ -2813,8 +2871,14 @@ let shellsInserted = 0;
     const scoped = weaponId === 'l96' && aim >= .85 && (state === 'playing' || deathTransition);
     range.classList.toggle('scoped', scoped);
     updateScopeHud(scoped);
+    const interaction=activeMode==='battle' && battle.match.demolition?.action;
+    if (interaction?.id===0) {
+      const reach=Math.min(1,interaction.elapsed*4);
+      blaster.position.y-=reach*(.14+.016*Math.cos(interaction.elapsed*10));
+      blaster.rotation.x-=reach*.44;
+    }
     blaster.visible = lowered < .96 && !scoped;
-    if (!deathTransition) poseReload(renderReload, aim, kick, time / 1000, cycle, lowered, gatlingSpin);
+    if (!deathTransition) poseReload(renderReload, aim, kick, time / 1000, cycle, lowered, gatlingSpin, interaction?.id===0?interaction:null);
     if (daylightMode === 'day') {
       for (let i = 0; i < weaponLightRig.length; i++) weaponLightRig[i].intensity = weaponLightBase[i];
     } else {
