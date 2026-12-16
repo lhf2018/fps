@@ -8,3 +8,11 @@ const callsigns = [
 export function callSign(id) {
   return id === 0 ? '玩家' : (callsigns[id - 1] ?? callsigns[(id - 1) % callsigns.length]);
 }
+const teams=[
+  ['侦察员','主动巡查','我去确认。'],['支援手','跟队补位','收到，跟上。'],['守卫','守住区域','阵位收到。'],['先锋','优先争点','明白，我先走。']
+];
+export function identity(id){
+  const [role,style,ack]=teams[(id-1)%teams.length]||teams[0];
+  const behavior=['flank','support','anchor','entry'][(id-1)%4]||'entry';
+  return {role,style,ack,behavior};
+}

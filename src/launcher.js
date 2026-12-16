@@ -1,5 +1,13 @@
 import './style.css';
 import './launcher-redesign.css';
+import './field.css';
+import {operations,battleTypes} from './battle-rules.js';
+import {sectors} from './hardpoint.js';
+import {dailyTarget,career,sessions} from './local-records.js';
+import {read,store,gearName,setupLocker,interfacePanel,initInterface,icon,portrait,cue} from './field-ui.js';
+import {callSign,identity} from './call-signs.js';
+import {readLastReplay} from './battle-archive.js';
+import {readKeybinds,keybindActions,assignKeybind,saveKeybinds,keyLabel} from './keybinds.js';
 import { pageUrl, readSettings, saveSettings } from './launch-settings.js';
 import { missionRecord } from './local-records.js';
 import { battleTeamSizes, battleGoals, battleTimes } from './battle-rules.js';
@@ -8,6 +16,7 @@ import {
   cheatDamageScales, cheatDefaults, cheatMasterOptions, cheatToggleOptions
 } from './cheat-mode.js';
 import {
+  earnedCards,
   claimContract,
   contractState,
   profileSummary,
@@ -52,19 +61,6 @@ const TIME = battleTimes.map(option => ({
   label: option.value === 'none' ? '不限时' : option.value + ' 分钟',
 }));
 
-const PRIMARY = {
-  carbine: { name: 'AX 卡宾枪', meta: '30 发 · 自动 · 5.56 × 45 MM' },
-  m4a1: { name: 'M4A1', meta: '30 发 · 自动 · 5.56 × 45 MM' },
-  l96: { name: 'AWM 狙击步枪', meta: '5 发 · 栓动 · 7.62 × 51 MM' },
-  shotgun: { name: '霰弹枪', meta: '6 发 · 8 弹丸 · 12 Gauge' },
-  smg: { name: '冲锋枪', meta: '30 发 · 高射速 · 9 × 19 MM' },
-  gatling: { name: 'M134 加特林', meta: '200 发 · 六管 · 7.62 × 51 MM' },
-  dmr: { name: 'Mk14 EBR', meta: '20 发 · 半自动 · 7.62 × 51 MM' },
-  doublebarrel: { name: '双管霰弹枪', meta: '2 发 · 12 弹丸 · 12 Gauge' },
-  lmg: { name: 'M249 SAW', meta: '100 发 · 弹链 · 5.56 × 45 MM' },
-  rpg: { name: 'RPG-7 火箭筒', meta: '1 发 · 火箭推进 · 40 MM' },
-};
-
 const MISSIONS = [
   {
     id: 'extraction', name: '码头撤离',
@@ -80,7 +76,7 @@ const MISSIONS = [
     mode: 'battle', battleType: 'hardpoint',
     fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'time', 'goal'],
     defaults: { difficulty: 'normal', rules: 'arcade', cheat: '0', weather: 'clear', light: 'day', team: '6', time: 'none', goal: '90' },
-    tag: '4 个据点轮换',
+    tag: sectors.length+' 个据点轮换',
     brief: '在港区据点之间轮换推进，控制热点区域并压制敌方增援。',
     deployLabel: '准备部署',
   },
@@ -113,6 +109,17 @@ const MISSIONS = [
   },
 ];
 
+for(const [id,op] of Object.entries(operations)){
+  MISSIONS.push({id,name:op.label,mode:'battle',battleType:id,fields:['difficulty','rules','cheat','weather','light',...(id==='chapter'?[]:['team'])],
+    defaults:{difficulty:'normal',rules:'arcade',cheat:'0',weather:'clear',light:'dusk',team:'3'},tag:op.label,brief:op.hint,deployLabel:'准备部署'});
+}
+for(const mission of MISSIONS){
+  if(mission.mode==='battle'&&mission.id!=='demolition'){
+    mission.fields.unshift('sector');mission.defaults.sector=['chapter','survival'].includes(mission.id)?'depot':'yard';
+  }
+  if(mission.mode==='mission')mission.fields=mission.fields.filter(k=>!['team','time'].includes(k));
+}
+MISSIONS.unshift(...MISSIONS.splice(MISSIONS.findIndex(m=>m.id==='demolition'),1));
 function missionById(id) {
   return MISSIONS.find(mission => mission.id === id) ?? null;
 }
@@ -131,6 +138,7 @@ function goalOptions(mission) {
 }
 function fieldDefinition(field, mission) {
   switch (field) {
+    case 'sector':return {cn:'区域',label:'区域',options:[{value:'yard',label:'中央堆场'},{value:'depot',label:'分流货道'}]};
     case 'format': return {cn:'赛制',label:'赛制',options:[{value:'casual',label:'休闲 · 七局四胜'},{value:'classic',label:'经典 · 十三局七胜'}]};
     case 'difficulty': return { cn: '难度', label: '难度', options: mission.id==='demolition'?[...DIFFICULTY,{value:'expert',label:'专家'}]:DIFFICULTY };
     case 'rules': return { cn: '规则', label: '规则', options: RULES };
@@ -189,7 +197,7 @@ function missionFromSettings() {
   return null;
 }
 function fallbackMissionId() {
-  return 'extraction';
+  return 'demolition';
 }
 let currentId = query.has('mode')
   ? (missionFromSettings() ?? fallbackMissionId())
@@ -242,10 +250,10 @@ function weatherLine() {
 /* ---------- home ---------- */
 function renderMissions() {
   if (!missionList) return;
-  missionList.innerHTML = MISSIONS.map(mission =>
+  missionList.innerHTML = MISSIONS.map((mission,i) =>
     '<button type="button" class="mission" data-mission="' + mission.id + '" aria-pressed="false">' +
-      '<span class="m-title">' + mission.name + '</span>' +
-      '<span class="m-meta">' + mission.tag + '</span>' +
+      icon(i)+'<span class="m-title">' + mission.name + '</span>' +
+      '<img alt="" src="/'+cover(mission)+'">' +
       '<span class="m-arrow">›</span>' +
     '</button>'
   ).join('');
@@ -258,7 +266,7 @@ function markActiveMission() {
   }
 }
 function primaryName() {
-  return PRIMARY[settings.get('primary')]?.name ?? PRIMARY.carbine.name;
+  return gearName(settings.get('primary'));
 }
 function renderDockMeta() {
   const mission = currentMission;
@@ -271,7 +279,7 @@ function renderDockMeta() {
       return '<button type="button" class="meta-item" data-config aria-haspopup="dialog" aria-controls="deployConfig" aria-expanded="false">' +
         fieldDefinition(field, mission).cn + ' <b>' + labelFor(field, value, mission) + '</b></button>';
     });
-  pieces.push('<button type="button" class="meta-item" data-nav="loadout">主武器 <b id="dockPrimary">' + primaryName() + '</b></button>');
+  if(mission.id!=='demolition')pieces.push('<button type="button" class="meta-item" data-nav="loadout">主武器 <b id="dockPrimary">' + primaryName() + '</b></button>');
   meta.innerHTML = pieces.join('');
 }
 function configGroupMarkup(field, mission) {
@@ -281,7 +289,7 @@ function configGroupMarkup(field, mission) {
   ).join('');
   if (field !== 'cheat') {
     return '<div class="dc-group" data-group="' + field + '">' +
-      '<label>' + definition.label + '</label>' +
+      '<label>'+icon(({sector:7,weather:5,light:4,difficulty:9,rules:11,team:6,time:0,format:12,goal:8})[field]??0) + definition.label + '</label>' +
       '<div class="dc-opts" data-field="' + field + '">' + options + '</div></div>';
   }
   const rows = cheatToggleOptions.map(option => {
@@ -300,7 +308,7 @@ function configGroupMarkup(field, mission) {
       toggles + scales + '</div>';
   }).join('');
   return '<div class="dc-group dc-cheat" data-group="cheat">' +
-    '<label>' + definition.label + '<small class="dc-cheat-note">仅玩家生效</small></label>' +
+    '<label>'+icon(({sector:7,weather:5,light:4,difficulty:9,rules:11,team:6,time:0,format:12,goal:8})[field]??0) + definition.label + '<small class="dc-cheat-note">仅玩家生效</small></label>' +
     '<div class="dc-opts" data-field="cheat">' + options + '</div>' +
     '<div class="dc-cheat-panel" data-cheat-panel>' + rows + '</div>' +
     '</div>';
@@ -360,8 +368,21 @@ function syncConfigPanel() {
   }
   document.querySelector('#dcSummary').textContent = summary.join(' · ');
 }
+function cover(m){
+  return 'operations/'+m.id+'.webp';
+}
 function renderHome() {
+  const c=career(),id=currentId,mode=c.modes[id];
+  const rows=currentMission.mode==='battle'?recentBattles(32).filter(r=>r.rule===id):sessions().filter(r=>r.rule===id).reverse();
+  const best=mode?.best??(currentMission.mode==='battle'?0:id==='livefire'?Number(read('personalBest',0)):profileSummary().missionBest);
+  const map=id==='livefire'?'悬浮靶场':id==='demolition'?'港区双点':id==='extraction'?'北码头':configs[id].sector==='depot'?'分流货道':'中央堆场';
+  const challenge=id==='livefire'?'今日目标 · 命中 '+(dailyTarget())+' 次':id==='extraction'?'回收物资并撤离':id==='hardpoint'?'控制热点 15 秒':id==='demolition'?'获得回合最佳':id==='tdm'?'单局取得 5 次击杀':currentMission.tag;
+  document.querySelector('#intel').innerHTML='<img src="/'+cover(currentMission)+'" alt=""><h3>'+map+'</h3><p>'+currentMission.brief+'</p><strong>'+challenge+'</strong><p>最佳得分　'+(Number(best)||'—')+'<br>近期　'+(rows.slice(0,4).map(r=>Number(r.score)||0).join('　')||'暂无记录')+'</p>';
+  shell.dataset.operation=id;
   const mission = currentMission;
+  const preview=document.querySelector('.stage-bg');
+  preview.style.backgroundImage='url(/'+cover(mission)+')';
+  panel.style.setProperty('--preview','url(/'+cover(mission)+')');
   document.querySelector('#dockTitle').textContent = mission.name;
   document.querySelector('#briefLead').textContent = mission.brief;
   document.querySelector('#briefLine').textContent = weatherLine();
@@ -395,7 +416,7 @@ function selectMission(id, options = {}) {
   renderProfile();
 }
 function show(next, focus = true) {
-  if (!['home', 'loadout', 'records', 'graphics'].includes(next)) return;
+  if (!['home', 'loadout', 'records', 'graphics','crew','contracts'].includes(next)) return;
   view = next;
   for (const section of document.querySelectorAll('.launcher-view')) {
     section.hidden = section.dataset.page !== next;
@@ -405,8 +426,9 @@ function show(next, focus = true) {
   }
   shell.dataset.view = next;
   setConfig(false);
-  if (next === 'records') renderRecords();
-  if (next === 'loadout') renderArmory();
+  if (next === 'records'||next==='contracts') renderRecords();
+  if(next==='crew')renderCrew();
+  if (next === 'loadout') openLocker();
   if (next === 'graphics') {
     syncFormControls();
     syncOutputs();
@@ -420,6 +442,8 @@ function show(next, focus = true) {
 /* ---------- profile ---------- */
 function renderProfile() {
   const summary = profileSummary();
+  const equipped=earnedCards(summary).find(c=>c.unlocked&&c.id===read('card','base'));
+  document.querySelector('.topbar .player').dataset.card=equipped?.id||'base';
   const percent = (summary.progress * 100).toFixed(1);
   document.querySelector('#topLevel').textContent = 'LV ' + summary.level;
   document.querySelector('#topXpBar').style.width = percent + '%';
@@ -450,7 +474,7 @@ function renderProfile() {
     for (const record of battles) {
       const row = document.createElement('div');
       const label = document.createElement('span');
-      label.textContent = (record.rule === 'demolition' ? '爆破' : record.rule === 'hardpoint' ? '热点' : '竞技') + ' · ' + (record.scores?.blue ?? 0) + ' : ' + (record.scores?.red ?? 0);
+      label.textContent = (battleTypes[record.rule]?.label??'竞技') + ' · ' + (record.scores?.blue ?? 0) + ' : ' + (record.scores?.red ?? 0);
       const value = document.createElement('b');
       value.className = record.outcome === 'blue' ? 'win' : '';
       value.textContent = record.outcome === 'blue' ? '胜利' : record.outcome === 'red' ? '失败' : '平局';
@@ -477,6 +501,7 @@ function renderProfile() {
 /* ---------- records ---------- */
 function renderRecords() {
   const summary = profileSummary();
+  renderCareer(summary);
   const summaryBox = document.querySelector('#records-summary');
   summaryBox.replaceChildren();
   for (const [label, value] of [
@@ -500,14 +525,14 @@ function renderRecords() {
   const contracts = document.querySelector('#contracts');
   contracts.replaceChildren();
   const heading = document.createElement('h3');
-  heading.textContent = '每日合同';
+  heading.textContent = '行动合约';
   contracts.append(heading);
   for (const contract of contractState(summary)) {
     const row = document.createElement('div');
     row.className = 'contract-row';
     const copy = document.createElement('div');
     const label = document.createElement('span');
-    label.textContent = contract.label;
+    label.textContent = contract.label+'　+'+contract.reward+' XP';
     const bar = document.createElement('i');
     const fill = document.createElement('b');
     fill.style.width = (contract.progress / contract.target * 100).toFixed(0) + '%';
@@ -521,7 +546,7 @@ function renderRecords() {
     } else if (contract.complete) {
       action.textContent = '领取 +' + contract.reward + ' XP';
       action.addEventListener('click', () => {
-        claimContract(contract.id);
+        cue(claimContract(contract.id)?'confirm':'error');
         renderProfile();
         renderRecords();
       });
@@ -529,6 +554,7 @@ function renderRecords() {
       action.textContent = contract.progress + ' / ' + contract.target;
       action.disabled = true;
     }
+    row.innerHTML=icon(({kills:3,wins:9,extract:7,drill:4,weekly:8,veteran:14})[contract.id]);
     row.append(copy, action);
     contracts.append(row);
   }
@@ -553,11 +579,22 @@ function renderRecords() {
       result.textContent = record.outcome === 'blue' ? '胜' : record.outcome === 'red' ? '负' : '平';
       const detail = document.createElement('span');
       const when = record.at ? new Date(record.at).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) + ' · ' : '';
-      detail.textContent = when + (record.rule === 'demolition' ? '爆破' : record.rule === 'hardpoint' ? '热点' : '竞技') + ' · '
+      detail.textContent = when + (battleTypes[record.rule]?.label??'竞技') + ' · '
         + record.scores.blue + ':' + record.scores.red + ' · '
         + record.kills + '/' + record.deaths + '/' + record.assists
         + ' · ' + Math.round(record.duration) + ' 秒';
       row.append(result, detail);
+      const extra=document.createElement('details');
+      const title=document.createElement('summary');title.textContent='详情';
+      const contribution=record.rule==='demolition'?'安装 '+(record.plants||0)+' · 拆除 '+(record.defuses||0)+' · 回合最佳 '+(record.mvps||0)
+        :record.rule==='survival'?'通过 '+record.scores.blue+' 波'
+        :record.rule==='tdm'?'最长连杀 '+record.bestStreak:'控制 '+Math.round(record.holdSeconds||0)+' 秒';
+      extra.append(title,Math.round(record.score)+' 分 · 排名 '+(record.rank||'—')+' · '+contribution);
+      for(const r of record.rounds||[]){
+        const p=document.createElement('p');p.textContent=(r.team==='blue'?'胜':'负')+' · '+r.reason+' · MVP '+r.mvp;extra.append(p);
+      }
+      if(record.honors?.length)extra.append('　'+record.honors.join(' / '));
+      row.append(extra);
       battles.append(row);
     }
   }
@@ -584,21 +621,8 @@ function renderRecords() {
 }
 
 /* ---------- armory ---------- */
-function renderArmory() {
-  const primary = settings.get('primary');
-  const info = PRIMARY[primary] ?? PRIMARY.carbine;
-  document.querySelector('#armoryName').textContent = info.name;
-  document.querySelector('#armoryMeta').textContent = info.meta;
-  const stock = document.querySelector('#stock-picker');
-  stock.hidden = primary !== 'carbine';
-  const preview = document.querySelector('#carbine-preview');
-  if (preview) preview.src = './weapons/ax-' + settings.get('rifle') + '.webp';
-  const model = document.querySelector('#modelLink');
-  if (model) model.href = './weapon-viewer.html?weapon=' + primary;
-  const dockPrimary = document.querySelector('#dockPrimary');
-  if (dockPrimary) dockPrimary.textContent = info.name;
-}
 
+const openLocker=setupLocker(document.querySelector('#locker'),settings,()=>{commit();renderHome();show('home')});
 /* ---------- settings form ---------- */
 function syncFormControls() {
   for (const control of form.elements) {
@@ -606,9 +630,7 @@ function syncFormControls() {
     if (control.type === 'radio') control.checked = control.value === settings.get(control.name);
     else control.value = settings.get(control.name);
   }
-  const preview = document.querySelector('#carbine-preview');
-  if (preview) preview.src = './weapons/ax-' + settings.get('rifle') + '.webp';
-  renderArmory();
+
 }
 function syncOutputs() {
   for (const field of gameplayFields) {
@@ -616,7 +638,10 @@ function syncOutputs() {
     const output = input?.closest('.setting-row')?.querySelector('output');
     if (input && output) output.textContent = formatField(field, input.value);
   }
+  shell.style.setProperty('--ui-zoom',form.elements.uiScale.value);
   const color = form.elements.namedItem('crosshair');
+  const example=document.querySelector('#sight-preview');
+  if(example){example.style.color=crosshairColors[color.value]?.value;example.style.fontSize=36*Number(form.elements.crosshairScale.value)+'px'}
   const colorOutput = color?.closest('.setting-row')?.querySelector('output');
   if (color && colorOutput) colorOutput.textContent = crosshairColors[color.value]?.label ?? '';
 }
@@ -635,7 +660,6 @@ function syncFromControls() {
   saveModeStore();
   history.replaceState(history.state, '', pageUrl('.', settings));
   syncOutputs();
-  renderArmory();
   renderHome();
 }
 function applyConfig(field, value) {
@@ -666,6 +690,9 @@ function applyCheatOption(key, value) {
   syncFormControls();
 }
 
+initInterface();
+interfacePanel(document.querySelector('.settings-card'));
+setupSettings();
 /* ---------- wiring ---------- */
 syncConfigToSettings(currentMission);
 saveSettings(settings);
@@ -675,7 +702,6 @@ markActiveMission();
 syncFormControls();
 syncOutputs();
 renderProfile();
-renderArmory();
 renderHome();
 show('home', false);
 saveModeStore();
@@ -695,7 +721,7 @@ form.addEventListener('submit', event => {
   location.assign(pageUrl('./play.html', settings));
 });
 
-document.querySelector('#armoryDone')?.addEventListener('click', () => show('home'));
+
 document.querySelector('#dcClose')?.addEventListener('click', () => setConfig(false));
 document.querySelector('#dcDone')?.addEventListener('click', () => setConfig(false));
 document.querySelector('#dcReset')?.addEventListener('click', () => {
@@ -773,4 +799,65 @@ if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     requestAnimationFrame(parallax);
   };
   requestAnimationFrame(parallax);
+}
+function setupSettings(){
+  const panel=document.querySelector('#gameplay-settings');
+  panel.insertAdjacentHTML('beforeend','<div id="sight-preview">＋</div><details><summary>键位绑定</summary><div id="bindings"></div></details>');
+  const binds=readKeybinds(), box=document.querySelector('#bindings');
+  const paint=()=>box.innerHTML=keybindActions.map(a=>'<button type="button" data-bind="'+a.key+'">'+a.label+'　'+(keyLabel(binds[a.key])||'未绑定')+'</button>').join('');
+  paint();
+  let pending;
+  box.onclick=e=>{if(e.target.dataset.bind){paint();pending=e.target.dataset.bind;box.querySelector('[data-bind='+pending+']').textContent='按键 · Esc 取消'}};
+  window.addEventListener('keydown',e=>{
+    if(!pending||view!=='graphics')return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(assignKeybind(binds,pending,e.code))saveKeybinds(binds);
+    pending=null;paint();
+  },true);
+}
+function renderCrew(){
+  const c=career();
+  document.querySelector('#crew').innerHTML='<h2>蓝队干员</h2><div>'+Array.from({length:11},(_,i)=>{
+    const id=i+1,a=identity(id),r=c.crew[id];
+    return '<article><img src="'+portrait(id)+'"><h3>'+callSign(id)+'</h3><strong>'+a.role+' · '+a.style+'</strong><p>协同 '+(r?.games||0)+' 场　击杀 '+(r?.kills||0)+'</p></article>';
+  }).join('')+'</div>';
+}
+function renderCareer(s){
+  const c=career(),rows=[...recentBattles(32),...sessions()].sort((a,b)=>b.at-a.at).slice(0,14);
+  const host=document.querySelector('#career'), max=Math.max(1,...rows.map(r=>r.score||0));
+  const rank=['列兵','下士','中士','上士','少尉'][Math.min(4,Math.floor(s.level/3))];
+  host.innerHTML='<section><img src="'+portrait(0)+'"><h2>ROOK-07　'+rank+'</h2><p>'+(s.battleWins>=10?'港区精英':s.missionWins?'归航者':'新兵')+'</p></section><section><h3>近期得分</h3><div class="trend">'+rows.reverse().map(r=>'<i title="'+(battleTypes[r.rule]?.label??(r.rule==='livefire'?'训练':'撤离'))+' '+Number(r.score)+'" style="height:'+Math.max(4,r.score/max*100)+'%"></i>').join('')+'</div></section><section><h3>荣誉墙</h3><div id="medals"></div></section>';
+  const cards=document.createElement('div');
+  cards.className='profile-cards';
+  host.firstChild.append(cards);
+  function redraw(){
+    const current=document.querySelector('.topbar .player').dataset.card;
+    host.firstChild.dataset.card=current;
+    cards.replaceChildren();
+    for(const card of earnedCards(s)){
+      const b=document.createElement('button');
+      b.type='button';b.textContent=card.name;b.dataset.card=card.id;
+      b.setAttribute('aria-pressed',String(current===card.id));
+      b.title=card.unlocked?'装备名片 · '+card.name:card.requirement;
+      b.disabled=!card.unlocked;
+      b.onclick=()=>{if(store('card',card.id)){renderProfile();redraw();cue('confirm')}else cue('error')};
+      cards.append(b);
+    }
+  }
+  redraw();
+  const wall=host.querySelector('#medals');
+  for(const [key,n] of Object.entries(c.medals)){
+    const b=document.createElement('span');b.innerHTML=icon([...key].reduce((a,v)=>a+v.charCodeAt(0),0));b.append(key+' ×'+n);wall.append(b);
+  }
+  if(!wall.childElementCount)wall.textContent='首次击杀、复仇与连杀可获得勋章';
+  if(readLastReplay()){
+    const btn=document.createElement('button');btn.type='button';btn.textContent='观看最近战术回放';
+    btn.onclick=()=>{const url=pageUrl('./play.html',settings);url.searchParams.set('mode','battle');url.searchParams.set('archive','1');location.assign(url)};
+    host.firstChild.append(btn);
+  }
+  for(const [key,v] of Object.entries(c.modes)){
+    const p=document.createElement('p');p.textContent=(battleTypes[key]?.label||'团队')+'　'+v.count+' 场 / '+v.wins+' 胜　最高 '+v.best;host.children[1].append(p);
+  }
+  const training=sessions().filter(r=>r.rule==='livefire').slice(-5);
+  if(training.length){const p=document.createElement('p');p.textContent='训练　'+training.map(r=>r.score+' '+r.grade).join(' → ');host.children[1].append(p)}
 }

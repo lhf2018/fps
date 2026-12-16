@@ -1,4 +1,5 @@
-import { levelProgress, profileSummary, xpStep } from './progression.js';
+import {cue} from './field-ui.js';
+import { earnedCards,levelProgress, profileSummary, xpStep,levelColors } from './progression.js';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
@@ -15,7 +16,11 @@ export function initSettlementXp() {
   const settlement = document.querySelector('#settlement');
   const panel = document.querySelector('#settle-xp');
   if (!settlement || !panel) return;
+  settlement.querySelector('.settle-shell').append(settlement.querySelector('.settle-actions'));
   const gainEl = document.querySelector('#settle-xp-gain');
+  const breakdown=document.createElement('div');
+  breakdown.className='xp-parts';
+  panel.querySelector('.settle-xp-head').after(breakdown);
   const levelEl = document.querySelector('#settle-xp-level');
   const nextEl = document.querySelector('#settle-xp-next');
   const track = document.querySelector('#settle-xp-track');
@@ -26,7 +31,18 @@ export function initSettlementXp() {
   const badgeLevel = badge?.querySelector('b');
   const modeEl = document.querySelector('#settle-mode');
 
+  const skip=document.createElement('button');
+  skip.type='button';skip.textContent='跳过演出';skip.className='menu-link';
+  settlement.querySelector('.settle-actions').prepend(skip);
+  const stage=settlement.querySelector('.settle-card');
+  const unlocks=document.createElement('small');unlocks.className='new-unlocks';panel.append(unlocks);
+  let skipped=false;
+  skip.onclick=()=>{
+    skipped=true;skip.hidden=true;stage.dataset.phase='summary';
+    for(const anim of stage.getAnimations({subtree:true}))if(Number.isFinite(anim.effect.getTiming().iterations))anim.finish();
+  };
   let baseline = totalXp();
+  let existingCards=earnedCards(profileSummary()).filter(c=>c.unlocked).map(c=>c.id);
   let revealed = false;
   let run = 0;
   let badgeTimer = 0;
@@ -94,7 +110,7 @@ export function initSettlementXp() {
 
   function flashLevel(level, id) {
     if (!badge || !badgeLevel || id !== run) return;
-    badgeLevel.textContent = 'LV ' + level;
+    cue('rare');badgeLevel.textContent = 'LV ' + level;
     badge.hidden = false;
     badge.classList.remove('show');
     void badge.offsetWidth;
@@ -118,22 +134,39 @@ export function initSettlementXp() {
     const gained = Math.max(0, Math.round(toXp - fromXp));
     const training = /训练/.test(modeEl?.textContent ?? '');
 
+    const rewards=Object.entries(levelColors).filter(([,required])=>required>start.level&&required<=end.level);
+    unlocks.textContent=rewards.length?'新解锁 · '+rewards.map(([color])=>({green:'绿色',amber:'琥珀',cyan:'青色',magenta:'品红'})[color]+'准星').join(' / '):'';
+    const now=earnedCards(profileSummary()).filter(c=>c.unlocked);
+    const cards=now.filter(c=>!existingCards.includes(c.id));
+    existingCards=now.map(c=>c.id);
+    if(cards.length)unlocks.textContent+='　解锁名片 · '+cards.map(c=>c.name).join(' / ');
+    cue(settlement.dataset.tone==='defeat'?'cancel':'confirm');
+    const match=settlement.querySelector('.battle-report:not([hidden])');
+    const sequence=match?['result','star','performance']:['result','performance'];
+    if(!reduceMotion())for(const phase of sequence){
+      if(id!==run||skipped)break;
+      stage.dataset.phase=phase;
+      for(let i=0;i<8&&!skipped&&id===run;i++)await wait(90);
+    }
+    if(id!==run)return;
+    stage.dataset.phase='summary';skip.hidden=true;
+    breakdown.replaceChildren();
+    const points=Object.entries(JSON.parse(settlement.dataset.points||'{}')).filter(([,value])=>value>0);
+    const total=points.reduce((n,[,v])=>n+v,0);
+    let credited=0,remaining=gained;
+    for(const [name,value] of points){
+      credited+=value;
+      const next=gained-Math.floor(credited*gained/total);
+      const amount=remaining-next;
+      remaining=next;
+      if(!amount)continue;
+      const part=document.createElement('span');
+      part.textContent=name+'　+'+amount;
+      if(!skipped&&!reduceMotion())part.style.animationDelay=breakdown.childElementCount*180+'ms';
+      breakdown.append(part);
+    }
     panel.hidden = false;
     panel.dataset.empty = gained === 0 ? 'true' : 'false';
-    // 低高度屏幕上结算内容会滚动；把经验条自动带入视野，保证演出可见。
-    setTimeout(() => {
-      const host = settlement.querySelector('.panel');
-      if (id !== run || !host) return;
-      const hostBox = host.getBoundingClientRect();
-      const panelBox = panel.getBoundingClientRect();
-      const delta = panelBox.bottom - (hostBox.bottom - 14);
-      if (delta > 0) {
-        host.scrollTo({
-          top: host.scrollTop + delta,
-          behavior: reduceMotion() ? 'auto' : 'smooth',
-        });
-      }
-    }, 180);
     badge && (badge.hidden = true);
     panel.classList.remove('is-running', 'is-levelup');
     setLevels(start.level);
@@ -152,7 +185,7 @@ export function initSettlementXp() {
       return;
     }
 
-    if (reduceMotion()) {
+    if (skipped||reduceMotion()) {
       setLevels(end.level);
       setProgress(end.progress);
       setCount(end);
@@ -210,6 +243,8 @@ export function initSettlementXp() {
     }
     if (revealed) return;
     revealed = true;
+    skipped=false;skip.hidden=reduceMotion();stage.scrollTop=0;
+    stage.dataset.phase='result';panel.hidden=true;
     const id = ++run;
     waitForReveal(id).then(visible => {
       if (visible && id === run) play(id);

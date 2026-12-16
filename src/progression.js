@@ -1,4 +1,4 @@
-import { battleRecords, missionRecord } from './local-records.js';
+import { dailyTarget, trainingBest, career, period, battleRecords, missionRecord } from './local-records.js';
 
 export const levelColors = {
   white: 1,
@@ -9,6 +9,14 @@ export const levelColors = {
 };
 
 export const xpStep = 90;
+export function earnedCards(s) {
+  return [
+    { id: 'base', name: '石墨', unlocked: true },
+    { id: 'port', name: '归潮', requirement: '撤离成功一次', unlocked: s.missionWins > 0 },
+    { id: 'ace', name: '先锋', requirement: '赢得三场团队比赛', unlocked: s.battleWins >= 3 },
+    { id: 'veteran', name: '金翼', requirement: '达到五级', unlocked: s.level >= 5 },
+  ];
+}
 
 export function levelFromXp(xp) {
   return 1 + Math.floor(Math.sqrt(Math.max(0, xp) / xpStep));
@@ -29,29 +37,24 @@ export function levelProgress(xp) {
 }
 
 export function profileSummary(storage) {
-  const missions = missionRecord();
-  let missionXp = 0, wins = 0, best = 0;
+  const missions = missionRecord(storage);
+  let missionXp = 0,
+    wins = 0,
+    best = 0;
   for (const record of Object.values(missions)) {
     if (!record || typeof record !== 'object') continue;
     missionXp += Number(record.xp) || 0;
     wins += Number(record.wins) || 0;
     best = Math.max(best, Number(record.best) || 0);
   }
-  const battles = battleRecords(storage);
-  const stats = battles.reduce((sum, record) => {
-    sum.kills += Number(record.kills) || 0;
-    sum.deaths += Number(record.deaths) || 0;
-    sum.score += Number(record.score) || 0;
-    sum.wins += record.outcome === 'blue' ? 1 : 0;
-    return sum;
-  }, { kills: 0, deaths: 0, score: 0, wins: 0 });
+  const stats = career(storage);
   const xp = missionXp + stats.score / 12 + readBonusXp(storage);
   return {
     ...levelProgress(xp),
     missionXp,
     missionWins: wins,
     missionBest: best,
-    battles: battles.length,
+    battles: stats.battles,
     battleKills: stats.kills,
     battleDeaths: stats.deaths,
     battleScore: stats.score,
@@ -73,68 +76,86 @@ const profileKey = 'range60.profile.v1';
 
 export const contractDefs = [
   { id: 'kills', label: '团队击杀 15 人', metric: 'battleKills', target: 15, reward: 120 },
-  { id: 'wins', label: '赢得 2 场团队竞技', metric: 'battleWins', target: 2, reward: 150 },
+  { id: 'wins', label: '赢得 2 场团队对局', metric: 'battleWins', target: 2, reward: 150 },
   { id: 'extract', label: '成功撤离 1 次', metric: 'missionWins', target: 1, reward: 180 },
+  {
+    id: 'drill',
+    label: '每日 · 单次训练达标',
+    metric: 'drill',
+    get target() {
+      return dailyTarget();
+    },
+    reward: 60,
+  },
+  { id: 'weekly', label: '每周 · 取得 60 次击杀', metric: 'week', target: 60, reward: 400 },
+  { id: 'veteran', label: '长期 · 完成 30 场团队对局', metric: 'battles', target: 30, reward: 800 },
 ];
 
-function today() {
-  const date = new Date();
-  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+function wallet(store) {
+  try {
+    return JSON.parse(store.getItem(profileKey)) || {};
+  } catch {
+    return {};
+  }
 }
-
 export function readBonusXp(storage) {
   try {
-    const value = JSON.parse((storage ?? localStorage).getItem(profileKey));
-    return Number(value?.bonusXp) || 0;
-  } catch { return 0; }
-}
-
-export function contractState(summary, storage) {
-  const store = storage ?? localStorage;
-  let saved = {};
-  try { saved = JSON.parse(store.getItem(contractKey)) ?? {}; } catch { saved = {}; }
-  const day = today();
-  if (saved.date !== day || !saved.baseline) {
-    saved = {
-      date: day,
-      baseline: {
-        battleKills: summary.battleKills,
-        battleWins: summary.battleWins,
-        missionWins: summary.missionWins,
-      },
-      claimed: [],
-    };
-    try { store.setItem(contractKey, JSON.stringify(saved)); } catch { /* session only */ }
+    return Number(wallet(storage ?? localStorage).bonusXp) || 0;
+  } catch {
+    return 0;
   }
-  return contractDefs.map(contract => {
-    const progress = Math.max(0, (summary[contract.metric] || 0) - (saved.baseline[contract.metric] || 0));
+}
+export function contractState(summary, storage = localStorage) {
+  const c = career(storage),
+    today = period(),
+    week = period(new Date(), true);
+  const profile = wallet(storage);
+  let old;
+  try {
+    old = JSON.parse(storage.getItem(contractKey));
+  } catch {}
+  const legacy = old?.date === today && old.baseline;
+  const day = c.day?.stamp === today ? c.day : {};
+  const wins = Object.values(missionRecord(storage)).reduce(
+    (n, r) => n + (r?.day === today ? r.dayWins || 0 : 0),
+    0,
+  );
+  const counters = {
+    drill: trainingBest(storage),
+    battleKills: day.kills || 0,
+    battleWins: day.wins || 0,
+    missionWins: wins,
+    week: c.week?.stamp === week ? c.week.kills : 0,
+    battles: c.battles,
+  };
+  return contractDefs.map((row) => {
+    const scope = row.id === 'weekly' ? week : row.id === 'veteran' ? 'once' : today;
+    const progress = Math.min(
+      row.target,
+      Math.max(
+        0,
+        legacy && row.metric in legacy ? summary[row.metric] - legacy[row.metric] : counters[row.metric],
+      ),
+    );
     return {
-      ...contract,
-      progress: Math.min(contract.target, progress),
-      complete: progress >= contract.target,
-      claimed: saved.claimed.includes(contract.id),
+      ...row,
+      scope,
+      progress,
+      complete: progress >= row.target,
+      claimed: profile.claims?.[row.id] === scope || !!(legacy && old.claimed?.includes(row.id)),
     };
   });
 }
-
-export function claimContract(id, storage) {
-  const store = storage ?? localStorage;
-  const contract = contractDefs.find(item => item.id === id);
-  if (!contract) return false;
-  let saved = {};
-  try { saved = JSON.parse(store.getItem(contractKey)) ?? {}; } catch { saved = {}; }
-  if (!Array.isArray(saved.claimed)) saved.claimed = [];
-  if (saved.claimed.includes(id)) return false;
-  const summary = profileSummary(store);
-  const state = contractState(summary, store);
-  const row = state.find(item => item.id === id);
-  if (!row?.complete) return false;
-  saved.claimed.push(id);
+export function claimContract(id, storage = localStorage) {
+  const row = contractState(profileSummary(storage), storage).find((r) => r.id === id);
+  if (!row?.complete || row.claimed) return false;
+  const profile = wallet(storage);
+  profile.claims = { ...profile.claims, [id]: row.scope };
+  profile.bonusXp = readBonusXp(storage) + row.reward;
   try {
-    store.setItem(contractKey, JSON.stringify(saved));
-    const profile = JSON.parse(store.getItem(profileKey)) ?? {};
-    profile.bonusXp = (Number(profile.bonusXp) || 0) + contract.reward;
-    store.setItem(profileKey, JSON.stringify(profile));
-  } catch { return false; }
-  return true;
+    storage.setItem(profileKey, JSON.stringify(profile));
+    return true;
+  } catch {
+    return false;
+  }
 }

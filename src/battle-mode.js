@@ -1,7 +1,8 @@
 import {shotRange} from './world-scale.js';
 import {createLatestQueue} from './gpu-lifecycle.js';
 import {navLinkClear} from './riposte/navigation.js';
-import {updateHardpoint} from './hardpoint.js';
+import {startOperation,tickOperation} from './operations.js';
+import {updateHardpoint,sectors,radius} from './hardpoint.js';
 import {createSectorBeacons} from './hardpoint-visuals.js';
 import {callSign} from './call-signs.js';
 import {intersectSoldier} from './character-calibration.js';
@@ -17,7 +18,7 @@ import {
   getScoreboard,
   battleDamage,
 } from './battle-combat.js';
-import { beginRound, tickRound, equipRound } from './demolition.js';
+import { beginRound, tickRound, equipRound,squadLine } from './demolition.js';
 import { chooseSpawnPoint } from './battle-spawn.js';
 import { createBattleMap } from './battle-map.js';
 import { createReplay } from './battle-replay.js';
@@ -30,7 +31,7 @@ import { playerDamageScale } from './cheat-mode.js';
 export function createBattleMode({
   scene,
   concrete,
-  demolition=false,
+  demolition=false, sector='yard',
   obstacles,
   route,
   staticHit,
@@ -47,7 +48,7 @@ export function createBattleMode({
   const root = new THREE.Group();
   scene.add(root);
   root.visible = false;
-  const map = createBattleMap(root, concrete, demolition);
+  const map = createBattleMap(root, concrete, demolition,sector);
   const sectorsRoot = new THREE.Group();
   root.add(sectorsRoot);
   let updateBeacons;
@@ -246,16 +247,32 @@ export function createBattleMode({
     const e = { type, time: match.time, actor: a.id, target: b?.id, weapon: value?.weapon ?? a.weapon, value };
     latestEvent = e;
     replay.record(e);
+    if(type==='kill'){
+      const rank=(value.chain||1)*100+(value.head?30:0)+a.stats.streak;
+      if(rank>(match.highlightScore||0)){match.highlightScore=rank;match.highlightPending=true}
+    }
     if (type === 'kill') {
       feed.unshift(e);
       feed.length = Math.min(4, feed.length);
     }
-    if(type==='damage' && b.model) b.nextPose=0;
+    if(type==='damage' && b.model){
+      b.nextPose=0;
+      if(b.hp>0&&b.hp<30&&b.helpRound!==match.demolition?.round){
+        b.helpRound=match.demolition?.round;
+        squadLine(match,'help',b);
+      }
+    }
+    if(type==='death'&&a.id)squadLine(match,'down',a);
     if (type === 'death') {
+      if(match.hardpoint&&match.hardpoint.control===b.team){
+        const point=sectors[match.hardpoint.index];
+        if(Math.hypot(b.x-point.x,b.z-point.z)<=radius)b.stats.defenses=(b.stats.defenses||0)+1;
+      }
       if (a.model) dropSoldier(a);
       if (a.id !== 0) dropWeapon(a.weapon, a.x, a.z);
       deaths.push({ x: a.x, z: a.z, time: e.time });
       if (deaths.length > 24) deaths.shift();
+      if(match.highlightPending){replay.capture(match);match.highlight=replay.clip(5);match.highlightPending=false}
       const decisive = match.goal !== null && match.scores[b.team] >= match.goal;
       if (a.id === 0 || decisive) {
         replay.capture(match);
@@ -340,6 +357,7 @@ export function createBattleMode({
     bodyWarm = 0;
     if (!active) return;
     match = createMatch(difficulty,rule);
+    startOperation(match);
     if (match.type==='demolition') {
       beginRound(match,teamSize,random);
       map.port.reset();
@@ -476,7 +494,7 @@ export function createBattleMode({
       if (d.pause>0) return null;
       if (match.scores[d.winner]>=match.goal) return match.result=d.winner;
       beginRound(match,match.actors.length/2,random);
-      match.countdown=10;
+      match.countdown=match.demolition.classic?18:12;
       map.port.reset();
       map.updateObjective(match.demolition,match.time);
       clearPickups();
@@ -507,7 +525,7 @@ export function createBattleMode({
       if (a.model && match.time - a.lastShot > 0.045) a.model.beam.visible = false;
       if (!a.alive) {
         if (a.model) a.model.root.visible = false;
-        if (!d && (a.id !== 0 || !deferPlayerSpawn) && match.time + 1e-8 >= a.reviveAt) spawn(a);
+        if (!d && !match.wave && (a.id !== 0 || !deferPlayerSpawn) && match.time + 1e-8 >= a.reviveAt) spawn(a);
       } else if (a.model) tickBot(a, world, dt);
       else if (a.protectedUntil <= match.time) a.phase = 'engage';
     }
@@ -525,7 +543,10 @@ export function createBattleMode({
       map.updateObjective(d,match.time);
       return null;
     }
+    if(match.wave||match.chapter||match.zones)match.result=tickOperation(match,dt,spawn);
+    if(match.chapter||match.wave)return match.result;
     return (match.result ??= decideResult(match));
+
   }
   return {
     covers: map.covers,

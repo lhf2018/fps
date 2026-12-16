@@ -1,0 +1,7 @@
+
+> review:panels
+> node scripts/review-panels.mjs
+
+1280 PASS
+1920 PASS
+2560 PASS

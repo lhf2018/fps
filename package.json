@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test scripts/demolition.test.mjs scripts/battle.test.mjs scripts/debris-physics.test.mjs scripts/weapon-route.test.mjs scripts/upgrade.test.mjs scripts/quality.test.mjs scripts/render-regression.test.mjs scripts/gpu-lifecycle.test.mjs scripts/sniper-scope.test.mjs scripts/cheat-mode.test.mjs scripts/impacts.test.mjs scripts/kill-feedback.test.mjs",
+    "test": "node --test scripts/demolition.test.mjs scripts/battle.test.mjs scripts/debris-physics.test.mjs scripts/weapon-route.test.mjs scripts/upgrade.test.mjs scripts/quality.test.mjs scripts/render-regression.test.mjs scripts/gpu-lifecycle.test.mjs scripts/sniper-scope.test.mjs scripts/cheat-mode.test.mjs scripts/impacts.test.mjs scripts/kill-feedback.test.mjs scripts/field.test.mjs",
     "test:battle": "node --test scripts/battle.test.mjs",
     "audit:shots": "node scripts/audit-shots.mjs",
     "cards:weapons": "node scripts/weapon-cards.mjs",
@@ -17,7 +17,10 @@
     "smoke": "node scripts/browser-smoke.mjs",
     "benchmark": "node scripts/browser-benchmark.mjs",
     "probe:perf": "node scripts/perf-probe.mjs battle",
-    "smoke:combat": "node scripts/combat-regression.mjs"
+    "smoke:combat": "node scripts/combat-regression.mjs",
+    "review:panels": "node scripts/review-panels.mjs",
+    "review:ui": "node scripts/review-ui.mjs",
+    "review:play": "node scripts/review-play.mjs demolition tdm control survival chapter hardpoint livefire extraction"
   },
   "devDependencies": {
     "playwright-core": "^1.65.1",

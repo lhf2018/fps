@@ -5,11 +5,13 @@ import { pageUrl, readSettings } from './launch-settings.js';
 import { letBrowserPaint } from './loading-frame.js';
 import { initSettlementXp } from './settlement-xp.js';
 import { initCombatFeedback } from './combat-feedback.js';
-import { initHudIdentity } from './hud-identity.js';
+import './field.css';
+import './combat-ui.css';
+import {initInterface,portrait} from './field-ui.js';
 
 initSettlementXp();
 initCombatFeedback();
-initHudIdentity();
+initInterface();
 
 const settings = readSettings();
 const range = document.querySelector('#range');
@@ -22,9 +24,23 @@ const error = document.querySelector('#load-error');
 const retry = document.querySelector('#load-retry');
 const mode = settings.get('mode');
 const battleType = settings.get('battleType');
-const modeLabel = mode === 'training' ? '60 秒训练'
+const modeLabel = (mode==='battle'?operations[battleType]?.label:null)??(mode === 'training' ? '60 秒训练'
   : mode === 'mission' ? '码头撤离'
-    : battleType === 'hardpoint' ? '热点争夺' : battleType === 'demolition' ? (settings.get('format')==='classic'?'经典爆破':'休闲爆破') : '团队竞技';
+    : battleType === 'hardpoint' ? '热点争夺' : battleType === 'demolition' ? (settings.get('format')==='classic'?'经典爆破':'休闲爆破') : '团队竞技');
+import {operations,describeRule,resolveBattle} from './battle-rules.js';
+import {callSign} from './call-signs.js';
+const task=mode==='battle'?describeRule(resolveBattle(battleType,battleType==='demolition'?settings.get('format'):settings.get('battleGoal'),settings.get('battleTime'))):mode==='training'?'完成教学后开始计时，60 秒内连续击碎靶标。':'读取终端，完成现场任务后撤离。';
+const team=mode==='battle'&&battleType!=='chapter'?Number(settings.get('battleSize')):1;
+const detail=document.createElement('p');detail.className='briefing-copy';
+detail.textContent=(mode==='training'?'靶场':battleType==='demolition'?'港区双点':mode==='mission'?'北码头':settings.get('sector')==='depot'?'分流货道':'中央堆场')+'　/　'+task+'　'+Array.from({length:team},(_,i)=>callSign(i)).join(' · ');
+document.querySelector('#loading-progress').before(detail);
+const operationId=mode==='training'?'livefire':mode==='mission'?'extraction':battleType;
+loading.style.setProperty('--op-cover','url(/operations/'+operationId+'.webp)');
+const squad=document.createElement('div');squad.className='deploy-team';
+for(let i=0;i<team;i++){
+  const el=new Image();el.src=portrait(i);el.alt=callSign(i);squad.append(el)
+}
+detail.after(squad);
 const loadingTitle = mode === 'training' ? '正在准备靶场'
   : mode === 'mission' ? '正在准备码头'
     : battleType === 'hardpoint' ? '正在准备热点' : '正在准备交火区';

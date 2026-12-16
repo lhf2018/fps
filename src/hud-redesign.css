@@ -1957,16 +1957,6 @@
 .round-roster i.carrying:after{content:'◆';position:absolute;right:-3px;top:-6px;font-size:10px;color:#ffca54;text-shadow:0 1px 3px black}
 .round-roster i.dead{color:#777e84;opacity:.72}
 .round-roster i.dead:before{content:'';position:absolute;top:8px;left:-2px;width:21px;height:2px;background:#ddd;transform:rotate(-48deg)}
-#range .round-shop{
-  position:absolute;left:50%;top:55%;transform:translate(-50%,-50%);z-index:20;
-  display:grid;grid-template-columns:repeat(2,1fr);gap:5px;
-  padding:18px;width:min(530px,80vw);background:#071721f7;border-top:3px solid #66e6e0;
-  color:#fff;font:600 14px/1.5 sans-serif;box-shadow:0 12px 42px #0007;
-}
-.round-shop strong,.round-shop small{grid-column:1/-1;color:#8deee4;padding:4px}
-.round-shop div{background:#203542;padding:8px}
-.round-shop .costly{color:#899eaa}
-.round-shop .selected{outline:2px solid #ffc465;background:#394033}
 #range .round-ring{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:66px;height:66px;border-radius:50%;background:conic-gradient(#ffc458 var(--done),#0006 0);mask:radial-gradient(circle,transparent 59%,black 61%);pointer-events:none}
 #range .demolition-info:is([data-state="win"],[data-state="loss"]){width:max-content;max-width:78vw}
 
@@ -1975,3 +1965,36 @@
 #range #battle-hud.rounds .match-clock small {color:#ffe5b3}
 #range #battle-hud.rounds .round-roster {top:69px}
 #range #battle-hud.rounds .demolition-info:not([data-state="win"],[data-state="loss"]){top:96px}
+
+/* Retain vitals, interaction prompts and match objectives in both presets. */
+body:is([data-hud="minimal"],[data-hud="immersive"]) #range .hud :is(.identity,.route-key,#throwable-cycle,#ammo-mode){display:none!important}
+body[data-hud="minimal"] #range .hud :is(.stats,.ammo){opacity:.79}
+
+/* Keep both teams visible on narrow screens. Each row wraps to three lines. */
+@media (max-width: 940px) {
+  #range #battle-hud .battle-board { padding: 10px 6px; }
+  #range #battle-hud .board-columns { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+  #range #battle-hud .board-columns :is(table,thead,tbody) { display:block; width:100%; min-width:0; }
+  #range #battle-hud .board-columns tr {
+    display:grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    border-bottom:1px solid rgba(179,202,214,.19);
+    align-items:stretch;
+  }
+  #range #battle-hud .board-columns tr :is(td,th) {
+    font-size:11px;
+    border-bottom:none;
+    padding:3px 0;
+    line-height:1.2;
+    text-align:center;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    width:auto;
+  }
+  #range #battle-hud .board-columns tr :is(td,th):first-child {
+    grid-column:span 2;
+    text-align:left;
+    padding-left:4px;
+  }
+  #range #battle-hud .board-columns td img {width:13px; margin-right:3px;}
+}

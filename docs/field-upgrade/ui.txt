@@ -1,0 +1,10 @@
+
+> review:ui
+> node scripts/review-ui.mjs
+
+1280 OK
+1920 OK
+2560 OK
+1366 OK
+3440 OK
+3840 OK

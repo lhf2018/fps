@@ -8,7 +8,8 @@ const numeric = (min, max, step) => Array.from(
 );
 
 const values = {
-  battleType: ['tdm', 'hardpoint', 'demolition'],
+  battleType: ['tdm', 'hardpoint', 'demolition','control','survival','chapter'],
+  sector:['yard','depot'],
   battleGoal: [...new Set(Object.values(battleGoals).flat().map((option) => option.value))],
   battleTime: battleTimes.map((option) => option.value),
   battleSize: battleTeamSizes.map(String),

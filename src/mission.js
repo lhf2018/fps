@@ -5,7 +5,8 @@ import {world} from './world-scale.js';
 import * as THREE from 'three';
 import { directViewLayer } from './dock-reflection.js';
 import { dockBounds } from './dock-scene.js';
-import { missionRecord, missionStorageKey } from './local-records.js';
+import {createDockTechnician} from './dock-technician.js';
+import { missionRecord, missionStorageKey,period,saveSession } from './local-records.js';
 import { createHostiles } from './hostile-soldiers.js';
 import { createDroneDesigns, createMissionProps } from './mission-visuals.js';
 
@@ -31,9 +32,9 @@ const objectiveData = [
   ['收集电池', '西侧后场', -13.2, -28.4, 'battery', '电池箱', '#c5e38c'],
   ['返回撤离区', '出发点', 0, 3.4, 'exit', '撤离区', '#a0d8ad'],
 ];
-const holdSeconds = 32;
+const fullHold = 32;
 export const missionSeconds = 480;
-const unlockAt = [80, 175, 270];
+
 const interactionRadius = 1.8, exitRadius = 1.5;
 
 export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed, onSoldierFire, refill, random, soldiers, concrete, cheat = null) {
@@ -59,6 +60,12 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     return { name, location, group, label, color };
   }
   const objectives = objectiveData.map(row => point(...row));
+  const technician=createDockTechnician();
+  root.add(technician.root);
+  const cargo=point('回收物资','西侧医疗站',-6,-9.6,'battery','物资','#ffc96e');
+  const generator=point('恢复供电','东侧护甲站',6,-7.8,'terminal','供电','#8ad4ff');
+  const side=[cargo,generator,{name:'救援技师',location:'出发点西侧',group:technician.root}];
+  let holdSeconds=fullHold,early=false,bonus=0;
   const supplies = [
     { ...point('弹药', '', .25, .8, 'ammo', 'AMMO', '#e5c087'), type: 'ammo' },
     { ...point('医疗', '', -5.1, -8.8, 'health', 'MED +', '#a3e8c2'), type: 'health' },
@@ -102,6 +109,11 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
 
   function reset(enabled, level) {
     history.reset();
+    technician.reset();side.forEach(s=>s.group.visible=true);
+    holdSeconds=fullHold;early=false;bonus=0;
+    const west=enabled&&random()<.5;
+    objectives[3].group.position.set(west?-4:0,.008,3.4);
+    objectives[3].location=west?'西侧入口':'出发点';
     active = enabled;
     difficulty = Object.hasOwn(difficulties, level) ? level : 'normal';
     root.visible = enabled;
@@ -119,8 +131,6 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
       enemy.phase = 'dead';
       enemy.model.visible = enemy.tracer.visible = false;
     }
-    // Each deployment shuffles the three field tasks; their world props stay
-    // where they are, so the route through the yard changes between runs.
     // The terminal briefing always comes first; the two follow-up tasks swap
     // order so the route through the yard changes between deployments.
     const tasks = objectives.slice(1, 3);
@@ -271,9 +281,10 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
   function tick(dt, player) {
     time += dt;
     history.setTime(time);
+    if(technician.root.visible)technician.tick(dt,time,player);
     if (time >= missionSeconds - 1e-8) time = missionSeconds;
     hostiles.tick(dt, time, player, difficulties[difficulty]);
-    const waveIndex = Math.min(2, Math.floor((time + .001) / 95));
+    const waveIndex = Math.min(2, Math.max(objective,Math.floor((time + .001) / 95)));
     if (wave !== waveIndex) {
       wave = waveIndex;
       setMessage('第 ' + (wave + 1) + ' 波');
@@ -294,6 +305,9 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     }
     for (const enemy of drones) tickEnemy(enemy, dt, player);
     for (const supply of supplies) supply.group.visible = time >= supply.readyAt;
+    if(objective===2&&near(player,objectives[3].group.position,exitRadius)){
+      early=true;objective=3;holdSeconds=Math.min(holdSeconds,16);setMessage('提前撤离 · 放弃主线完成奖励');
+    }
     if (objective === 3) {
       if (near(player, objectives[3].group.position, exitRadius)) extraction += dt;
       else extraction = Math.max(0, extraction - dt * .5);
@@ -308,16 +322,28 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
   }
   function interact(player) {
     if (objective < 3 && near(player, objectives[objective].group.position)) {
-      const unlocked = time >= unlockAt[objective];
-      if (!unlocked) return setMessage('等待本波最后一批敌机部署');
+
       const completed = objectives[objective];
       if (completed.name === '关闭警报') completed.group.userData.setAlarm(false);
       if (completed.name === '读取终端') completed.group.userData.setRead?.(true);
       if (completed.name === '收集电池') completed.group.visible = false;
       objective++;
       objectives[objective].group.visible = true;
-      setMessage('下一目标 · ' + objectives[objective].name);
+      if(objective===1){
+        const scout=random()<.5;
+        spawn(scout?'scout':'armor');
+        setMessage(scout?'临时事件 · 侦察机来袭':'临时事件 · 装甲机接近');
+      }else setMessage('下一目标 · '+objectives[objective].name);
+      if(objective===2)objectives[3].group.visible=true;
       return;
+    }
+    for(const item of side){
+      if(!item.group.visible||!near(player,item.group.position))continue;
+      item.group.visible=false;bonus+=250;
+      if(item===generator){holdSeconds=Math.max(8,holdSeconds-8);nextReinforcement+=12}
+      if(item===cargo)refill();
+      if(item.group===technician.root)health=Math.min(100,health+30);
+      setMessage(item.name+' · +250');return;
     }
     for (const supply of supplies) {
       if (!supply.group.visible || !near(player, supply.group.position)) continue;
@@ -463,36 +489,47 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     const atObjective = near(player,nextPoint,isExit ? exitRadius : interactionRadius);
     const nearSupply = supplies.find(supply => supply.group.visible && near(player, supply.group.position)
       && (supply.type === 'health' ? health < 100 : supply.type === 'armor' ? armor < 75 : true));
-    const cooldown = isExit ? 0 : Math.max(0, Math.ceil(unlockAt[objective] - time));
+    const cooldown=0;
     let hint;
     if (isExit) {
       hint = atObjective ? '守住绿圈，撤离还需 ' + Math.max(0, Math.ceil(holdSeconds-extraction)) + ' 秒'
-        : extraction > 0 ? '已离开绿圈，返回圈内继续撤离' : '进入出发点的绿圈，守住 32 秒';
+        : extraction > 0 ? '已离开绿圈，返回圈内继续撤离' : '进入绿圈，守住 '+holdSeconds+' 秒';
     } else if (atObjective) {
-      hint = cooldown ? '已抵达，抵御增援 · ' + cooldown + ' 秒后可操作' : '按 E ' + current.name;
+      hint = '按 E ' + current.name;
     } else {
-      hint = '前往' + current.label + (cooldown ? ' · ' + cooldown + ' 秒后可操作' : '，靠近后按 E');
+      hint = '前往' + current.label + '，靠近后按 E';
     }
-    const supplyHint = nearSupply && (isExit || !atObjective) ? '按 E 补充' + nearSupply.name : '';
-    return { wave: wave + 1, objective, extraction, holdSeconds, atObjective, label: current.label, color: current.color,
+    const available=side.filter(s=>s.group.visible);
+    const optional=available.find(s=>near(player,s.group.position));
+    const supplyHint = optional?'按 E '+optional.name+' +250':nearSupply && (isExit || !atObjective) ? '按 E 补充' + nearSupply.name : '';
+    if(!atObjective&&!isExit){
+      if(objective===2)hint+=' · 可前往'+objectives[3].location+'绿圈提前撤离';
+      else if(available.length)hint+=' · 支线 '+available[0].location+' '+available[0].name;
+    }
+    return { bonus,early,exit:objectives[3].group.position,side:available.map(s=>({name:s.name,x:s.group.position.x,z:s.group.position.z})),wave: wave + 1, objective, extraction, holdSeconds, atObjective, label: current.label, color: current.color,
       cooldown, supplyHint, task: current.name, location: current.location, distance, nextPoint, hint,
       message: time < messageUntil ? message : '', health, armor, kills, weakHits, bestStreak, reinforcements,
       streak: time - lastKill < 9 ? streak : 0, time, remaining, difficulty, status };
   }
 
   function record(accuracy) {
-    const score = kills * 100 + weakHits * 12 + objective * 250 + bestStreak * 40
-      + (status === 'won' ? 1000 + health * 4 + Math.round(accuracy * 400) : 0);
-    const rank = status !== 'won' ? '—' : accuracy >= .55 && health >= 50 ? 'S' : accuracy >= .35 ? 'A' : 'B';
+    const score = bonus-(early?250:0)+kills * 100 + weakHits * 12 + objective * 250 + bestStreak * 40
+      + (status === 'won' ? (early?350:1000) + health * 4 + Math.round(accuracy * 400) : 0);
+    const rank = status !== 'won' ? 'C' : early?'B':accuracy >= .55 && health >= 50 ? 'S' : accuracy >= .35 ? 'A' : 'B';
     const saved = missionRecord();
     const prior = saved[difficulty] ?? {};
     const storedNumber = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
     const best = Math.max(storedNumber(prior.best), score);
     const xp = storedNumber(prior.xp) + Math.floor(score / 25);
     const wins = storedNumber(prior.wins) + Number(status === 'won');
-    try { localStorage.setItem(missionStorageKey, JSON.stringify({ ...saved, [difficulty]: { best, xp, wins } })); }
+    const day=period(),dayWins=(prior.day===day?prior.dayWins||0:0)+Number(status==='won');
+    saveSession({rule:'extraction',score,grade:rank,bonus,early,outcome:status});
+    try { localStorage.setItem(missionStorageKey, JSON.stringify({ ...saved, [difficulty]: { best, xp, wins,day,dayWins } })); }
     catch { /* Storage may be unavailable. */ }
-    return { score, best, xp, rank, wins };
+    const combat=kills*100+weakHits*12+bestStreak*40;
+    const task=objective*250-(early?250:0);
+    const points={'战斗':combat,'任务':task,'支线':bonus,'撤离':score-combat-task-bonus};
+    return { score, best, xp, rank, wins,points };
   }
 
   return { covers, history, makeDrone,

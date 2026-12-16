@@ -37,6 +37,11 @@ export function createMissionGuide(mission, obstacles) {
       ctx.fillStyle = max.y > 2 ? '#516264' : '#34484a';
       ctx.fillRect(min.x,min.z,max.x-min.x,max.z-min.z);
     }
+    ctx.fillStyle='#ffd784';ctx.font='1.35px sans-serif';
+    if(data.objective===2){
+      ctx.fillStyle='#93f7ca';ctx.fillText('提前撤离',data.exit.x,data.exit.z);ctx.fillStyle='#ffd784';
+    }
+    for(const p of data.side||[]){ctx.fillRect(p.x-.3,p.z-.3,.6,.6);ctx.fillText(p.name,p.x+.5,p.z)}
     ctx.lineWidth = .28;
     ctx.strokeStyle = data.color;
     if (route.length) {

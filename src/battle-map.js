@@ -56,7 +56,7 @@ function createMarkers(root) {
 
   };
 }
-export function createBattleMap(root, concrete, demolition) {
+export function createBattleMap(root, concrete, demolition,sector) {
   const { cover } = createMissionProps(concrete);
   const shadowMap=document.createElement('canvas');
   shadowMap.width=192;shadowMap.height=96;
@@ -83,6 +83,9 @@ export function createBattleMap(root, concrete, demolition) {
     [8, -17, 1],
     [-3, -19, 1.4],
   ];
+  if(!demolition&&sector==='depot'){
+    layout.splice(4,4,[-4,-9,1.8],[3,-15,1.7],[-9,-16,1.5],[-13,-7,1.2],[8,-20,1.6],[2,-24,1.8]);
+  }
   const covers = layout.map(([x, z, height]) => {
     const mesh = cover();
     mesh.scale.y = height;

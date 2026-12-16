@@ -79,7 +79,11 @@ try {
     const s=await state();
     console.log(s.scores,s.demolition.round,s.demolition.attack,s.result);
     if(i===2) assert.equal(s.demolition.attack,'red');
-    if(i<3) await p.evaluate(()=>rangeDebug.step(10));
+    if(i<3) await p.evaluate(()=>{
+      const d=rangeDebug;
+      d.step(d.getMatchState().countdown+.1);
+      if(d.getMatchState().countdown>0)throw Error('Preparation did not end');
+    });
   }
   assert.equal((await state()).result,'blue');
   assert.deepEqual(errors,[]);

@@ -1,0 +1,51 @@
+control start 2026-12-16T15:10:56.382Z
+load 36%
+load 47%
+load 72%
+load 76%
+load 82%
+load 90%
+load 96%
+load 100%
+control ready 2026-12-16T15:13:28.152Z
+control PASS
+survival start 2026-12-16T15:13:30.527Z
+load 47%
+load 72%
+load 76%
+load 82%
+load 90%
+load 96%
+load 100%
+survival ready 2026-12-16T15:13:40.101Z
+survival PASS
+hardpoint start 2026-12-16T15:13:46.398Z
+load 47%
+load 72%
+load 76%
+load 82%
+load 90%
+load 96%
+load 100%
+hardpoint ready 2026-12-16T15:15:13.587Z
+hardpoint PASS
+livefire start 2026-12-16T15:15:17.087Z
+load 47%
+load 72%
+load 76%
+load 82%
+load 90%
+load 96%
+load 100%
+livefire ready 2026-12-16T15:15:26.833Z
+livefire PASS
+extraction start 2026-12-16T15:15:29.836Z
+load 47%
+load 72%
+load 76%
+load 82%
+load 90%
+load 96%
+load 100%
+extraction ready 2026-12-16T15:17:38.935Z
+extraction PASS

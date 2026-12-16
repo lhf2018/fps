@@ -11,7 +11,12 @@ import {boltProgress, pumpProgress, shotSound, meleeWeapons} from './weapons.js'
 import { shotMotion } from './frontline-motion.js';
 import {createKillerView} from './battle-killcam.js';
 import {battleTeamSize, describeRule, resolveBattle} from './battle-rules.js';
-import {issueOrder, spectator, buy, radio} from './demolition.js';
+import {operations} from './battle-rules.js';
+import {readLastReplay} from './battle-archive.js';
+import {dailyTarget,saveSession} from './local-records.js';
+import {fieldMenu} from './field-menu.js';
+import {interfacePanel,prefs,cue} from './field-ui.js';
+import {issueOrder, spectator, radio} from './demolition.js';
 import {createBattleMode} from './battle-mode.js';
 import {createBattleHud} from './battle-hud.js';
 import {createKillFeedback} from './kill-feedback.js';
@@ -124,7 +129,7 @@ export async function startGame(settings, progress) {
   const pistolModel = settings.get('pistol');
   const selectedMelee = meleeWeapons.includes(settings.get('melee')) ? settings.get('melee') : 'knife';
   const selectedMode = settings.get('mode');
-  const teamSize = battleTeamSize(settings.get('battleSize'));
+  const teamSize = settings.get('battleType')==='chapter'?1:battleTeamSize(settings.get('battleSize'));
   const selectedDifficulty = settings.get('difficulty');
   const daylightMode = settings.get('light');
   const gameplay = readGameplaySettings(settings);
@@ -135,7 +140,7 @@ export async function startGame(settings, progress) {
   const demolition=battleSpec.type==='demolition';
   const classic=demolition && battleSpec.goal===7;
   battleSpec.hardcore = settings.get('rules') === 'hardcore';
-  const missionTitle = selectedMode === 'battle' ? (classic?'经典爆破':demolition ? '休闲爆破' : battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技') : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
+  const missionTitle = selectedMode === 'battle' ? (classic?'经典爆破':demolition ? '休闲爆破' : operations[battleSpec.type]?.label??(battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技')) : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
   await progress(12, '正在初始化 3D 渲染');
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   // ACES keeps the filmic shoulder; the vivid look switches to the Neutral curve, which
@@ -462,12 +467,26 @@ export async function startGame(settings, progress) {
       pending?.catch?.(() => {});
     } catch { /* The click-to-resume hint remains as a fallback. */ }
   }
+  const field=fieldMenu(range,()=>battle,()=>{clearControls();releasePointerForLoadout()},resumePointerLockFromGesture,id=>{
+        slots[0]=weaponId=id;
+        slotIndex=0;
+        weapon=weapons[weaponId];
+        pendingWeapon=queuedWeapon=nextWeapon='';
+        pendingSlotTransition=false;
+        switchStarted=boltStarted=-Infinity;
+        refilledAt=reloadProgress=0;
+        ammo=magazines[weaponId]=weapon.capacity;
+        reserves[weaponId]=weapon.reserve;
+        setWeapon(weaponId);
+        updateAmmo();
+  });
   function beginDeath(clip, side) {
+    field.close(false);
     clearControls();
     // The respawn picker lives under the mouse cursor. Holding pointer lock
     // hides it and routes every click to the canvas, which made the cards
     // impossible to choose by mouse.
-    if (!demolition) releasePointerForLoadout();
+    releasePointerForLoadout();
     deathSequence++;
     throwAction = null;
     cancelThrow();
@@ -549,7 +568,7 @@ export async function startGame(settings, progress) {
     renderKillerView = createKillerView(renderer, scene, id => soldiers.createSoldier(viewmodel.worldWeapon(id)), replayGun,mission.makeDrone,selectedMode === 'battle' ? 2*teamSize : 1, weaponLightRig);
   }
   function prepareBattle() {
-    return battle ??= createBattleMode({scene, demolition, concrete:dock.concrete, obstacles, route:mission.walkingRoute,
+    return battle ??= createBattleMode({scene, demolition,sector:settings.get('sector'), concrete:dock.concrete, obstacles, route:mission.walkingRoute,
       staticHit, makeSoldier:(weapon, team)=>soldiers.createSoldier(
         weapon === 'shotgun' ? viewmodel.worldWeapon(weapon) : null, team,
       ), worldWeapon: viewmodel.worldWeapon, random:()=>random(), cheat,
@@ -615,7 +634,7 @@ export async function startGame(settings, progress) {
       onEvent(e,clip) {
         if(e.type === 'death' && e.actor === 0){
           playSound('battle-death');
-          if (!demolition) battleHud.openLoadout(slots[0] || weaponId);
+          if (!demolition&&!battle.match.wave) battleHud.openLoadout(slots[0] || weaponId);
           battleHud.callout('蓝队：玩家阵亡');
           beginDeath(clip, battle.player.hitSide);
         }
@@ -751,6 +770,9 @@ export async function startGame(settings, progress) {
   let worstWristError = 0;
   let score = 0;
   let best = null;
+  const drill=document.createElement('aside');drill.className='drill';drill.hidden=true;range.querySelector('.hud').append(drill);
+  let trainingStart=0,chainBest=0,reactionTotal=0,targetSince=0,holdFireUntil=0,identified=0;
+  const drillTime=()=>tutorialEl.hidden?elapsed-trainingStart:0;
   let trainingChain = 0, trainingLastKill = -Infinity;
   let slots = [primary, 'pistol', selectedMelee];
   let slotIndex = 0;
@@ -909,7 +931,12 @@ let shellsInserted = 0;
     if (element.textContent !== value) element.textContent = value;
   }
 
+  const restart=document.createElement('button');restart.type='button';restart.className='menu-link';restart.textContent='重新开始';
+  restart.addEventListener('click',requestLock);
+  action.after(restart);restart.hidden=true;
+  new MutationObserver(()=>{restart.hidden=state!=='paused';if(state==='paused'){result.hidden=false;result.textContent=missionTitle+'　'+Math.floor(elapsed/1000)+' 秒　'+(activeMode==='battle'?battle.match.scores.blue+' ∶ '+battle.match.scores.red:'命中 '+confirmedHits)}}).observe(overlay,{attributes:true,attributeFilter:['hidden']});
   const pauseSettings = document.querySelector('#pause-settings');
+  interfacePanel(pauseSettings);
   const settingsGrid = document.querySelector('#pause-settings-grid');
   const settingsReset = document.querySelector('#settings-reset');
   const settingRows = new Map();
@@ -1093,6 +1120,9 @@ let shellsInserted = 0;
     renderTutorial();
   }
   function finishTutorial() {
+    trainingStart=targetSince=elapsed;
+    shots=confirmedHits=score=trainingChain=chainBest=reactionTotal=identified=holdFireUntil=0;
+    trainingLastKill=-Infinity;scoreLabel.textContent='00';
     tutorialDone = true;
     tutorialEl.hidden = true;
     try { localStorage.setItem('range60.tutorial.v1', 'done'); } catch { /* session only */ }
@@ -1435,6 +1465,7 @@ let shellsInserted = 0;
     clearControls();
     autoPickupContact = -1;
     deathTransition = null;
+    field.close(false);
     loadoutCursorUnlocked = false;
     range.classList.remove('player-falling');
     pendingWeapon = queuedWeapon = '';pendingSlotTransition=false;
@@ -1451,6 +1482,7 @@ let shellsInserted = 0;
     reflection.invalidate();
     boltStarted = -Infinity;
     lookPitch = lookYaw = recoilPitch = recoilYaw = shots = elapsed = score = refilledAt = nextShot = hitUntil = kick = targetIndex = 0;
+    trainingStart=chainBest=reactionTotal=targetSince=holdFireUntil=identified=0;
     trainingChain = 0;
     trainingLastKill = -Infinity;
     gatlingSpin = 0;
@@ -1481,7 +1513,7 @@ let shellsInserted = 0;
     grounded = true;
     activeMode = mode;
     activeDifficulty = difficulty;
-    if(mode === 'battle' && !simulatedInput) seedRandom(42);
+    if(mode === 'battle' && !simulatedInput) seedRandom(Math.random()*4294967296);
     mission.reset(mode === 'mission', difficulty);
     obstacles.length = baseObstacleCount;
     shotBoxes.length = baseShotBoxCount;
@@ -1492,7 +1524,7 @@ let shellsInserted = 0;
     missionHud.hidden = !mission.active;
     guide.reset();
     const trainingStats = timer.closest('.stats');
-    trainingStats.hidden = mode !== 'training';
+    drill.hidden=trainingStats.hidden = mode !== 'training';
     target.visible = mode === 'training';
     confirmedHits = 0;
     nextMissionHud = -1;
@@ -1523,12 +1555,13 @@ let shellsInserted = 0;
     combatFeedback ??= createKillFeedback(document.querySelector('#range .hud'));
     combatFeedback.reset();
     if(mode !== 'training') battleHud ??= createBattleHud(obstacles, playSound, clearControls, combatFeedback, binds, text=>{
-      if (!sound || !gameplay.masterVolume || !window.speechSynthesis || speechSynthesis.speaking) return;
+      if (!sound || !prefs.radio || !gameplay.masterVolume || !window.speechSynthesis) return;
+      if(speechSynthesis.speaking){if(!/安装|拆除|阵亡|最后|掉落/.test(text))return;speechSynthesis.cancel()}
       const voice=speechSynthesis.getVoices().find(v=>v.localService && /^zh/i.test(v.lang));
       if(!voice) return;
       const line=new SpeechSynthesisUtterance(text);
       line.voice=voice;
-      line.volume=gameplay.masterVolume;
+      line.volume=gameplay.masterVolume*prefs.radio;
       speechSynthesis.speak(line);
     });
     battleHud?.reset(mode === 'battle');
@@ -1537,7 +1570,7 @@ let shellsInserted = 0;
       obstacles.push(...arena.covers.map(c=>c.bounds));
       shotBoxes.push(...arena.covers);
     }
-    battleSpec.countdown = simulatedInput ? 0 : demolition ? 10 : 3.0;
+    battleSpec.countdown = simulatedInput ? 0 : demolition ? (classic?18:12) : 3.0;
     battle?.resetBattle(mode === 'battle',difficulty,battleSpec,teamSize);
     if (battle?.match) battle.match.smokes = throwables.smokes;
     // Soldier and corpse rigs are deliberately left out of the puddle mirror; a 6v6
@@ -1573,6 +1606,7 @@ let shellsInserted = 0;
       deathTransition.outcome = outcome;
       return;
     }
+    field.close(false);
     state = 'finished';
     needsRender = true;
     sound?.stopMusic();
@@ -1583,6 +1617,7 @@ let shellsInserted = 0;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     const ratio = shots ? confirmedHits / shots : 0;
     const accuracy = shots ? (100 * ratio).toFixed(1) + '%' : '—';
+    delete settlement.dataset.points;
     settlement.dataset.outcome = outcome;
     const battleResult = activeMode === 'battle' ? battle.match?.result : null;
     const tone = activeMode === 'battle'
@@ -1601,7 +1636,7 @@ let shellsInserted = 0;
             : '行动超时';
     settlementKicker.textContent = kicker;
     settlementMode.textContent = activeMode === 'battle'
-      ? (classic?'经典爆破 · 港区':demolition ? '休闲爆破 · 港区' : battle.match?.hardpoint ? '热点争夺 · 码头' : '团队竞技 · 码头')
+      ? (classic?'经典爆破 · 港区':demolition ? '休闲爆破 · 港区' : missionTitle+' · 码头')
       : activeMode === 'mission' ? '码头撤离 · 单人行动' : '60 秒训练';
     settlementClock.textContent = new Date().toLocaleTimeString('zh-CN', {
       hour12: false, hour: '2-digit', minute: '2-digit',
@@ -1620,6 +1655,7 @@ let shellsInserted = 0;
         beginDeath(mission.history.clip, 1);
       }
       const report = mission.record(ratio);
+      settlement.dataset.points=JSON.stringify(report.points);
       const stats = mission.snapshot(player);
       settlementGrade.querySelector('b').textContent = report.rank;
       settlementGrade.hidden = !report.rank || report.rank === '—';
@@ -1631,12 +1667,15 @@ let shellsInserted = 0;
       }
       [report.score, confirmedHits, shots, accuracy].forEach((value, i) => { finalStats[i].textContent = value; });
       document.querySelector('#best-score').textContent = report.best;
-      document.querySelector('#record-change').textContent = '评级 ' + report.rank + ' · XP ' + report.xp;
+      document.querySelector('#record-change').textContent = '评级 ' + report.rank + ' · 累计 XP ' + report.xp;
       document.querySelector('.settlement-hint').textContent = '击破 ' + stats.kills + ' · 弱点命中 ' + stats.weakHits
-        + ' · 最长连杀 ' + stats.bestStreak + ' · 撤离记录 ' + report.wins;
+        + ' · 支线 +'+stats.bonus+(stats.early?' · 提前撤离':'')+' · 最长连杀 ' + stats.bestStreak + ' · 撤离记录 ' + report.wins;
     } else {
       settlementTitle.textContent = '训练结算';
-      document.querySelector('.settlement-hint').textContent = '本局成绩已记录。';
+      const grade=score>=35?'S':score>=25?'A':score>=15?'B':'C';
+      settlementGrade.querySelector('b').textContent=grade;settlementGrade.hidden=false;
+      saveSession({rule:'livefire',score,grade,chainBest,identified});
+      document.querySelector('.settlement-hint').textContent='最长连击 '+chainBest+'　识别成功 '+identified+'　'+(score>=dailyTarget()?'今日挑战完成 · 可在合约领取奖励':'今日目标 '+(dailyTarget()))+'　平均击靶用时 '+(score?Math.round(reactionTotal/score)+' ms':'—');
       [score, score, shots, accuracy].forEach((value, i) => { finalStats[i].textContent = value; });
       try {
         const stored = localStorage.getItem('range60.personalBest');
@@ -1662,7 +1701,7 @@ let shellsInserted = 0;
   }
 
   function reload(time) {
-    if (cheat.infiniteAmmo || (activeMode === 'training' && time >= roundLength) || !weaponId || weapon.melee || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
+    if (cheat.infiniteAmmo || (activeMode === 'training' && drillTime() >= roundLength) || !weaponId || weapon.melee || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
         || time < boltStarted + (weapon.boltCycle ?? 0)
         || (activeMode !== 'training' && !reserves[weaponId])) return;
     refilledAt = time + weapon.reload;
@@ -1674,7 +1713,7 @@ let shellsInserted = 0;
 
   function fire(time) {
     if (throwAction) return false;
-    if ((activeMode === 'training' && time >= roundLength) || time + .01 < nextShot || time + .01 < switchStarted + switchDuration || refilledAt || sprint > .52) return false;
+    if ((activeMode === 'training' && drillTime() >= roundLength) || time + .01 < nextShot || time + .01 < switchStarted + switchDuration || refilledAt || sprint > .52) return false;
     if(activeMode === 'battle' && (!battle.player.alive || battle.match.result || battle.match.demolition?.winner || battle.match.demolition?.action?.id===0 || battle.match.countdown > 0)) return false;
     if (!weaponId) return false;
     if (weapon.melee) return meleeSwing(time);
@@ -1712,6 +1751,9 @@ let shellsInserted = 0;
       battle.beginShot(battle.player);
     }
     if (mission.active) mission.history.event('shot',0,null,null,weaponId);
+    if(activeMode==='training'&&time<holdFireUntil){
+      trainingChain=0;holdFireUntil=0;targetSince=time;cue('error');return true;
+    }
     if (weapon.rocket) return fireRocket(time);
     if (activeMode !== 'training') return fireMission(time);
     const wall = staticHit(ray.ray);
@@ -1887,7 +1929,11 @@ let shellsInserted = 0;
   }
 
   function trainingKill(time) {
+    reactionTotal+=Math.max(0,time-targetSince);targetSince=time;
+    if(tutorialEl.hidden&&score>0&&score%5===0){holdFireUntil=time+1150;targetSince=holdFireUntil}
+
     trainingChain = time - trainingLastKill < 4000 ? trainingChain + 1 : 1;
+    chainBest=Math.max(chainBest,trainingChain);
     trainingLastKill = time;
     hit.dataset.result = 'kill';
     hitUntil = Math.max(hitUntil, time + 275);
@@ -1918,17 +1964,20 @@ let shellsInserted = 0;
   // The killcam's own skip button is another mouse gesture that should hand
   // the cursor back immediately, without a second click on the game.
   range.addEventListener('click', event => {
-    if (event.target.closest('.skip-killcam')) resumePointerLockFromGesture();
+    if (event.target.closest('.skip-killcam,.battle-viewer footer button:last-child')) resumePointerLockFromGesture();
   });
   // If pointer lock was dropped during death we keep the match running so the
   // killcam cannot freeze behind the pause menu. One click on the canvas relocks.
   canvas.addEventListener('click', () => {
-    if (state !== 'playing' || document.pointerLockElement === canvas
+    if (field.active || state !== 'playing' || document.pointerLockElement === canvas
         || deathTransition || battleHud?.watchingKillcam) return;
     try { void canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* retry next click */ }
   });
   window.addEventListener('mousedown', event => {
-    if (deathTransition || battleHud?.watchingKillcam) return;
+    if (field.active || deathTransition || battleHud?.watchingKillcam) return;
+    if(state==='playing'&&activeMode==='battle'&&demolition&&!battle.player.alive&&event.target===canvas&&!document.pointerLockElement){
+      battle.match.demolition.watch+=event.button===2?-1:1;return;
+    }
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
     if (activeMode==='battle' && demolition && event.button===1 && battle.player.alive) {
       event.preventDefault();
@@ -2057,10 +2106,11 @@ let shellsInserted = 0;
         if (state !== 'playing') document.exitPointerLock();
         return;
       }
+      const restarting=lockRequest.button===restart;
       lockRequest.button.disabled = false;
       lockRequest = undefined;
       simulatedInput = false;
-      if (state !== 'paused') {
+      if (state !== 'paused'||restarting) {
         const retryWeapon = state === 'finished' && activeMode === 'mission'
           && (battleHud?.respawnWeapon || nextMissionWeapon);
         reset(activeMode, activeDifficulty, retryWeapon || primary);
@@ -2155,6 +2205,11 @@ let shellsInserted = 0;
   rebuildHeldKeys();
   window.addEventListener('keydown', event => {
     if (keybindListening) return;
+    if(field.active){
+      if(event.target.tagName==='SELECT'&&event.code!=='Escape'&&!/^Digit/.test(event.code))return;
+      event.preventDefault();field.key(event);return;
+    }
+    if(event.code==='Escape'&&battleHud?.playing){event.preventDefault();battleHud.close();resumePointerLockFromGesture();return}
     if (event.code === 'Escape' && !exitConfirm.hidden) {
       event.preventDefault();
       hideExitConfirm();
@@ -2175,6 +2230,7 @@ let shellsInserted = 0;
       }
       return;
     }
+    if(state==='playing'&&activeMode==='battle'&&demolition&&!battle.player.alive&&event.code==='Space'){event.preventDefault();keys.add(event.code);return}
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
     // Consume key defaults even in windowed mode when the browser delivers the event.
     event.preventDefault();
@@ -2195,52 +2251,14 @@ let shellsInserted = 0;
       const d=battle.match.demolition;
       if (!battle.player.alive && event.code==='Space') keys.add(event.code);
       if (!battle.player.alive || d.winner) return;
-      if (event.code==='KeyB') {
-        if (!battle.match.countdown) {
-          if (!event.repeat) radio(battle.match,'准备期按 B 选择装备');
-          return;
-        }
-        if (!event.repeat) { d.shop=!d.shop; d.menu=false; battleHud.update(battle); }
-        return;
-      }
-      const shopping=battle.match.countdown>0 && d.shop;
-      if (shopping && /^Digit[0-9]$/.test(event.code)) {
-        d.choice=(Number(event.code.slice(-1))+9)%10;
-        return;
-      }
-      if (shopping && ['Enter','NumpadEnter','KeyG'].includes(event.code)) {
-        if (event.repeat) return;
-        const gift=event.code==='KeyG';
-        if (!buy(battle.match,battle.player,d.choice,gift)) {
-          radio(battle.match,'余额不足、已持有或无空位');
-          return;
-        }
-        if (gift) { radio(battle.match,'已赠送队友'); return; }
-        d.shop=false;
-        slots[0]=weaponId=battle.player.weapon;
-        slotIndex=0;
-        weapon=weapons[weaponId];
-        pendingWeapon=queuedWeapon=nextWeapon='';
-        pendingSlotTransition=false;
-        switchStarted=boltStarted=-Infinity;
-        refilledAt=reloadProgress=0;
-        ammo=magazines[weaponId]=weapon.capacity;
-        reserves[weaponId]=weapon.reserve;
-        setWeapon(weaponId);
-        updateAmmo();
-        return;
-      }
-      if (event.code==='KeyZ') {
-        if (!event.repeat) { d.menu=!d.menu; d.shop=false; }
-        return;
-      }
-      if (d.menu && /^Digit[1-6]$/.test(event.code)) {
-        issueOrder(battle.match,Number(event.code.slice(-1))%6);
+      if (event.code==='KeyB'||event.code==='KeyZ') {
+        if(!event.repeat)field.open(event.code==='KeyB');
         return;
       }
       if (event.code===binds.interact) keys.add(event.code);
     }
-    if (activeMode === 'battle' && event.code === 'KeyV' && !event.repeat && battle?.clip) battleHud.startKillcam(battle.clip);
+    if(activeMode==='battle'&&battle.match.chapter&&event.code===binds.interact)keys.add(event.code);
+    if (activeMode === 'battle' && event.code === 'KeyV' && !event.repeat && battle?.clip){ releasePointerForLoadout();battleHud.startKillcam(battle.clip);return }
     if (heldKeys.has(event.code)) {
       event.preventDefault();
       keys.add(event.code);
@@ -2271,8 +2289,17 @@ let shellsInserted = 0;
       battleHud.update(battle);
     }
   });
+  window.addEventListener('wheel',e=>{
+    const board=document.querySelector('.battle-board');
+    if(!board||board.hidden||!document.pointerLockElement)return;
+    e.preventDefault();board.scrollTop+=e.deltaY;
+  },{passive:false});
   window.addEventListener('keyup', event => {keys.delete(event.code);if(event.code==='Tab')battleHud?.board(false);});
   window.addEventListener('blur', () => {
+    if(field.active){
+      field.close(false);state='paused';sound?.stopMusic();showMenu('比赛暂停','继续');
+      overlay.hidden=leaveMission.hidden=false;
+    }
     clearControls();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
   });
@@ -2408,7 +2435,7 @@ let shellsInserted = 0;
     const active = state === 'playing';
     if (active) {
       camera.position.copy(player);
-      if (activeMode === 'training' && time >= roundLength - .01) {
+      if (activeMode === 'training' && drillTime() >= roundLength - .01) {
         finish();
         return;
       }
@@ -2590,7 +2617,7 @@ let shellsInserted = 0;
         const dx = player.x-oldX, dz = player.z-oldZ;
         const yaw = camera.rotation.y, cos = Math.cos(yaw), sin = Math.sin(yaw);
         const outcome = battle.tickBattle(dt, {
-          interacting:demolition && keys.has(binds.interact),
+          interacting:keys.has(binds.interact),
           x:player.x, y:player.y, z:player.z, yaw, pitch:camera.rotation.x, weapon:weaponId,
           gait:stride, movingWeight:strideWeight, groundY:jumpHeight, readyWeight:1-sprint, aim, reloadProgress,
           crouch:(standingHeight-eyeHeight)/(standingHeight-crouchingHeight),
@@ -2909,15 +2936,21 @@ let shellsInserted = 0;
     } else {
       nextHeartbeat = elapsed + 400;
     }
+    if(field.active)field.paint();
     if(activeMode === 'battle' && state === 'playing') battleHud.update(battle);
     updateTutorial();
+    if(activeMode==='training'){
+      if(holdFireUntil&&elapsed>=holdFireUntil){identified++;holdFireUntil=0}
+      writeText(drill,!tutorialEl.hidden?'教学期间不计时':holdFireUntil?'识别 · 暂停射击':('连击 '+(elapsed-trainingLastKill<4000?trainingChain:0)+'　反应 '+(score?Math.round(reactionTotal/score)+' ms':'—')+'　每日 '+score+' / '+(dailyTarget())));
+      drill.style.color=holdFireUntil?'#ff937a':'';
+    }
     const canReload = !weapon.melee && (activeMode === 'training' || reserves[weaponId] > 0);
     const spinningUp = weaponId === 'gatling' && ammo > 0 && (fireHeld || elapsed < gatlingLatchUntil)
       && gatlingSpin < .93 && !refilledAt;
     // Death deliberately releases pointer lock for the mouse loadout. Once
     // the killcam is gone the player must be told how to regain mouse look;
     // the canvas click already asks for pointer lock again.
-    const pointerPrompt = !simulatedInput && state === 'playing'
+    const pointerPrompt = !field.active && !simulatedInput && state === 'playing'
       && !document.pointerLockElement && !deathTransition && !battleHud?.watchingKillcam
       && (activeMode !== 'battle' || battle?.player?.alive) ? '点击画面继续' : '';
     const ammoPrompt = pointerPrompt || (elapsed < meleeLockedUntil ? '匕首已锁定 · 无法丢弃' : spinningUp ? '电机预转…'
@@ -2934,9 +2967,10 @@ let shellsInserted = 0;
       writeText(waveLabel, '码头撤离　·　第 ' + data.wave + '/3 波');
       writeText(clockLabel, '行动剩余 ' + clock);
       writeText(missionTask, data.task + ' · ' + data.location + (data.atObjective ? ' · 已抵达' : ' · ' + data.distance + ' 米'));
-      writeText(missionHint, data.hint);
-      writeText(supplyHint,data.supplyHint);
+      writeText(missionHint, data.hint.replaceAll(' E ',' '+keyLabel(binds.interact)+' '));
+      writeText(supplyHint,data.supplyHint.replaceAll(' E ',' '+keyLabel(binds.interact)+' '));
       extractMeter.hidden = data.objective !== 3;
+      extractMeter.max=data.holdSeconds;
       if (!extractMeter.hidden) extractMeter.value = Math.min(data.holdSeconds,data.extraction);
       guide.update(data,player,camera.rotation.y);
       writeText(missionFeedback, data.message || (data.streak > 1 ? data.streak + ' 连杀' : ''));
@@ -2947,7 +2981,7 @@ let shellsInserted = 0;
 
     }
     if (mission.active) guide.track(camera,state === 'playing');
-    const second = Math.max(0, Math.ceil((roundLength - elapsed) / 1000));
+    const second = Math.max(0, Math.ceil((roundLength - drillTime()) / 1000));
     if (second !== hudSecond) {
       hudSecond = second;
       timer.textContent = String(second).padStart(2, '0');
@@ -3342,8 +3376,9 @@ let shellsInserted = 0;
     showMenu(missionTitle, '进入游戏', '请使用带键盘和鼠标的桌面浏览器。');
   } else {
     showMenu(missionTitle, '进入游戏', selectedMode === 'battle' ? '蓝队出战 · '+describeRule(battle.match)+'。按住 Tab 查看记分板，F 跳过阵亡回放。' : selectedMode === 'mission'
-      ? '先到西侧读取数据终端，再去东侧关闭警报、到后场取电池。返回出发点的绿圈，守住 32 秒即可离港。按 M 查看路线。'
+      ? '从西侧终端取得路线。完成两项任务可提前撤离，完成全部目标可获取额外奖励。M 查看支线。'
       : '场景已就绪。点击进入以锁定鼠标。');
     action.disabled = false;
+    if(new URLSearchParams(location.search).has('archive')&&battleHud)battleHud.showArchive(readLastReplay());
   }
 }

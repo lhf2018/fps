@@ -1,0 +1,24 @@
+tdm start 2026-12-16T15:18:55.675Z
+load 47%
+load 72%
+load 76%
+load 82%
+load 90%
+load 96%
+load 100%
+tdm ready 2026-12-16T15:20:38.014Z
+tdm PASS
+demolition start 2026-12-16T15:20:44.477Z
+load 47%
+load 72%
+load 76%
+load 82%
+load 90%
+load 96%
+load 100%
+demolition ready 2026-12-16T15:22:43.167Z
+[
+  '4 VS 5　·　进攻方　先胜 4 局\n观战 灰隼 · 100 HP · 左右键切换 · 按住空格加速\n◈ 任务包掉落',
+  '100'
+]
+demolition PASS

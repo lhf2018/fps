@@ -26,7 +26,9 @@
           <nav class="tabs" aria-label="启动页导航">
             <button type="button" class="tab is-active" data-nav="home">作战</button>
             <button type="button" class="tab" data-nav="loadout">军械库</button>
-            <button type="button" class="tab" data-nav="records">档案</button>
+            <button type="button" class="tab" data-nav="crew">干员</button>
+            <button type="button" class="tab" data-nav="records">生涯档案</button>
+            <button type="button" class="tab" data-nav="contracts">行动合约</button>
             <button type="button" class="tab" data-nav="graphics">设置</button>
           </nav>
           <div class="player">
@@ -44,6 +46,7 @@
           <input id="battle-type" type="hidden" name="battleType" value="tdm">
 
           <section class="launcher-view is-active" data-page="home">
+            <img class="operator" src="/crew/0.webp" alt="">
             <div class="nav">
               <div class="sec-label">行动选择</div>
               <div id="missionList"></div>
@@ -54,7 +57,7 @@
             </div>
 
             <aside class="dossier">
-              <div class="d-head"><span>干员档案</span></div>
+              <section id="intel"></section><div class="d-head"><span>干员档案</span></div>
               <div class="d-name"><h3>ROOK-07</h3><span class="d-lv" id="profile-level">LV 1</span></div>
               <div class="d-xp"><i id="profile-xp-bar"></i></div>
               <div class="d-xp-label"><span id="profile-xp-label">0 / 90 XP</span><span id="profile-xp-pct">0%</span></div>
@@ -101,165 +104,7 @@
               <button type="button" class="ghost-btn" data-nav="home">返回作战</button>
             </div>
 
-            <div class="loadout-layout">
-              <div class="loadout-weapons">
-                <fieldset class="weapon-picker primary">
-                  <legend>主武器</legend>
-                  <div class="weapon-grid primary-grid">
-                    <label>
-                      <input type="radio" name="primary" value="carbine">
-                      <span class="card">
-                        <img id="carbine-preview" src="./weapons/ax-classic.webp" alt="AX 卡宾枪">
-                        <span class="name">AX 卡宾枪</span>
-                        <small>30 发 · 自动</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="m4a1">
-                      <span class="card">
-                        <img src="./weapons/m4a1.webp" alt="M4A1">
-                        <span class="name">M4A1</span>
-                        <small>30 发 · 自动</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="l96">
-                      <span class="card">
-                        <img src="./weapons/l96.webp" alt="AWM 狙击步枪">
-                        <span class="name">AWM 狙击步枪</span>
-                        <small>5 发 · 栓动</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="shotgun">
-                      <span class="card">
-                        <img src="./weapons/shotgun.webp" alt="霰弹枪">
-                        <span class="name">霰弹枪</span>
-                        <small>6 发 · 8 弹丸</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="smg">
-                      <span class="card">
-                        <img src="./weapons/smg.webp" alt="冲锋枪">
-                        <span class="name">冲锋枪</span>
-                        <small>30 发 · 高射速</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="gatling">
-                      <span class="card">
-                        <img src="./weapons/gatling.webp" alt="M134 加特林">
-                        <span class="name">M134 加特林</span>
-                        <small>200 发 · 六管旋转</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="dmr">
-                      <span class="card">
-                        <img src="./weapons/dmr.webp" alt="Mk14 EBR 精确射手步枪">
-                        <span class="name">Mk14 EBR</span>
-                        <small>20 发 · 半自动 · 7.62</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="doublebarrel">
-                      <span class="card">
-                        <img src="./weapons/doublebarrel.webp" alt="双管霰弹枪">
-                        <span class="name">双管霰弹枪</span>
-                        <small>2 发 · 12 弹丸 · 折管</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="lmg">
-                      <span class="card">
-                        <img src="./weapons/lmg.webp" alt="M249 SAW 轻机枪">
-                        <span class="name">M249 SAW</span>
-                        <small>100 发 · 弹链 · 5.56</small>
-                      </span>
-                    </label>
-                    <label>
-                      <input type="radio" name="primary" value="rpg">
-                      <span class="card">
-                        <img src="./weapons/rpg.webp" alt="RPG-7 火箭筒">
-                        <span class="name">RPG-7 火箭筒</span>
-                        <small>1 发 · 火箭推进 · 40 MM</small>
-                      </span>
-                    </label>
-                  </div>
-                </fieldset>
-
-                <div class="loadout-pair">
-                  <fieldset class="weapon-picker secondary">
-                    <legend>副武器</legend>
-                    <div class="weapon-grid secondary-grid">
-                      <label>
-                        <input type="radio" name="pistol" value="standard">
-                        <span class="card">
-                          <img src="./weapons/pistol-standard.png" alt="P9 标准型手枪">
-                          <span class="name">P9 标准型</span>
-                          <small>12 发 · 半自动</small>
-                        </span>
-                      </label>
-                      <label>
-                        <input type="radio" name="pistol" value="tactical">
-                        <span class="card">
-                          <img src="./weapons/pistol-tactical.png" alt="P9 战术型手枪">
-                          <span class="name">P9 战术型</span>
-                          <small>12 发 · 半自动</small>
-                        </span>
-                      </label>
-                    </div>
-                  </fieldset>
-
-                  <fieldset class="weapon-picker melee">
-                    <legend>近战</legend>
-                    <div class="weapon-grid melee-grid">
-                      <label>
-                        <input type="radio" name="melee" value="knife">
-                        <span class="card">
-                          <img src="./weapons/melee-knife.png" alt="战术匕首">
-                          <span class="name">战术匕首</span>
-                          <small>130 · 快速挥砍</small>
-                        </span>
-                      </label>
-                      <label>
-                        <input type="radio" name="melee" value="stiletto">
-                        <span class="card">
-                          <img src="./weapons/melee-stiletto.png" alt="穿刺匕首">
-                          <span class="name">穿刺匕首</span>
-                          <small>170 · 突刺</small>
-                        </span>
-                      </label>
-                      <label>
-                        <input type="radio" name="melee" value="bowie">
-                        <span class="card">
-                          <img src="./weapons/melee-bowie.png" alt="猎刀">
-                          <span class="name">猎刀</span>
-                          <small>105 · 长距劈砍</small>
-                        </span>
-                      </label>
-                    </div>
-                  </fieldset>
-                </div>
-              </div>
-
-              <aside class="loadout-side">
-                <div class="loadout-card">
-                  <div class="panel-h"><span>当前主武器</span></div>
-                  <h3 id="armoryName">AX 卡宾枪</h3>
-                  <p id="armoryMeta">30 发 · 自动 · 5.56 × 45 MM</p>
-                  <div class="option-field" id="stock-picker">
-                    <span class="option-label">枪托</span>
-                    <div class="segmented" role="radiogroup" aria-label="枪托">
-                      <label class="seg"><input type="radio" name="rifle" value="classic"><span>经典</span></label>
-                      <label class="seg"><input type="radio" name="rifle" value="sand"><span>沙色</span></label>
-                    </div>
-                  </div>
-                  <a class="model-link" id="modelLink" href="./weapon-viewer.html?weapon=carbine" target="_blank" rel="noopener">在 3D 检视器中查看枪模</a>
-                  <button id="armoryDone" type="button" class="ghost-wide">装备并返回</button>
-                </div>
-
+            <div id="locker"></div>
                 <details id="controls">
                   <summary>操作说明</summary>
                   <div class="key-guide">
@@ -270,10 +115,10 @@
                     <span><kbd>F</kbd> 跳过回放</span>
                   </div>
                 </details>
-              </aside>
-            </div>
           </section>
 
+          <section class="launcher-view subview" data-page="crew" hidden><div id="crew"></div></section>
+          <section class="launcher-view subview" data-page="contracts" hidden><div class="records-list" id="contracts"></div></section>
           <section class="launcher-view subview records-view" data-page="records" hidden>
             <div class="subview-head">
               <div>
@@ -282,9 +127,9 @@
               </div>
               <button type="button" class="ghost-btn" data-nav="home">返回作战</button>
             </div>
-            <div class="records-summary" id="records-summary"></div>
+            <section id="career"></section><div class="records-summary" id="records-summary"></div>
             <div class="records-columns">
-              <div class="records-list" id="contracts"></div>
+
               <div class="records-list" id="recent-battles"></div>
               <div class="records-list" id="mission-records"></div>
             </div>

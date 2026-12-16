@@ -1,4 +1,6 @@
-import { roundGoal } from './demolition.js';
+import {assignment} from './operations.js';
+import {identity} from './call-signs.js';
+import { roundGoal, squadLine } from './demolition.js';
 import { advance, assignDuties, objectiveGoal, patrolGoal, resetMovement } from './battle-movement.js';
 import { reactionWeight } from './hit-reactions.js';
 import { readySpring, strideLength } from './frontline-motion.js';
@@ -11,7 +13,7 @@ export function resetBot(bot, time, random) {
   resetMovement(bot,random);
   Object.assign(bot, {
     path: [], goal:null, replans:0, blockedFor:0, trajectory:[], observations:[],
-    role: bot.weapon === 'l96' ? 'sniper' : ['entry', 'anchor', 'flank', 'support'][bot.id % 4],
+    role: bot.weapon === 'l96' ? 'sniper' : identity(bot.id).behavior,
     nextPlan: time + random() * 0.65,
     nextFire: time + 0.5 + random(),
     noiseTime: -Infinity, noiseUntil: 0, noiseRadius: 0,
@@ -61,7 +63,7 @@ export function tickBot(bot, world, dt) {
   };
   if (t >= bot.nextPlan) {
     assignDuties(match);
-    bot.nextPlan = t + .32 + random() * .24;
+    bot.nextPlan = t + (.32 + random() * .24)*Math.sqrt(world.reaction||1);
     let best = Infinity,
       enemy = null,
       sight = false;
@@ -103,7 +105,7 @@ export function tickBot(bot, world, dt) {
         const round=match.demolition;
         if(round) {
           if(bot.team==='blue' && (!round.contacts.blue || t-round.contacts.blue.time>6))
-            round.message={text:'发现敌人',until:t+2};
+            squadLine(match,'contact',bot);
           round.contacts[bot.team]={x:mx,z:mz,time:t};
         }
       }
@@ -156,6 +158,10 @@ export function tickBot(bot, world, dt) {
     }
     if (match.hardpoint && bot.phase !== 'retreat' && bot.phase !== 'take-cover') {
       goal=objectiveGoal(bot,world,goal,sight);
+    }
+    if(!sight&&(match.chapter||match.zones)){
+      const task=assignment(match,bot);
+      if(task){bot.phase='objective';goal=task}
     }
     if (bot.detour && (t>=bot.detour.until || Math.hypot(bot.detour.goal.x-bot.x,bot.detour.goal.z-bot.z)<1)) bot.detour=null;
     if (match.demolition && (!sight || match.demolition.action?.id===bot.id || match.demolition.planted)) {

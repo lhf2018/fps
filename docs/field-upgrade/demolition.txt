@@ -1,0 +1,16 @@
+demolition start 2026-12-16T14:58:28.222Z
+load 26%
+load 36%
+load 47%
+load 72%
+load 76%
+load 82%
+load 90%
+load 96%
+load 100%
+demolition ready 2026-12-16T15:01:52.702Z
+[
+  '4 VS 5　·　进攻方　先胜 4 局\n观战 灰隼 · 100 HP · 左右键切换 · 按住空格加速\n◈ 任务包掉落',
+  '100'
+]
+demolition PASS

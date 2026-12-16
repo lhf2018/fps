@@ -45,6 +45,9 @@ export function createMatch(difficulty = 'normal', spec = {}) {
 export function decideResult(match) {
   const { blue, red } = match.scores;
   const scoreReached = match.goal !== null && Math.max(blue, red) >= match.goal;
+  if(match.hardpoint&&match.limit!=null&&match.time+1e-8>=match.limit&&match.hardpoint.control==='contested'&&!scoreReached){
+    match.overtime=true;return null;
+  }
   const timedOut = match.limit !== null && match.time + 1e-8 >= match.limit;
   if (!scoreReached && !timedOut) return null;
   return blue === red ? 'draw' : blue > red ? 'blue' : 'red';
@@ -99,6 +102,9 @@ export function killActor(match, victim, killer, emit, zone = 'body', weapon = k
   victim.phase = 'dead';
   victim.reviveAt = match.time + 0.22;
   victim.stats.deaths++;
+  const shutdown=victim.stats.streak>=3,revenge=killer.lastAttacker===victim.id;
+  const rescue=match.actors.some(a=>a!==killer&&a.team===killer.team&&a.alive&&a.hp<40&&match.time-a.contributors.get(victim)<3);
+  victim.lastAttacker=killer.id;killer.lastAttacker=null;
   victim.stats.streak = 0;
   killer.stats.kills++;
   // Thrown explosives are not entries in the firearm table, so credit only
@@ -108,10 +114,11 @@ export function killActor(match, victim, killer, emit, zone = 'body', weapon = k
   killer.lastKill = match.time;
   const head = zone === 'head';
   const points = 100 + (head ? 50 : 0) + Math.min(100, (killer.chain - 1) * 25);
+  killer.stats.killPoints=(killer.stats.killPoints||0)+points;
   killer.stats.score += points;
   killer.stats.bestStreak = Math.max(killer.stats.bestStreak, ++killer.stats.streak);
   if (killer.stats.streak % 3 === 0) match.reconUntil[killer.team] = match.time + 6;
-  if (!match.demolition && !match.hardpoint) match.scores[killer.team]++;
+  if (match.type==='tdm') match.scores[killer.team]++;
   for (const [other, time] of victim.contributors) {
     if (other === killer || time < match.time - 5) continue;
     other.stats.assists++;
@@ -119,12 +126,13 @@ export function killActor(match, victim, killer, emit, zone = 'body', weapon = k
     emit('assist', other, victim);
   }
   emit('kill', killer, victim, {
-    points, head, zone, chain: killer.chain,
+    first:!match.firstBlood,streak:killer.stats.streak,shutdown,revenge,rescue,points, head, zone, chain: killer.chain,
     weapon, grenade: weapon === 'frag',
     distance: Math.round(Math.hypot(killer.x - victim.x, killer.z - victim.z)),
   });
+  match.firstBlood=true;
   emit('death', victim, killer);
-  if (!match.demolition && !match.hardpoint) match.result = decideResult(match);
+  if (match.type==='tdm') match.result = decideResult(match);
   return true;
 }
 

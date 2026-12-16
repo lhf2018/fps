@@ -1,0 +1,40 @@
+> build
+> vite build
+
+vite v8.3.8 building client environment for production...
+transforming...
+✓ 137 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/soldier-viewer.html                          3.57 kB │ gzip:   1.71 kB
+dist/audio-desk.html                              3.90 kB │ gzip:   1.89 kB
+dist/weapon-viewer.html                           4.08 kB │ gzip:   1.74 kB
+dist/play.html                                   11.58 kB │ gzip:   3.28 kB
+dist/index.html                                  11.86 kB │ gzip:   2.87 kB
+dist/assets/launcher-clqfmSXe.css                25.87 kB │ gzip:   6.23 kB
+dist/assets/play-ryyXQdrp.css                    75.01 kB │ gzip:  15.34 kB
+dist/assets/field-BjyOWEz5.css                   97.78 kB │ gzip:  22.79 kB
+dist/assets/loading-frame-xKW4R9qU.js             0.18 kB │ gzip:   0.14 kB
+dist/assets/modulepreload-polyfill-P2Xu9kJm.js    0.67 kB │ gzip:   0.38 kB
+dist/assets/RoomEnvironment-BYrjo_Ps.js           2.00 kB │ gzip:   0.86 kB
+dist/assets/audioDesk-C_aBSQp7.js                 3.43 kB │ gzip:   2.06 kB
+dist/assets/soldierViewer-Dmersbme.js             3.91 kB │ gzip:   1.98 kB
+dist/assets/melee-CPVjIEED.js                     4.05 kB │ gzip:   2.02 kB
+dist/assets/keybinds-BTGtxlAj.js                  7.14 kB │ gzip:   3.34 kB
+dist/assets/weaponViewer-Ct2KyHwa.js              7.82 kB │ gzip:   3.36 kB
+dist/assets/play-C_AFz3hS.js                     11.63 kB │ gzip:   5.08 kB
+dist/assets/dock-soldiers-lUh2YqwO.js            15.54 kB │ gzip:   6.87 kB
+dist/assets/launcher-BljDAhrT.js                 24.86 kB │ gzip:   9.07 kB
+dist/assets/progression-Ye-Hy61d.js              26.52 kB │ gzip:  11.52 kB
+dist/assets/synth-audio-CWCQGA-x.js              26.62 kB │ gzip:   8.30 kB
+dist/assets/viewmodel-C9BjLBQ6.js               194.85 kB │ gzip:  62.14 kB
+dist/assets/RoundedBoxGeometry-BGAtJDyt.js      371.38 kB │ gzip: 100.04 kB
+dist/assets/GLTFLoader-6Tu8yJBU.js              378.45 kB │ gzip:  93.42 kB
+dist/assets/game-Ceot0GKi.js                    609.24 kB │ gzip: 244.93 kB
+
+[plugin builtin:vite-reporter]
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 414ms

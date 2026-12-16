@@ -1,0 +1,786 @@
+:root {
+  --gold: #ffbf50;
+  --steel: #1b242c;
+  --panel: linear-gradient(128deg, #212b32f7, #091017f7);
+  --wire: 1px solid #b5d1dc38;
+  --paper: #f6f4e9;
+  --cut: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+  --num: Bahnschrift, Consolas, monospace;
+}
+.insignia {
+  height: 1.4em;
+  width: 1.4em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+@keyframes enter-panel {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes reveal-mark {
+  from {
+    opacity: 0;
+    scale: 1.25;
+  }
+}
+@keyframes drift {
+  50% {
+    translate: 0 -5px;
+  }
+}
+:is(.launcher-view, .shop-shell, .orders, .settle-card, .battle-board):not([hidden]) {
+  animation: enter-panel 0.24s both;
+}
+.launch-surface {
+  --ink3: #b8c6cb;
+  --ink2: #d7e1e1;
+  --amber: var(--gold);
+}
+.launch-surface .tab {
+  font-size: clamp(14px, 1vw, 21px);
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+}
+.launch-surface .tabs {
+  gap: clamp(16px, 2vw, 50px);
+}
+.launch-surface .topbar {
+  background: linear-gradient(#05090cf5, #080e14bd);
+  border-bottom: var(--wire);
+  height: clamp(70px, 9vh, 120px);
+}
+.launch-surface .avatar {
+  background: url(/crew/1.webp) center/cover #273945;
+  color: transparent;
+}
+.launch-surface .nav {
+  top: 13%;
+  left: 3.5%;
+  width: min(25vw, 520px);
+  bottom: 24%;
+  display: flex;
+  flex-direction: column;
+}
+#missionList {
+  display: grid;
+  gap: 0.6vh;
+  grid-template-rows: repeat(8, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.nav .sec-label {
+  margin: 0 0 1.5vh;
+  font-size: 13px;
+}
+.nav .brief,
+.dossier > :not(#intel) {
+  display: none;
+}
+#missionList .mission {
+  padding: 0 0 0 5%;
+  grid-template-columns: auto 1fr 33%;
+  background: #09121ce0;
+  border: var(--wire);
+  color: #bacad4;
+  font-size: clamp(15px, 1.3vw, 29px);
+  min-height: 0;
+}
+#missionList .m-title {
+  font-size: inherit;
+  letter-spacing: 0.05em;
+  color: inherit;
+}
+#missionList .mission img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  min-height: 0;
+  mask-image: linear-gradient(90deg, transparent, #000);
+  transition: transform 0.35s;
+}
+#missionList .mission:nth-child(even) img {
+  object-position: 20% center;
+}
+#missionList .mission:hover img {
+  transform: scale(1.11);
+}
+#missionList .m-arrow {
+  display: none;
+}
+#missionList .mission:is(:hover, .is-active) {
+  color: var(--gold);
+  border-color: #ffbf5099;
+  background: linear-gradient(105deg, #61471d, #10161bf2);
+  box-shadow: inset 4px 0 var(--gold);
+}
+.operator {
+  position: absolute;
+  height: 88%;
+  bottom: -5%;
+  left: 50%;
+  transform: translateX(-46%);
+  filter: drop-shadow(10px 12px 24px #020912aa);
+  animation: drift 7s ease infinite;
+  pointer-events: none;
+}
+.launch-surface .dossier {
+  display: block;
+  top: 14%;
+  right: 3.5%;
+  width: min(24vw, 510px);
+  padding: 1.4vw;
+  max-height: 59%;
+  overflow: auto;
+  background: var(--panel);
+}
+#intel img {
+  width: 100%;
+  height: 17vh;
+  object-fit: cover;
+  clip-path: var(--cut);
+  background: #18242e;
+}
+#intel h3 {
+  font-size: clamp(20px, 1.6vw, 38px);
+  margin: 1.6vh 0;
+}
+#intel p,
+.subview p,
+#crew strong,
+#medals,
+.interface-tools {
+  font-size: clamp(14px, 0.96vw, 22px);
+  line-height: 1.65;
+  color: #ced9dd;
+  margin: 1vh 0;
+}
+#intel strong,
+#crew strong,
+#medals span {
+  color: var(--gold);
+}
+.launch-surface .dock {
+  padding: 0 3.5% 4vh;
+  gap: 18px;
+}
+.launch-surface .dock-left,
+.dock .dock-meta {
+  max-width: 69vw;
+}
+.dock .dock-meta {
+  gap: 5px;
+  margin-top: 1.9vh;
+}
+.dock .meta-item {
+  font: 500 clamp(12px, 0.92vw, 21px) 'Microsoft YaHei';
+  letter-spacing: normal;
+  padding: 0.7vh 0.6vw;
+  background: #19232bef;
+  border: var(--wire);
+  color: #c1cdd5;
+}
+.dock .meta-item b {
+  font: inherit;
+  color: white;
+}
+.dock .meta-item:hover {
+  border-color: var(--gold);
+}
+.dock .dock-title h2 {
+  font-size: clamp(31px, 4.9vh, 78px);
+}
+.launch-surface .deploy-config {
+  bottom: 21%;
+  max-height: 66%;
+  overflow: auto;
+  width: min(67vw, 950px);
+  right: 3.5%;
+}
+.deploy-config :is(.dc-opts button, .dc-summary, .dc-reset, .dc-done, .dc-label) {
+  font-size: clamp(12px, 0.93vw, 20px);
+  letter-spacing: 0.02em;
+}
+.deploy-config .dc-opts button {
+  padding: 8px 12px;
+}
+.launch-surface .subview {
+  padding: clamp(90px, 12vh, 170px) 4vw 4vh;
+  background: linear-gradient(120deg, #070e13f2, #0d161ed9);
+}
+.subview .subview-head {
+  margin-bottom: 2vh;
+  padding-bottom: 1vh;
+  max-width: none;
+}
+.subview .subview-head h2 {
+  font-size: clamp(24px, 3.4vh, 52px);
+}
+.subview .sec-label {
+  margin-bottom: 4px;
+}
+#locker,
+.shop-shell {
+  display: grid;
+  gap: 1.25vw;
+  grid-template-columns: 17% minmax(0, 1fr) 29%;
+  color: var(--paper);
+}
+#locker {
+  height: 66vh;
+}
+#locker :is(nav, aside),
+.purchase-info,
+#career section,
+#crew article,
+#contracts {
+  background: var(--panel);
+  border: var(--wire);
+  padding: 1.3vw;
+  overflow: auto;
+  border-top: 2px solid #e3ae56;
+  clip-path: var(--cut);
+}
+#locker nav {
+  padding: 1vw;
+}
+#locker nav > div,
+.kit-actions,
+.interface-tools label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+#locker nav h4 {
+  color: #a0aeb8;
+  border-top: var(--wire);
+  padding-top: 1.5vh;
+  margin: 2vh 0 1vh;
+}
+#locker nav button,
+#locker a,
+.kit-actions button,
+#bindings button,
+#career button,
+.shop-shell button:not(.gear),
+.orders button {
+  font: 600 clamp(13px, 0.95vw, 21px) 'Microsoft YaHei';
+  padding: 1.25vh 0.6vw;
+  color: #e9ecea;
+  background: #ffffff09;
+  border: var(--wire);
+  border-radius: 0;
+  text-decoration: none;
+  min-height: 0;
+  cursor: pointer;
+  transition: 0.16s;
+}
+#locker nav > button {
+  display: flex;
+  gap: 0.7vw;
+  width: 100%;
+  text-align: left;
+  align-items: center;
+  margin-bottom: 0.6vh;
+}
+#locker nav div button {
+  font-size: clamp(11px, 0.83vw, 18px);
+  padding: 1vh 0.3vw;
+  margin-bottom: 0.4vh;
+}
+#locker nav div button:first-child {
+  flex: 1;
+}
+#locker :is(button, a):hover,
+#locker nav button[aria-pressed='true'],
+#bindings button:hover,
+#career button:hover,
+.orders button:hover {
+  background-color: #ffb23424;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+#locker button:disabled,
+.shop-shell button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.inventory {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: calc(25% - 0.64vh);
+  gap: 0.8vh;
+  overflow: auto;
+  align-content: start;
+}
+#range button.gear,
+#locker button.gear {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / 1fr auto;
+  align-items: center;
+  text-align: left;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0.65vw 0.65vh;
+  background: radial-gradient(ellipse at 50% 32%, #49545c, #202932 70%, #161e24);
+  border: var(--wire);
+  border-radius: 0;
+  overflow: hidden;
+  color: white;
+  transition: 0.18s;
+  cursor: pointer;
+  clip-path: var(--cut);
+  font: 600 clamp(12px, 0.94vw, 20px) 'Microsoft YaHei';
+  letter-spacing: 0;
+  box-shadow: none;
+}
+.gear img,
+.hero-gear {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  grid-column: 1/-1;
+  transition: transform 0.25s;
+  filter: drop-shadow(0 6px 4px #0007);
+}
+.gear:hover img {
+  transform: scale(1.08);
+}
+#range button.gear:is(:hover, [aria-pressed='true']),
+#locker button.gear:is(:hover, [aria-pressed='true']) {
+  border-color: var(--gold);
+  box-shadow: inset 0 -3px var(--gold);
+  background: radial-gradient(ellipse at 50% 26%, #706045, #302b23);
+}
+.gear b,
+.gear i {
+  color: var(--gold);
+  font: 600 0.9em var(--num);
+}
+.gear i {
+  position: absolute;
+  top: 5px;
+  left: 7px;
+}
+.hero-gear {
+  height: 22vh;
+  background: radial-gradient(#46525b, #1c252d);
+  margin: 1.5vh 0;
+}
+#locker h3,
+.purchase-info h3 {
+  margin: 0;
+  font-size: clamp(22px, 1.8vw, 42px);
+}
+#locker small {
+  display: block;
+  color: #ffd797;
+  line-height: 1.6;
+}
+#locker progress {
+  width: 100%;
+  height: 7px;
+  accent-color: var(--gold);
+}
+#locker .amber-btn,
+#range .amber-btn {
+  width: 100%;
+  background: var(--gold);
+  color: #100f0d;
+  font-weight: 900;
+  border: none;
+  clip-path: var(--cut);
+  padding: 1.5vh 0;
+  cursor: pointer;
+  margin-top: 1vh;
+}
+#locker .amber-btn:hover,
+#range .amber-btn:hover {
+  background: #ffd989;
+  color: black;
+}
+#controls {
+  margin-top: 1vh;
+}
+#crew > div,
+#career,
+#bindings {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+#crew img,
+#career img {
+  float: left;
+  width: 31%;
+  margin-right: 1vw;
+  background: #415362;
+}
+#crew h3,
+#career h2 {
+  margin: 0 0 1vh;
+  font-size: clamp(18px, 1.5vw, 36px);
+}
+#career {
+  grid-template-columns: repeat(3, 1fr);
+  margin: 1vh auto 2vh;
+}
+#medals span {
+  display: inline-block;
+  margin: 6px;
+}
+.trend {
+  display: flex;
+  align-items: flex-end;
+  height: 6vh;
+  gap: 4px;
+}
+.trend i {
+  background: linear-gradient(var(--gold), #875526);
+  width: 6%;
+}
+.subview .records-columns {
+  grid-template-columns: 1.6fr 1fr;
+}
+#contracts {
+  max-width: 950px;
+  margin: 3vh auto;
+}
+#contracts .contract-row {
+  padding: 2.8vh 1vw;
+  background: #ffffff05;
+  margin-top: 0.7vh;
+}
+#contracts :is(h3, span, button),
+.settings-card :is(label, select, output),
+.records-view .record-row > * {
+  font-size: clamp(13px, 1vw, 20px);
+}
+.records-view .record-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.records-view .record-row details {
+  cursor: pointer;
+  color: var(--gold);
+}
+#sight-preview {
+  display: grid;
+  place-items: center;
+  background: url(/operations/hardpoint.webp) center/cover;
+  height: 10vh;
+  text-shadow: 0 0 5px black;
+}
+.interface-tools {
+  margin: 2vh 0;
+  display: grid;
+  gap: 1vh;
+}
+.interface-tools select {
+  background: #17222c;
+  color: #fff;
+  padding: 6px;
+}
+.interface-tools input {
+  accent-color: var(--gold);
+}
+#bindings {
+  grid-template-columns: repeat(3, 1fr);
+}
+@media (max-width: 1100px) {
+  #crew > div {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .launch-surface .dossier {
+    width: 26vw;
+  }
+  .launch-surface .tabs {
+    gap: 11px;
+  }
+  .launch-surface .tab {
+    font-size: 13px;
+  }
+  .inventory {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .operator,
+  .launcher-view {
+    animation: none !important;
+  }
+}
+.launcher-app,
+.launch-surface {
+  overflow: clip;
+}
+.launcher-view[data-page='home'] {
+  overflow: clip;
+}
+.deploy-config .dc-cheat-panel.is-off {
+  display: none;
+}
+#intel strong {
+  font-size: clamp(16px, 1.25vw, 27px);
+}
+#intel img {
+  object-position: center;
+}
+#locker .gear img {
+  filter: brightness(1.22) drop-shadow(0 5px 4px #0008);
+}
+.launch-surface .setting-row {
+  grid-template-columns: minmax(115px, 27%) minmax(0, 1fr) 65px;
+}
+.launch-surface .settings-grid,
+.launch-surface .records-columns,
+.launch-surface .records-summary {
+  max-width: 100%;
+}
+.launch-surface
+  :is(
+    .records-list h3,
+    .panel-h,
+    .sec-label,
+    .ghost-btn,
+    summary,
+    .records-summary small,
+    .dock-label,
+    .dc-group > label,
+    .dc-head h3
+  ) {
+  font-size: clamp(13px, 1vw, 22px);
+  letter-spacing: 0.06em;
+}
+.launch-surface :is(.tab, .ghost-btn, .meta-item, .dc-opts button, .setting-row, .record-row) {
+  zoom: var(--ui-zoom, 1);
+}
+input[type='range'] {
+  accent-color: var(--gold) !important;
+}
+#intel h3 {
+  color: white;
+}
+#intel p {
+  font-weight: 500;
+}
+#contracts .contract-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 1.45vh 1.4vw;
+  align-items: center;
+  gap: 14px;
+  border-left: 3px solid #ffbf50;
+}
+#contracts .contract-row i {
+  display: block;
+  height: 4px;
+  background: #455463;
+  margin-top: 12px;
+}
+#contracts .contract-row b {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+#contracts button {
+  color: var(--gold);
+  min-width: 112px;
+  background: #242e38;
+  padding: 1vh 1vw;
+}
+#contracts button:disabled {
+  color: #ccd6df;
+}
+.launch-surface .settings-card label {
+  color: #d3dbe1;
+}
+#crew article {
+  overflow: hidden;
+}
+#crew article p {
+  font-size: clamp(12px, 0.87vw, 22px);
+}
+#crew article img {
+  object-fit: cover;
+  clip-path: var(--cut);
+}
+@media (max-width: 1350px) {
+  .launch-surface .tab {
+    letter-spacing: 0;
+  }
+  .launch-surface .brand,
+  .launch-surface .player {
+    min-width: 155px;
+  }
+  .launch-surface .topbar {
+    gap: 12px;
+  }
+  .launch-surface .tabs {
+    gap: 14px;
+  }
+}
+.launch-surface .stage-bg {
+  filter: saturate(0.65) brightness(0.73) blur(3px);
+  transition:
+    background-image 0.4s,
+    transform 0.2s;
+}
+#missionList .mission img {
+  mask-image: linear-gradient(90deg, transparent, #000 42%);
+  opacity: 0.92;
+}
+.launch-surface .dc-head {
+  background:
+    linear-gradient(90deg, #15222cf5, #0d131bcc),
+    var(--preview) center/cover;
+  padding: 10px;
+}
+.launch-surface .dc-head button {
+  background: #101820dd;
+  color: white;
+  font-size: 18px;
+}
+.launch-surface .dc-foot {
+  position: sticky;
+  bottom: -18px;
+  background: #0c1218;
+  z-index: 3;
+  padding: 12px;
+}
+.launch-surface .dc-opts button {
+  font-weight: 600;
+  color: #d6e0eb;
+}
+.launch-surface .dc-opts button.is-active {
+  color: #191306;
+}
+.launch-surface .deploy-config .dc-group > label {
+  color: #f3f0e8;
+}
+.launch-surface .deploy-config .dc-group > label svg {
+  color: var(--gold);
+  margin-right: 0.5em;
+}
+
+#locker nav div button {
+  overflow-wrap: anywhere;
+}
+#locker nav div button[data-get]:not(:disabled) {
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  height: 5vh;
+  color: #fff;
+  text-shadow: 0 1px 4px black;
+}
+#locker nav div button[data-get]:not(:disabled):hover {
+  outline: 1px solid var(--gold);
+}
+#locker aside small {
+  font-size: clamp(13px, 0.93vw, 22px);
+}
+#locker aside .amber-btn {
+  font-size: clamp(14px, 1.1vw, 24px);
+}
+#locker .inventory .gear img {
+  max-height: 100%;
+}
+.launch-surface .dock::before,
+.operator,
+.stage-bg,
+.fx {
+  pointer-events: none;
+}
+.launch-surface .dock {
+  pointer-events: none;
+}
+.launch-surface .dock :is(button, a) {
+  pointer-events: auto;
+}
+.launch-surface .deploy {
+  width: clamp(240px, 21vw, 660px);
+  height: clamp(56px, 7.8vh, 155px);
+  font-size: clamp(17px, 1.45vw, 44px);
+}
+.launch-surface .setting-row {
+  grid-template-columns: 30% minmax(0, 1fr) 18%;
+}
+.launch-surface .setting-row output {
+  white-space: nowrap;
+}
+.launch-surface .settings-grid {
+  align-items: start;
+}
+#contracts .contract-row .insignia {
+  font-size: 1.6em;
+  color: var(--gold);
+}
+#contracts .contract-row {
+  grid-template-columns: auto 1fr auto;
+}
+#contracts .contract-row:nth-child(n + 6) {
+  border-left-color: #68b9ed;
+}
+#contracts .contract-row:nth-child(n + 6) .insignia {
+  color: #68b9ed;
+}
+.profile-cards {
+  clear: both;
+  display: flex;
+  gap: 6px;
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+[data-card='port'] {
+  --card-tone: #176788;
+  --card-art: url(/operations/extraction.webp);
+}
+[data-card='ace'] {
+  --card-tone: #843f36;
+  --card-art: url(/operations/tdm.webp);
+}
+[data-card='veteran'] {
+  --card-tone: #91601f;
+  --card-art: url(/operations/demolition.webp);
+}
+#career [data-card]:not([data-card='base']),
+.topbar [data-card]:not([data-card='base']) {
+  background:
+    linear-gradient(105deg, #09111bec 18%, var(--card-tone) 88%, transparent),
+    var(--card-art) center/cover;
+}
+#career .profile-cards button {
+  flex: 1;
+  padding: 7px 4px;
+  white-space: nowrap;
+}
+#career .profile-cards button:disabled {
+  opacity: 0.6;
+  cursor: help;
+}
+#career .profile-cards [aria-pressed='true'] {
+  outline: 1px solid var(--gold);
+  color: var(--gold);
+}
+#career .trend:empty:after {
+  content: '完成一次行动后显示得分趋势';
+  font-size: 14px;
+  color: #cdd8de;
+}
+.launch-surface .topbar .player {
+  padding: 6px 10px;
+}
+.launch-surface .player-meta span {
+  font-size: 12px;
+}

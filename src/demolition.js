@@ -1,3 +1,5 @@
+import {weapons} from './weapons.js';
+import {identity} from './call-signs.js';
 export const sites = [{code:'A',x:-14,z:-12},{code:'B',x:13,z:-24}];
 export const orders = ['自由行动','前往 A','前往 B','跟随我','原地防守','请求支援'];
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -30,7 +32,10 @@ export function issueOrder(m,order) {
   d.menu=false;
   d.order=order;
   d.ping=null;
-  radio(m,order?'收到，'+orders[order]:'收到，自由行动');
+  const mates=m.actors.filter(a=>a.id&&a.team==='blue'&&a.alive);
+  d.assigned=mates.map(a=>a.id);
+  d.command=mates.length?'执行中':'无法执行';
+  radio(m,mates.length?mates[0].name+' · '+identity(mates[0].id).ack+orders[order]:'无人可响应');
   d.rally=position(m.actors[0]);
   for (const a of m.actors) a.hold=position(a);
 }
@@ -55,7 +60,7 @@ export function roundGoal(m,a) {
   const elapsed=m.time-d.started;
   if (d.ping && a.team==='blue' && m.time<d.ping.until && a.id!==d.carrier) return d.ping;
   const carrier=m.actors[d.carrier];
-  const role=a.id%3;
+  const role=[1,2,1,0][(a.id+3)%4];
   if (!order && !d.planted && !d.dropped) {
     if (!attacking) {
       const contact=d.contacts[a.team];
@@ -86,12 +91,20 @@ export function tickRound(m,dt,held) {
     d.order=0;
   }
   const alive=m.actors.filter(a=>a.alive);
+  if(d.command==='执行中'){
+    const mates=alive.filter(a=>d.assigned.includes(a.id));
+    const target=sites[d.order-1]||(d.order===3?m.actors[0]:d.rally);
+    if(!mates.length||d.planted||!m.actors[0].alive)d.command='无法执行';
+    else if(!d.order||mates.some(a=>distance(a,d.order===4?a.hold:target)<4))d.command='已到位';
+    if(d.command==='已到位'&&d.order)squadLine(m,'done',mates.find(a=>distance(a,d.order===4?a.hold:target)<4));
+    else if(d.command!=='执行中')radio(m,orders[d.order]+' · '+d.command);
+  }
   const attackers=alive.filter(a=>a.team===d.attack);
   const defenders=alive.filter(a=>a.team===d.defense);
   for (const [team,own,others] of [[d.attack,attackers,defenders],[d.defense,defenders,attackers]]) {
     if (own.length===1 && others.length>=2 && !d.clutch[team]) {
       d.clutch[team]={id:own[0].id,count:others.length};
-      if (own[0].id===0) radio(m,'只剩你一个人了');
+      if (own[0].id===0) squadLine(m,'clutch',own[0]);
     }
   }
   if (!d.planted && !d.action && !d.rotated && attackers.length && attackers.length<=m.actors.length*.3 &&
@@ -116,11 +129,15 @@ export function tickRound(m,dt,held) {
     d.award=clutch && survivors.some(a=>a.id===clutch.id) ? 'CLUTCH · 1 VS '+clutch.count
       : survivors.length===teamActors.length && teamActors.length>1?'FLAWLESS · 全员存活':'';
     d.contribution=(star.stats.kills-(star.roundKills??0))+' 击杀 · '+delta(star)+' 分';
-    m.history.push({team,reason,mvp:d.mvp,award:d.award});
+    const me=m.actors[0];
+    m.history.push({team,reason,mvp:d.mvp,award:d.award,ace:me.stats.kills-me.roundKills===teamActors.length,clutch:clutch?.id===0&&me.alive});
     for (const a of m.actors) {
       a.losses=a.team===team?0:(a.losses||0)+1;
       a.cash=Math.min(16000,(a.cash??800)+(a.losses?Math.min(3400,900+500*a.losses):3250));
-      if (!a.alive) a.owned='';
+      if (!a.alive) {
+        if(!d.classic&&a.owned)a.cash=Math.min(16000,a.cash+Math.round((market.find(([key])=>key===a.owned)?.[1]||0)*.25));
+        a.owned='';
+      }
     }
     star.stats.mvps=(star.stats.mvps??0)+1;
   }
@@ -172,6 +189,23 @@ export function spectator(m) {
   return n ? mates[((m.demolition.watch%n)+n)%n] : null;
 }
 
+const lines={
+  contact:['发现敌人。','目视接触。','看见对方了。'],
+  help:['我需要支援。','我受伤了，请求支援。','状态不佳，谁能过来？'],
+  down:['阵亡。','已倒下。','退出本回合。'],
+  clutch:['只剩你了，稳住。','最后一人，注意时间。','就靠你了。'],
+  done:['已经到位。','抵达指定位置。','我到位置了。']
+};
+export function squadLine(m,kind,a){
+  const d=m.demolition;
+  if(!d||d.winner||!a||a.team!=='blue')return;
+  const urgent=kind==='clutch'||kind==='done';
+  if(!urgent&&d.message?.until>m.time)return;
+  const text=lines[kind][(a.id+d.round+(d.lineIndex||0))%lines[kind].length];
+  d.lineIndex=(d.lineIndex||0)+1;
+  radio(m,(kind==='clutch'?'指挥部':a.name)+' · '+text);
+}
+
 export function radio(m,text) {
   m.demolition.message={text,until:m.time+2.6};
 }
@@ -183,11 +217,16 @@ export const market=[
 
 export function buy(m,buyer,index,gift=false) {
   if (!m.demolition || m.demolition.winner || !buyer.alive || !m.countdown || !market[index]) return false;
-  const recipient=gift ? m.actors.find(a=>a!==buyer && a.team===buyer.team && a.alive && !a.owned) : buyer;
+  const recipient=typeof gift==='number'&&gift>0 ? m.actors.find(a=>a.id===gift&&a!==buyer&&a.team===buyer.team&&a.alive) : gift ? m.actors.find(a=>a!==buyer && a.team===buyer.team && a.alive && !a.owned) : buyer;
   const [id,price]=market[index];
   if (!recipient || buyer.cash<price || recipient.owned===id) return false;
   buyer.cash-=price;
   recipient.weapon=recipient.owned=id;
+  recipient.request=null;
+  if(recipient.id){
+    recipient.rounds=weapons[id].capacity;
+    recipient.reserve=weapons[id].reserve;
+  }
   return true;
 }
 
@@ -195,7 +234,12 @@ export function equipRound(m,a) {
   if (!m.demolition) return;
   a.cash??=800;
   a.weapon=a.owned || 'pistol';
-  if (!a.id || a.owned || m.demolition.round===1) return;
+  a.request=null;
+  if(!a.id||a.owned)return;
+  if(m.demolition.round===1||a.cash<market[0][1]){
+    if(a.team==='blue'&&(a.cash<market[0][1]||a.id===1))a.request='smg';
+    return;
+  }
   const index=market.findLastIndex(([,price])=>price<=a.cash && price<=2900+(a.id%4)*600);
   if (index>=0) buy(m,a,index);
 }
