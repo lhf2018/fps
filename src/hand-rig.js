@@ -469,6 +469,8 @@ export function createSleeve(root, fabric, wearsWatch = false) {
       if (row===71 || row===75) return .65 + .85*Math.abs(Math.sin(u*17*Math.PI));
       return row===70 || row===76 ? .46 : .88;
     }
+    const seam=Math.abs(Math.sin(Math.PI*2*(u+.035*Math.sin(t*6))));
+    if(seam<.09)return .59+.34*Math.abs(Math.sin(t*145));
     return .91 + .04 * Math.cos(t * 19 + u * 8);
   }, [finish, webbing, binding, textile]);
   // Give the binding its own UV density, independent of the camouflage.
@@ -503,7 +505,7 @@ export function createSleeve(root, fabric, wearsWatch = false) {
     for (let i = 0; i <= sides; i++) {
       const a = i * 2*Math.PI / sides;
       const grain = t * 63 + 3.4*Math.sin(a + 4*t) + 1.5*Math.cos(2*a - 6*t);
-      const folds = (.0025*Math.sin(grain) - .0012*Math.cos(2*grain)) * (.74+.26*Math.cos(3*a+t*13));
+      const folds = (.0031*Math.sin(grain) - .0014*Math.cos(2*grain)+.0008*Math.sin(3*grain+a)) * (.74+.26*Math.cos(3*a+t*13));
       const edge = band ? .0033 : cuff ? (t >= .95 ? -.002 : .001) : folds;
       const index = 2*(j*(sides+1)+i);
       offsets[index] = Math.cos(a)*(width + edge);

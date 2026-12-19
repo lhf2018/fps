@@ -1,11 +1,12 @@
 import {reactionZones} from './battle-replay.js';
+import {createWarmRegistry} from './warm-registry.js';
 import {world, firstPerson, weaponLightLayer} from './world-scale.js';
 import {boltProgress, replayWeapons, weapons} from './weapons.js';
 import * as THREE from 'three';
 import { shotMotion } from './frontline-motion.js';
 
 // Replay actors have their own rigs. The simulation can respawn and move the live actors independently.
-export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDrone, rosterSize, lightRig = null) {
+export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDrone, rosterSize, lightRig = null, drawView = view=>renderer.render(scene,view)) {
   const camera = new THREE.PerspectiveCamera(world.fov,1,world.near,world.far);
   camera.rotation.order = 'YXZ';
   // Same light layer as the player camera: the replay then links the exact programs the
@@ -147,7 +148,7 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
       renderer.setViewport(rect.left,bottom,rect.width,rect.height);
       renderer.setScissor(rect.left,bottom,rect.width,rect.height);
       renderer.setScissorTest(true);
-      renderer.render(scene,camera);
+      drawView(camera);
     } finally {
       renderer.setScissorTest(false);
       renderer.setViewport(0,0,size.x,size.y);
@@ -190,16 +191,17 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
   render.drawWarm = async () => {
     const lightHost=lightRig?.[0]?.parent;
     const prior=replayScene.visible;
-    const visible=[...ghosts.values()].map(m=>[m.root,m.root.visible]);
+    const warm=createWarmRegistry();
+    warm.register('replay',replayScene);
     if(lightRig)for(const light of lightRig)camera.add(light);
     try {
+      // The registry preserves hidden lights, so show their host before saving.
       replayScene.visible=true;
-      for(const [root] of visible)root.visible=true;
       camera.position.set(0,2.2,8);camera.lookAt(0,1,0);camera.updateMatrixWorld(true);
-      for(const id of replayWeapons) {viewmodel.setWeapon(id);viewmodel.flash.setStrength(.1);renderer.render(scene,camera);}
+      viewmodel.flash.setStrength(.1);
+      await warm.draw(()=>drawView(camera));
     } finally {
       replayScene.visible=prior;
-      for(const [root,value] of visible)root.visible=value;
       if(lightHost)for(const light of lightRig)lightHost.add(light);
       viewmodel.flash.setStrength(0);
     }

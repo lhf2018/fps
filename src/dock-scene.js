@@ -1,3 +1,6 @@
+import {alternateArea} from './areas.js';
+import {buildArena} from './arena.js';
+import { WeatherState, drains } from './weather-state.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { bakeQuayLight, applyQuayLight } from './dock-light.js';
 import { dressWaterfront } from './dock-waterfront.js';
@@ -16,7 +19,7 @@ const floorDepth = dockBounds.front - dockBounds.back + 6;
 const floorCenterX = (dockBounds.left + dockBounds.right) / 2;
 const floorCenterZ = (dockBounds.front + dockBounds.back) / 2 - .5;
 
-function corrugatedPanel(width, height) {
+function corrugatedPanel(width, height, seed=0) {
   const positions = [];
   const uv = [];
   const indices = [];
@@ -32,10 +35,18 @@ function corrugatedPanel(width, height) {
       const v = (panel + right) / panels;
       const ax = (u - 0.5) * width;
       const bx = (v - 0.5) * width;
-      const first = positions.length / 3;
-      positions.push(ax, 0, leftDepth, bx, 0, rightDepth, bx, height, rightDepth, ax, height, leftDepth);
-      uv.push(u, 0, v, 0, v, 1, u, 1);
-      indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+      // Subdivide only the section affected by a handling dent.
+      const impact=.20+.58*(.5+.5*Math.sin(seed*11.13));
+      const c=(impact-.5)*width;
+      const rows=Math.abs((ax+bx)*.5-c)<.92?6:1;
+      const dent=(x,y)=>.052*Math.exp(-((x-c)**2*5+(y-.87-.31*Math.cos(seed))**2*8));
+      for(let row=0;row<=rows;row++){
+        const y=row===0?0:row===rows?height:.87+.31*Math.cos(seed)+(row-3)*.265;
+        const n=positions.length/3;
+        positions.push(ax,y,leftDepth-dent(ax,y),bx,y,rightDepth-dent(bx,y));
+        uv.push(u,y/height,v,y/height);
+        if(row)indices.push(n-2,n-1,n+1,n-2,n+1,n);
+      }
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -72,10 +83,11 @@ function groundOcclusion(obstacles) {
   return new THREE.CanvasTexture(canvas);
 }
 
-export async function createDock(renderer, scene, quality, lightMode, onMaterials) {
+export async function createDock(renderer, scene, quality, lightMode, onMaterials,area='yard') {
   const dusk=lightMode==='dusk';
   const isDay=lightMode===true || lightMode==='day';
-  const skyTime={value:0};
+  const weather=new WeatherState(quality.weather,isDay);
+  const skyTime=weather.windTime;
   const [materials, panorama] = await Promise.all([
     createDockMaterials(renderer, quality.name),
     (isDay || dusk) ? new HDRLoader().loadAsync('/materials/dock-day.hdr')
@@ -92,7 +104,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   // darker and biased blue, so ACES/Neutral still have chroma to work with up there.
   const vivid = quality.look === 'vivid' ? 1 : 0;
   const sky=new THREE.Mesh(new THREE.SphereGeometry(70,40,24), new THREE.ShaderMaterial({
-    uniforms: { skyTime, dusk:{value:Number(dusk)}, panorama: { value: panorama }, daylight, vivid: { value: vivid }, storm: { value: quality.storm ? 1 : 0 } },
+    uniforms: { skyTime, dusk:{value:Number(dusk)}, panorama: { value: panorama }, daylight, vivid: { value: vivid }, storm:weather.rain, cloudCover:weather.cloud },
     side:THREE.BackSide,
     depthWrite:false,
     vertexShader:`
@@ -108,7 +120,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
       uniform sampler2D panorama;
       uniform float daylight;
       uniform float vivid, dusk, skyTime;
-      uniform float storm;
+      uniform float storm,cloudCover;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){
         vec2 i=floor(p),f=fract(p);
@@ -118,7 +130,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
       void main(){
         vec3 d=normalize(direction);
         float elevation=max(d.y,0.0);
-        vec2 clouds=d.xz/(0.28+elevation)*2.9;
+        vec2 clouds=d.xz/(0.28+elevation)*2.9+skyTime*vec2(.024,-.011);
         float textureNoise=0.58*noise(clouds)+0.27*noise(clouds*2.2)+0.15*noise(clouds*5.4);
         float horizon=exp(-elevation*5.7);
         vec3 color=mix(vec3(0.011,0.023,0.047),vec3(0.020,0.035,0.056),horizon);
@@ -146,6 +158,10 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
           lit+=vec3(1.,.38,.085)*(glow*.53+pow(align,240.)*1.45);
           lit+=vec3(7.,3.8,1.2)*smoothstep(.99991,.99997,align);
         }
+        float layer=smoothstep(.79-.55*cloudCover,1.-.39*cloudCover,textureNoise);
+        vec3 stratus=mix(vec3(.037,.057,.092),vec3(.74,.8,.87),daylight);
+        if(dusk>.5)stratus=vec3(.44,.32,.28);
+        lit=mix(lit,stratus*(.56+.55*textureNoise),cloudCover*(.27+.65*layer));
         float lum=dot(lit, vec3(.299,.587,.114));
         lit=mix(lit, vec3(lum*.58,lum*.66,lum*.76), storm*.72);
         lit*=mix(1.0,.58,storm);
@@ -164,11 +180,22 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   moonlight.target.position.set(floorCenterX, 2, floorCenterZ);
   scene.add(moonlight, moonlight.target);
 
-  const harbor=createHarbor(scene,daylight,panorama,quality,dusk);
+  weather.coastal=!alternateArea(area);
+  const harbor=weather.coastal?createHarbor(scene,daylight,panorama,quality,dusk,weather):null;
   const updateHarbor=time=>{
-    skyTime.value=time;
-    harbor.update(time);
-    moonlight.intensity=baseSun*(.96+.04*Math.cos(time*.12));
+
+    harbor?.update(time);
+    const cloud=weather.cloud.value, storm=weather.rain.value;
+    moonlight.color.copy(sunColor).lerp(coldSun,cloud);
+    moonlight.intensity=baseSun*(1-.66*cloud)*(.98+.02*Math.cos(skyTime.value*.12))+weather.flash*3.5;
+    moonlight.shadow.radius=(quality.name==='PERFORMANCE'?1:1.34)+cloud*1.52;
+    fill.intensity=baseFill*(1+.17*cloud)+weather.flash;
+    scene.environmentIntensity=baseEnv*(1-.24*cloud);
+    scene.fog.color.copy(dryFog).lerp(rainFog,storm);
+    scene.fog.density=THREE.MathUtils.lerp(dryDensity,isDay?.0095:.0132,storm);
+    rain.visible=storm>.001;
+    for(const {cone} of localLights)cone.material.opacity=(.064+.061*storm)*(dusk?.55:1);
+
   };
   moonlight.castShadow = true;
   // Spend the extra shadow texels on the yard rather than each spotlight.
@@ -191,6 +218,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   const obstacles = [];
   const surfaces = [];
   const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const bevelGeometry=new RoundedBoxGeometry(1,1,1,1,.055);
   const tubeGeometry = new THREE.CylinderGeometry(1, 1, 1, 14);
 
   function mesh(geometry, material, x, y, z, parent = scene) {
@@ -205,7 +233,8 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   }
 
   function box(parent, material, x, y, z, w, h, d) {
-    const object = mesh(boxGeometry, material, x, y, z, parent);
+    const bevel=material===wood && Math.min(w,h,d)>.32;
+    const object = mesh(bevel?bevelGeometry:boxGeometry, material, x, y, z, parent);
     object.scale.set(w, h, d);
     return object;
   }
@@ -239,9 +268,9 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   function container(x, y, z, rotation, length, cladding, frame) {
     const root = group(x, y, z, rotation);
     box(root, frame, 0, 1.32, -1.22, length, 2.63, 2.35);
-    mesh(corrugatedPanel(length - 0.2, 2.47), cladding, 0, 0.095, 0, root);
+    mesh(corrugatedPanel(length - 0.2, 2.47,x+y*3+z), cladding, 0, 0.095, 0, root);
     // The rear skin and closed end are visible from the quay's flanking lanes.
-    const rear = mesh(corrugatedPanel(length - .2, 2.47), cladding, 0, .095, -2.42, root);
+    const rear = mesh(corrugatedPanel(length - .2, 2.47,x-y*2-z), cladding, 0, .095, -2.42, root);
     rear.rotation.y = Math.PI;
     for (const h of [.09,2.60]) box(root,frame,0,h,-2.43,length+.12,.16,.18);
     for(const side of [-1,1]) box(root,frame,side*length/2,1.32,-2.43,.17,2.64,.18);
@@ -304,6 +333,14 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   ground.rotation.x = -Math.PI / 2;
   ground.castShadow = false;
   ground.geometry.setAttribute('uv2',ground.geometry.attributes.uv.clone());
+  const localLights=[],lampPositions=[],fixtures=[];
+  const safetyYellow = solid('#a47e31', .7, .22);
+  let props;
+  if(alternateArea(area)){
+    props=buildArena(area,{scene,block,box,tube,steel,lineMaterial,materials,isDay,solid});
+  }else buildQuay();
+
+  function buildQuay(){
   for (const x of [-9, -6, -3, 0, 3, 6, 9]) {
     box(scene, seamMaterial, x, -0.010, -7, 0.014, 0.002, 29).castShadow = false;
   }
@@ -358,7 +395,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     }
     // Flush drain inserts. Keep them below the movement step and reuse the
     // existing steel and rubber instance batches, including the recessed bed.
-    for (const [x,z] of [[-9.3,-11.47],[11.7,-21.47],[31,-1.6],[-21.4,-29.47]]) {
+    for (const [x,z] of drains) {
       const drain=group(x,0,z);
       box(drain,rubber,0,-.004,0,1.92,.014,.61).castShadow=false;
       for(const side of [-1,1]) {
@@ -699,8 +736,6 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     }
   }
 
-  const localLights = [];
-  const lampPositions = [];
   const glowCanvas = document.createElement('canvas');
   glowCanvas.width = glowCanvas.height = 64;
   const glowCtx = glowCanvas.getContext('2d');
@@ -768,11 +803,14 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     cone.material.side = THREE.FrontSide;
     cone.material.opacity = (quality.storm ? .14 : .085) * (dusk ? .55 : 1);
     cone.material.onBeforeCompile = shader => {
-      const vary = 'varying float shaftFade;\n';
+      shader.uniforms.shaftCover=weather.cover;
+      const vary = 'uniform sampler2D shaftCover; varying float shaftFade;\n';
       shader.vertexShader = vary + shader.vertexShader.replace('#include <project_vertex>',`
         #include <project_vertex>
+        vec3 world=(modelMatrix*vec4(position,1.)).xyz;
+        float block=texture2D(shaftCover,(world.xz+vec2(32.,58.))/80.).r*15.9375;
         float edge=abs(dot(normalize(normalMatrix*normal),normalize(mvPosition.xyz)));
-        shaftFade=smoothstep(0.,.83,edge)*smoothstep(0.,.8,uv.y)
+        shaftFade=smoothstep(block,block+.35,world.y)*smoothstep(0.,.83,edge)*smoothstep(0.,.8,uv.y)
           *smoothstep(.3,2.,length(mvPosition.xyz));
       `);
       shader.fragmentShader = vary + shader.fragmentShader.replace('#include <opaque_fragment>',
@@ -828,8 +866,11 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     }
     for (let i = 0; i < 6; i++) {
       const pz = -0.43 + i * 0.172;
-      box(root, wood, 0, 0.193, pz, 1.33, 0.052, 0.14);
+      const missing=x<-6 && i===2;
+      box(root,wood,missing?-.172:0,.193,pz,missing?.986:1.33,.052,.14);
+      if(missing)box(root,wood,.361,.193,pz-.043,.102,.051,.052).rotation.y=.27;
       for (const px of [-0.55, 0, 0.55]) {
+        if(missing && px>0)continue;
         tube(root, hardware, px, 0.222, pz, 0.009, 0.005);
       }
     }
@@ -935,8 +976,8 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   }
 
   const forklift = group(14.5, 0, 6.65, -.07);
-  const safetyYellow = solid('#a47e31', .7, .22);
-  const glass = solid('#495b5d', .2, .38);
+  const glass = solid('#658285', .18, .04);
+  Object.assign(glass,{transparent:true,opacity:.53,depthWrite:false,envMapIntensity:1.35});
   mesh(new RoundedBoxGeometry(1.19,.55,1.52,2,.095),safetyYellow,0,.63,-.28,forklift);
   box(forklift, steel, 0, 1.01, -.40, .98, .11, .91);
   box(forklift, rubber, 0, 1.14, -.51, .43, .24, .47);
@@ -991,21 +1032,31 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   for(let i=-3;i<=3;i++) box(forklift,steel,i*.095,.71,.78,.032,.55,.037);
   box(forklift,steel,0,.987,.78,.69,.046,.065);
   dressWaterfront({scene,box,tube,group,steel,hardware,rubber,blueFrame,redFrame,warning,stripe,glass,isDay,quality});
-  const fixtures=[];
   dressDock({renderer, scene, isDay, box, tube, group, block, materials, steel, blueFrame, hardware, rubber, warning, cyan, buildings, containerDoors, fixtures});
   if(quality.lighting){
-    for(const [x,y,z,power,range] of [[-20,4.42,-36.4,43,7],[22.6,2.29,-3.95,11,4.1],[23.3,5.03,-4.91,14,4.5]]){
+    for(const [x,y,z,power,range] of [[-20,4.42,-36.4,38,5.65]]){
       const interior=new THREE.PointLight(0xffedd2,power,range);
       interior.position.set(x,y,z);
       scene.add(interior);
     }
   }
+    cyan.emissiveIntensity = isDay ? .44 : 3.8;
+    serviceLight.visible = !isDay && quality.lighting;
+    serviceLight.intensity = serviceLight.visible ? 23 : 0;
+    lightPools.visible = !isDay && quality.lighting;
+  }
+  // Office lamps use the floor-specific bake to avoid leaking through the slab.
   const field=bakeQuayLight(obstacles,containerDoors,quality.lighting ? fixtures : []);
-  weatherDock(materials,[steel,hardware,redFrame,blueFrame,safetyYellow],quality.storm,field);
+  weather.bake(obstacles,field);
+  weather.asphalt=materials.asphalt;
+  field.userData.weather=weather;
+  weatherDock(materials,[steel,hardware,redFrame,blueFrame,safetyYellow],weather,field);
   ground.userData.lightDeck=floor.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec3 deckPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\ndeckPos=(modelMatrix*vec4(position,1.)).xyz;');
     shader.fragmentShader='varying vec3 deckPos;\n'+shader.fragmentShader;
+    if(area==='factory')shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+      '#include <clipping_planes_fragment>\nif(abs(deckPos.x-38.)<1.6 && abs(deckPos.z+10.)<13.) discard;');
     applyQuayLight(shader,field,'deckPos');
   };
 
@@ -1013,7 +1064,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   scene.updateMatrixWorld(true);
   const batches = new Map();
   for (const item of surfaces) {
-    if (item.geometry !== boxGeometry && item.geometry !== tubeGeometry || item.isInstancedMesh) continue;
+    if (item.geometry !== boxGeometry && item.geometry!==bevelGeometry && item.geometry !== tubeGeometry || item.isInstancedMesh) continue;
     const key = [item.geometry.id,item.material.id,item.castShadow,item.userData.surface].join('/');
     if (!batches.has(key)) batches.set(key,[]);
     batches.get(key).push(item);
@@ -1041,9 +1092,8 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   // sky, lamp highlights and camera exposure independent of this lift.
   scene.environmentIntensity = isDay ? .67 : .92;
   scene.fog.color.set(isDay ? '#a6b9c6' : '#26364a');
-  scene.fog.density = quality.storm ? (isDay ? .0095 : .0132)
-    : isDay ? (quality.atmosphere ? .0063 : .004) : (quality.atmosphere ? .0072 : .0052);
-  if (quality.storm) scene.fog.color.set(isDay ? '#6e7d84' : '#1e2a34');
+  scene.fog.density = isDay ? (quality.atmosphere ? .0063 : .004) : (quality.atmosphere ? .0072 : .0052);
+
   fill.color.set(isDay ? 0xc2e1ff : 0xbad6ff);
   fill.groundColor.set(isDay ? 0xa89a83 : 0x998e84);
   fill.intensity = isDay ? .73 : 1.24;
@@ -1054,7 +1104,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     .setLength(65).add(moonlight.target.position);
   if (isDay) scene.environmentRotation.y = .11 * Math.PI * 2;
   if (dusk) {
-    scene.fog.color.set(quality.storm ? '#6e6262' : '#bd8c73');
+    scene.fog.color.set('#bd8c73');
     scene.environmentIntensity=.56;
     fill.color.set('#a9bde3');
     fill.groundColor.set('#b08567');
@@ -1063,24 +1113,34 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     moonlight.color.set('#ffab61');
     moonlight.intensity=3.56;
   }
-  if (quality.storm) {
-    moonlight.intensity *= .34;
-    moonlight.color.set(isDay ? 0xddeafa : 0x9fb9dc);
-    fill.intensity *= 1.17;
-    scene.environmentIntensity *= .76;
+  // Fit the fixed sun frustum to the playable deck and roofs. Keeping its
+  // centre stationary avoids texel crawl under camera movement.
+  moonlight.target.updateMatrixWorld();
+  moonlight.updateMatrixWorld();
+  moonlight.shadow.updateMatrices(moonlight);
+  const bounds=new THREE.Box3(), corner=new THREE.Vector3();
+  for(const x of [dockBounds.left,dockBounds.right])for(const z of [dockBounds.back,dockBounds.front]){
+    for(const y of [0,9])bounds.expandByPoint(corner.set(x,y,z).applyMatrix4(moonlight.shadow.camera.matrixWorldInverse));
   }
-  const baseSun=moonlight.intensity;
-  harbor.bake(renderer,sky,fill,moonlight);
+  Object.assign(moonlight.shadow.camera,{left:Math.floor(bounds.min.x)-1,right:Math.ceil(bounds.max.x)+1,
+    top:Math.ceil(bounds.max.y)+1,bottom:Math.floor(bounds.min.y)-1});
+  moonlight.shadow.camera.updateProjectionMatrix();
+  const baseSun=moonlight.intensity, baseFill=fill.intensity, baseEnv=scene.environmentIntensity;
+  const sunColor=moonlight.color.clone(),coldSun=new THREE.Color(isDay ? 0xddeafa : 0x9fb9dc);
+  const dryFog=scene.fog.color.clone(),dryDensity=scene.fog.density;
+  const rainFog=new THREE.Color(isDay?'#6e7d84':dusk?'#6e6262':'#1e2a34');
+  moonlight.intensity*=1-.66*weather.cloud.value;
+  harbor?.bake(renderer,sky,fill,moonlight);
   for (const { light, power, emitter, glow, cone } of localLights) {
-    light.intensity = quality.lighting ? power * (isDay ? .02 : dusk ? .61 : 1.12) : 0;
+    // The time of day is fixed for the level. A dimmed lamp still adds a
+    // spotlight loop and shadow variant to every StandardMaterial shader.
+    light.visible = !isDay && quality.lighting;
+    light.intensity = light.visible ? power * (dusk ? .61 : 1.12) : 0;
     emitter.emissiveIntensity = isDay ? .12 : dusk ? 2 : 3.7;
     glow.material.opacity = isDay || !quality.lighting ? 0 : .52;
-    cone.visible = !isDay && quality.lighting && quality.name !== 'PERFORMANCE';
+    cone.visible = !isDay && quality.lighting && quality.shafts && quality.name !== 'PERFORMANCE';
     light.shadow.needsUpdate = true;
   }
-  cyan.emissiveIntensity = isDay ? .44 : 3.8;
-  serviceLight.intensity = quality.lighting && !isDay ? 23 : 0;
-  lightPools.visible = !isDay && quality.lighting;
   renderer.shadowMap.needsUpdate = true;
   await letBrowserPaint();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1105,26 +1165,35 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   const rainPositions=[];
   const rainEnds=[];
   for(let i=0;i<4600;i++){
-    const x=(Math.random()-.5)*58,y=Math.random()*10,z=Math.random()*54-40;
+    const x=Math.random()*72-28,y=Math.random()*10,z=Math.random()*65-50;
     rainPositions.push(x,y,z,x,y,z);
     rainEnds.push(0,.12+Math.random()*.19);
   }
+  for(const [x,h,z] of weather.eaves)for(let k=0;k<14;k++){
+    rainPositions.push(x,h+10*k,z,x,h+10*k,z);
+    rainEnds.push(-1,-1.1);
+  }
   rainGeometry.setAttribute('position',new THREE.Float32BufferAttribute(rainPositions,3));
   rainGeometry.setAttribute('dropEnd',new THREE.Float32BufferAttribute(rainEnds,1));
-  const stormUniform={value:quality.storm?1:0};
+
   const rain=new THREE.LineSegments(rainGeometry,new THREE.ShaderMaterial({
-    uniforms:{rainTime, daylight, storm:stormUniform},
+    uniforms:{rainTime,daylight,storm:weather.rain,wind:weather.wind,roof:weather.cover},
     transparent:true,depthWrite:false,
     vertexShader:`
       attribute float dropEnd;
-      uniform float rainTime, daylight, storm;
+      uniform float rainTime, daylight, storm, wind;
+      uniform sampler2D roof;
       varying float opacity;
       void main(){
         float speed=9.5+fract(position.x*17.41)*4.5;
         vec3 p=position;
-        p.y=mod(p.y-rainTime*speed,10.0);
-        p.x+=p.y*0.14;
-        p+=vec3(0.14,1.0,0.04)*dropEnd;
+        bool drip=dropEnd<0.;
+        float h=drip?mod(p.y,10.):10.;
+        float age=fract(rainTime*speed/11.+p.y*.1+floor(p.y*.1)*.413);
+        float tail=drip?-1.-dropEnd:dropEnd;
+        p.y=h*(1.-age*(.6+.4*age))+tail;
+        p.xz+=(p.y-h)*vec2(.14,.047)*wind*(drip?.06:1.);
+        float stop=texture2D(roof,(p.xz+vec2(32.,58.))/80.).r*15.9375;
         vec4 eye=modelViewMatrix*vec4(p,1.0);
         float viewDistance=-eye.z;
         float lamp=exp(-length((p.xz-vec2(-5.45,-4.46))*0.34))
@@ -1132,10 +1201,9 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
           +exp(-length((p.xz-vec2(-15.5,-27.0))*0.24))
           +exp(-length((p.xz-vec2(15.0,-18.0))*0.24));
         opacity=smoothstep(1.5,4.5,viewDistance)*(1.0-smoothstep(10.0,27.0,viewDistance));
-        if ((p.y<5.83 && abs(p.x+20.)<5.24 && abs(p.z+37.)<3.3)
-          || (p.y<5.97 && abs(p.x-23.)<3.21 && abs(p.z+4.2)<3.82)) opacity=0.;
-        opacity*=smoothstep(0.0,0.6,p.y)*(1.0-smoothstep(7.0,10.0,p.y))*(0.035+0.19*lamp);
-        opacity*= (dropEnd>0.0?0.11:1.0) * mix(1.0,.30,daylight) * mix(1.0,2.3,storm);
+        opacity*=step(stop+.03,p.y)*smoothstep(0.,.18,p.y)*(1.-smoothstep(7.,10.,p.y));
+        opacity*=(tail>0.?.16:1.)*mix(1.,.52,daylight)*storm*(.092+.38*lamp);
+        if(drip)opacity*=2.;
         gl_Position=projectionMatrix*eye;
       }
     `,
@@ -1149,6 +1217,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   }));
   rain.frustumCulled=false;
   rain.layers.set(1);scene.add(rain);
+  updateHarbor(0);
   // Dock transforms are immutable; waves/rain animate in shaders. Only freeze
   // nodes owned by this builder, never actors loaded concurrently into the scene.
   scene.updateMatrixWorld(true);
@@ -1158,6 +1227,8 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     node.matrixAutoUpdate = false;
     node.matrixWorldAutoUpdate = false;
   });
-  return { ground, obstacles, lamps: lampPositions, concrete: materials.castConcrete, targetMaterial: steel, rainTime, updateHarbor,
-    disposeEnvironment() { harbor.dispose(); field.dispose(); environment.dispose(); } };
+  return { weather, ground, obstacles, props, lamps: lampPositions, concrete: materials.castConcrete, targetMaterial: steel, rainTime, updateHarbor,
+    disposeEnvironment() { harbor?.dispose(); weather.dispose();
+      for(const map of Object.values(materials.asphalt))map.dispose();
+      field.dispose(); environment.dispose(); } };
 }

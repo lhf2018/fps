@@ -6,18 +6,17 @@ import { join } from 'node:path';
 const base = process.env.RANGE_URL || 'http://127.0.0.1:5173/';
 const output = process.env.RANGE_SCREENSHOTS || 'artifacts/audit';
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ headless: true, args: [...(process.platform==='win32'?['--enable-gpu','--use-angle=d3d11','--ignore-gpu-blocklist']:[]),'--enable-unsafe-swiftshader'] });
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.goto(base + '?mode=battle&debug=1&quality=medium&light=day&fullscreen=0');
-  await page.getByRole('button', { name: '单人游戏' }).click();
-  await page.locator('[data-battle-type="tdm"]').click();
-  await page.locator('#launch').click();
-  await page.locator('#action:enabled').waitFor({ timeout: 120000 });
-  await page.waitForFunction(() => !!window.rangeDebug, undefined, { timeout: 120000 });
+  await page.locator('[data-mission="tdm"]').click();
+  await page.locator('#deploy').click();
+  await page.locator('#action:enabled').waitFor({ timeout: 420000 });
+  await page.waitForFunction(() => !!window.rangeDebug, undefined, { timeout: 420000 });
   await page.locator('#action').click();
   await page.waitForFunction(() => rangeDebug.stats().state === 'playing', undefined, { timeout: 60000 });
 

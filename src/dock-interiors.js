@@ -10,7 +10,7 @@ export function buildInteriors({group,box,block,materials,steel,blueFrame,hardwa
   function ceiling(root,x,z,y,length) {
     box(root,steel,x,y,z,.34,.1,length+.16);
     box(root,cyan,x,y-.061,z,.21,.023,length).castShadow=false;
-    fixtures.push({x:x+root.position.x,z:z+root.position.z,power:1.15});
+    fixtures.push({x:x+root.position.x,z:z+root.position.z,y:y-.07,power:root===hall?1.15:1.62, room:true, level:root===hall ? undefined : Number(y>3)});
   }
   function staircase(root,x,front,run,width) {
     const count=16,rise=2.88/count,tread=run/count;
@@ -103,6 +103,20 @@ export function buildInteriors({group,box,block,materials,steel,blueFrame,hardwa
     block(stack,'wood');
   }
 
+  // Wall services stay within the existing columns, rack and desk footprints.
+  panel(hall,'inspection',-.91,1.51,-2.886,.48,.59);
+  panel(hall,'power',.02,1.48,-2.883,.61,.86);
+  for(const x of [-.15,.15])box(hall,hardware,x,2.33,-2.854,.041,.88,.046);
+  for(const y of [.35,.71,2.08])box(hall,hardware,.016,y,-2.842,.43,.023,.057);
+  for(const side of [-1,1]){
+    const x=side*2.39;
+    box(hall,blueFrame,x,1.21,2.856,.39,.94,.076);
+    box(hall,steel,x,1.55,2.793,.34,.049,.1);
+    box(hall,warning,x,1.31,2.795,.33,.31,.045);
+    box(hall,rubber,x,1.32,2.767,.25,.042,.016);
+    panel(hall,'warning',x,1.78,2.855,.34,.31,Math.PI);
+  }
+
   const office=group(23,0,-4.2);
   for(const x of [-2.9,2.9]){
     box(office,blueFrame,x,2.88,3.706,.153,5.78,.165);
@@ -151,6 +165,11 @@ export function buildInteriors({group,box,block,materials,steel,blueFrame,hardwa
       box(desk,rubber,x,.87,.29,.58,.04,.18);
     }
     block(desk,'wood');
+    box(desk,rubber,0,.46,.192,.51,.088,.43);
+    box(desk,blueFrame,0,.233,.17,.07,.44,.07);
+    box(desk,rubber,0,.044,.17,.46,.06,.39);
+    for(let i=0;i<4;i++)box(desk,i===3?warning:steel,.91,.862+i*.016,.204,.271,.015,.37).rotation.y=.1*i;
+    panel(office,'inspection',.36,y+1.5,-3.489,.52,.61);
     panel(office,'notice',-2.84,y+1.48,1.8,.79,1.06,Math.PI/2);
   }
   solid(office,blueFrame,-2.54,3.82,.12,.52,1.88,1.81);

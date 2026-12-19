@@ -57,6 +57,10 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     const group = props.prop(kind, label, color);
     group.position.set(x, kind === 'exit' ? .008 : 0, z);
     root.add(group);
+    // Hiding a parent light changes NUM_POINT_LIGHTS and recompiles the entire
+    // dock. Keep the same light list and switch only its power on reset.
+    const beacon=group.getObjectByProperty('isPointLight',true);
+    if(beacon)scene.attach(beacon);
     return { name, location, group, label, color };
   }
   const objectives = objectiveData.map(row => point(...row));
@@ -140,7 +144,7 @@ export function createMission(scene, obstacles, staticHit, onDamage, onDestroyed
     }
     objectives.splice(1, 2, ...tasks);
     objectives.forEach(({ group }, i) => { group.visible = i < 3; });
-    objectives.find(objective => objective.name === '关闭警报')?.group.userData.setAlarm(true);
+    objectives.find(objective => objective.name === '关闭警报')?.group.userData.setAlarm(enabled);
     objectives.find(objective => objective.name === '读取终端')?.group.userData.setRead?.(false);
     for (const supply of supplies) {
       supply.readyAt = 0;

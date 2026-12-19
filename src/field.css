@@ -434,6 +434,13 @@
   grid-template-columns: repeat(3, 1fr);
   margin: 1vh auto 2vh;
 }
+#career .loss-review {grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 2fr;align-items:center;gap:12px 24px}
+#career .loss-review select {background:#14212f;color:#fff;padding:10px;border:1px solid #526372;max-width:100%}
+#career .loss-review h3 {grid-column:1/-1;margin:0}
+#career .loss-grid {display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
+#career .loss-grid span {color:#d0dfeb;text-align:center;padding:4px;font-size:12px}
+#career .loss-review div:last-child {white-space:pre-line;line-height:1.9}
+@media(max-width:820px){#career .loss-review {grid-template-columns:1fr}}
 #medals span {
   display: inline-block;
   margin: 6px;
@@ -693,6 +700,13 @@ input[type='range'] {
 #locker aside .amber-btn {
   font-size: clamp(14px, 1.1vw, 24px);
 }
+#locker .mod-bench {margin:14px 0;border-block:1px solid #ffffff20;padding:12px 0}
+#locker .mod-bench p {color:#ffce83;font-size:13px;margin:6px 0}
+#locker .mod-bench button {display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;padding:8px;background:#101e29;color:#e9eff5;border:1px solid #42525f;margin:4px 0;cursor:pointer}
+#locker .mod-bench button[aria-pressed=true] {color:#ffd58a;background:#403322;border-color:#d49f50}
+#locker .mod-bench button:hover {border-color:#ffce83}
+#locker .mod-bench span {font-size:12px;text-align:right}
+#locker .mod-bench a {display:block;text-align:center;margin-top:10px}
 #locker .inventory .gear img {
   max-height: 100%;
 }

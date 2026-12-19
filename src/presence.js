@@ -4,11 +4,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { directViewLayer } from './dock-reflection.js';
 import { world } from './world-scale.js';
 
-export function underRoof(boxes, {x,y,z}) {
-  return boxes.some(({min,max}) => min && min.y > y && max.x-min.x > 1 && max.z-min.z > .8 &&
-    x > min.x && x < max.x && z > min.z && z < max.z);
-}
-
 function stencil(paint) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
@@ -18,17 +13,57 @@ function stencil(paint) {
   return new T.CanvasTexture(canvas);
 }
 
-export function createPresence(scene, lamps, day) {
+export function createPresence(scene, lamps, day, gait) {
   const root = new T.Group();
   scene.add(root);
   const normalMap = new T.TextureLoader().load('/materials/field-ripstop-normal.webp');
   normalMap.wrapS = normalMap.wrapT = T.RepeatWrapping;
   normalMap.repeat.set(1.6,1.6);
-  const cloth = new T.MeshStandardMaterial({vertexColors:true,roughness:.72,normalMap,normalScale:new T.Vector2(.34,.34)});
+  const map=new T.TextureLoader().load('/materials/field-ripstop.webp');
+  map.colorSpace=T.SRGBColorSpace;
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  const cloth = new T.MeshStandardMaterial({vertexColors:true,roughness:.82,map,normalMap,normalScale:new T.Vector2(.46,.46)});
+  cloth.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      vec3 dye=texture2D(map,vMapUv).rgb;
+      diffuseColor.rgb*=mix(vec3(.85),dye*2.4,.53);
+    `);
+  };
+  // Elliptical trouser sections, tapered at knee and ankle. Folds are in the mesh.
+  function trouser(w,h,d){
+    const profile=[new T.Vector2(0,-h*.5-.01),new T.Vector2(.31*w,-h*.5-.008)];
+    for(let row=0;row<=24;row++){
+      const t=row/24;
+      const fullness=.77+.21*Math.sin(.72*Math.PI*t)+.034*Math.sin(29*t)+.022*Math.cos(41*t);
+      profile.push(new T.Vector2(fullness*w*.56,(t-.5)*h));
+    }
+    profile.push(new T.Vector2(.34*w,h*.5+.008),new T.Vector2(0,h*.5+.013));
+    const g=new T.LatheGeometry(profile,24);
+    const pos=g.attributes.position;
+    for(let i=0;i<pos.count;i++){
+      const fold=.004*Math.sin(pos.getY(i)*72+pos.getX(i)*28+pos.getZ(i)*12);
+      pos.setZ(i,pos.getZ(i)*d/w+fold);
+    }
+    g.computeVertexNormals();
+    const triangles=g.toNonIndexed();
+    g.dispose();
+    return triangles;
+  }
   const fabric = 0x485048, trim = 0x242b2b, rubber = 0x171b1d, web = 0x636953;
   function part(rows) {
-    const pieces = rows.map(([color,x,y,z,w,h,d]) => {
-      const g = new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*.29);
+    const pieces = rows.map(([color,x,y,z,w,h,d,angle=0]) => {
+      const g = color===fabric && w<.22 && h>.3 ? trouser(w,h,d)
+        : new RoundedBoxGeometry(w,h,d,h>.08?2:1,Math.min(w,h,d)*.4);
+      if(d>.27 && w<.18){
+        const pos=g.attributes.position;
+        for(let i=0;i<pos.count;i++){
+          const u=pos.getX(i)/(w*.5),v=pos.getZ(i)/(d*.5);
+          pos.setX(i,pos.getX(i)*(.92-.092*Math.tanh(v*5)));
+          pos.setZ(i,pos.getZ(i)+.025*u*u*Math.max(0,-v));
+        }
+        g.computeVertexNormals();
+      }
+      g.rotateY(angle);
       g.translate(x,y,z);
       const rgb = new T.Color(color);
       const a = new T.Float32BufferAttribute(new Float32Array(g.attributes.position.count*3),3);
@@ -51,13 +86,19 @@ export function createPresence(scene, lamps, day) {
   ]);
   const legs = [-1,1].map(side=>({
     side,
-    thigh:part([[fabric,0,-.22,0,.19,.48,.216],[trim,0,-.28,0,.196,.046,.22],
+    thigh:part([[fabric,0,-.22,0,.19,.48,.216],[trim,0,-.28,0,.199,.046,.222], [web,0,-.28,-.106,.072,.033,.017],
       [fabric,side*.085,-.18,0,.066,.16,.17],[web,side*.092,-.124,0,.071,.042,.18]]),
-    shin:part([[fabric,0,-.16,0,.155,.36,.17],[trim,0,0,-.068,.16,.17,.098],
-      [web,0,0,-.115,.115,.109,.023],[rubber,0,-.29,0,.16,.12,.18]]),
+    shin:part([[fabric,0,-.17,0,.155,.412,.17],[trim,0,0,-.068,.16,.17,.098],
+      [web,0,0,-.115,.126,.132,.028],
+      ...[-1,0,1].map(i=>[trim,0,i*.032,-.13,.089,.009,.006]),
+      [trim,0,-.105,0,.169,.031,.182],[rubber,0,-.29,0,.16,.12,.18]]),
     boot:part([[rubber,0,.027,-.062,.164,.054,.315],[trim,0,.088,-.065,.155,.106,.297],
-      [rubber,0,.082,-.174,.158,.083,.107],[trim,0,.15,0,.15,.17,.17],
-      ...[0,1,2,3].map(i=>[web,0,.145+i*.009,-.125+i*.016,.096,.009,.012])])
+      [rubber,0,.082,-.166,.151,.086,.112],
+      [trim,0,.053,-.071,.166,.009,.294],
+      ...Array.from({length:7},(_,i)=>[trim,0,.011,-.19+i*.041,.169,.021,.025]),[trim,0,.15,0,.15,.17,.17],
+      ...[0,1,2,3,4].flatMap(i=>[
+        [web,0,.145+i*.009,-.127+i*.016,.094,.006,.007,i%2?.22:-.22],
+        ...[-1,1].map(sign=>[rubber,sign*.047,.142+i*.009,-.127+i*.016,.015,.011,.012])])])
   }));
   function decal(map,w,h) {
     const m = new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({
@@ -91,37 +132,27 @@ export function createPresence(scene, lamps, day) {
   });
   const marks = Array.from({length:18},()=>decal(tread,.17,.31));
   root.traverse(o=>o.layers.set(directViewLayer));
-  let wet=0, index=0, side=1, pace=0, lateral=0, forward=0, stop=0, speed=0;
+  let wet=0,index=0;
   function reset(){
-    wet=index=pace=lateral=forward=stop=speed=0;
-    side=1;
+    wet=index=0;
+    gait.reset();
     marks.forEach(m=>m.visible=false);
     root.visible=shadow.visible=false;
   }
-  function step(surface,{x,z},y,yaw,time){
-    side=-side;
-    if(surface==='water') wet=6;
+  function step(surface,x,z,y,yaw,time){
+    if(surface==='water')wet=6;
     else if(wet>0){
       const mark=marks[index++%marks.length];
-      mark.position.set(x+side*.12*Math.cos(yaw),y+.004,z-side*.12*Math.sin(yaw));
-      mark.rotation.y=yaw-side*.08;
-      mark.userData={time,strength:.125*wet--};
+      mark.position.set(x,y+.004,z);
+      mark.rotation.y=yaw-gait.side*.08;
+      mark.userData.time=time;
+      mark.userData.strength=.125*wet--;
       mark.visible=true;
     }
+    if(surface==='concrete-wet')wet=Math.max(2,wet);
   }
-  function move(dx,dz,yaw,dt,stepLength){
-    const v=Math.hypot(dx,dz)/dt;
-    const sin=Math.sin(yaw),cos=Math.cos(yaw);
-    const length=Math.max(.0001,v*dt);
-    if(v>.01) {
-      lateral=T.MathUtils.damp(lateral,(dx*cos-dz*sin)/length,16,dt);
-      forward=T.MathUtils.damp(forward,(-dx*sin-dz*cos)/length,16,dt);
-      pace+=length*Math.PI/stepLength;
-    }
-    stop=T.MathUtils.clamp(stop*Math.exp(-9*dt)+(speed-v)*.005,-.022,.041);
-    speed=v;
-  }
-  function render(camera,feet,eye,grounded,weight,landing,aim,time,visible,inside){
+  function render(camera,feet,eye,grounded,weight,landing,aim,time,visible,inside,intensity){
+    const {phase:pace,stop,forward,lateral,rebound,turn}=gait;
     for(const m of marks) if(m.visible){
       m.material.opacity=m.userData.strength*Math.max(0,1-(time-m.userData.time)/9000);
       m.visible=m.material.opacity>0;
@@ -146,14 +177,16 @@ export function createPresence(scene, lamps, day) {
       shadow.material.opacity=strength;
     }
     cloth.roughness=.79-.31*Math.min(1,wet/4);
-    const bob=(Math.sin(pace*2)*.012*weight-landing*.044-stop)*(1-aim);
+    const bob=(Math.sin(pace*2)*.012*weight-landing*.044-stop-rebound)*(1-aim)*intensity;
     if(!root.visible) return bob;
     root.position.set(x,feet,z);
-    root.rotation.y=yaw;
+    root.rotation.y=yaw-turn*.022;
     const crouch=T.MathUtils.clamp((world.eye-eye)/.62,0,1);
     const hip=.99-.46*crouch+Math.min(0,bob);
     vest.position.set(0,hip-.065,.262+.055*crouch-stop);
     vest.rotation.x=-.035-.09*crouch;
+    vest.rotation.z=-.014*turn+.022*weight*Math.sin(pace);
+    vest.position.x=.019*weight*Math.sin(pace);
     vest.scale.y=1-.32*crouch;
     for(const {side:s,thigh,shin,boot} of legs){
       const swing=s*Math.sin(pace+Math.PI/2)*weight;
@@ -176,5 +209,5 @@ export function createPresence(scene, lamps, day) {
     }
     return bob;
   }
-  return {step,move,render,reset,stats:()=>({body:root.visible,shadow:shadow.visible,prints:marks.filter(m=>m.visible).length,stop})};
+  return {step,render,reset,get wet(){return wet/6;},stats:()=>({steps:gait.count,side:gait.side,phase:gait.phase,wet,body:root.visible,shadow:shadow.visible,prints:marks.filter(m=>m.visible).length,stop:gait.stop})};
 }

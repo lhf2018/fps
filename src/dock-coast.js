@@ -232,10 +232,10 @@ function createDistantHarbor(scene) {
   };
 }
 
-export function createHarbor(scene, daylight, panorama, quality, dusk) {
+export function createHarbor(scene, daylight, panorama, quality, dusk, weather) {
   createBreakwater(scene);
   const transit=createDistantHarbor(scene);
-  const animate=coastalMotion(scene,quality.storm);
+  const animate=coastalMotion(scene,weather);
   const shore=new THREE.Group();
   buildHorizon(shore,daylight,quality);
   scene.add(shore);
@@ -244,7 +244,7 @@ export function createHarbor(scene, daylight, panorama, quality, dusk) {
   const { ocean, material } = createWater(daylight,panorama,quality.storm,dusk,capture);
   scene.add(ocean);
   return {
-    update(time){material.uniforms.uTime.value=time;animate(time);transit(time);},
+    update(time){material.uniforms.storm.value=weather.rain.value;material.uniforms.uTime.value=time;animate(time);transit(time);},
     bake(renderer,sky,fill,sun){
       if(!capture)return;
       const remote=new THREE.Scene();

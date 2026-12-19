@@ -68,7 +68,7 @@ function scorchTexture() {
   return texture;
 }
 
-export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounce, onRocketProximity } = {}) {
+export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounce, onRocketProximity,belowDeck } = {}) {
   const root = new THREE.Group();
   scene.add(root);
   const idle = new THREE.SphereGeometry(.075, 12, 8);
@@ -139,7 +139,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
 
 
   function groundBelow(x, z, y) {
-    let floor = 0;
+    let floor = belowDeck?.(x,z)?-3.2:0;
     for (const box of obstacles) {
       if (!box?.min || x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) continue;
       if (box.max.y <= y + .25) floor = Math.max(floor, box.max.y);
@@ -336,7 +336,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
   function collideProjectile(p, half, dt) {
     if (p.rocket) {
       // Contact fuse: the first solid surface or the deck ends the flight.
-      if (p.position.y < half) { p.position.y = half; detonate(p); return; }
+      if (p.position.y < half && !belowDeck?.(p.position.x,p.position.z)) { p.position.y = half; detonate(p); return; }
       for (const box of obstacles) {
         if (box.projectiles === false) continue;
         bouncePoint.set(
@@ -352,7 +352,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
       return;
     }
     let speedBefore = p.velocity.length();
-    if (p.position.y < half) {
+    if (p.position.y < half && !belowDeck?.(p.position.x,p.position.z)) {
       p.position.y = half;
       if (p.velocity.y < -2.4) {
         bounceFx(p.position, speedBefore);
@@ -560,7 +560,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
   }
 
   return {
-    throwable, update, clear, warm, dispose, root,
+    throwable, update, clear, warm, dispose, root, spawnSmoke,
     limits:{particles:192,smokes:6,explosions:4,rings:6,scorches:8,projectiles:72},
     labels: Object.fromEntries(Object.entries(TYPES).map(([id, type]) => [id, type.label])),
     get smokes() { return smokes; },

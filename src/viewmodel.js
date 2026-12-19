@@ -1,3 +1,4 @@
+import {buildAttachments} from './attachment-model.js';
 import {createP9} from './riposte/p9.js';
 import {gripShape,gripSdf} from './riposte/grip.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -278,7 +279,7 @@ async function getPrimaryModel(id) {
   return primaryModels.get(id);
 }
 
-export async function createViewmodel(primary = 'carbine', allPrimaries = false) {
+export async function createViewmodel(primary = 'carbine', allPrimaries = false,guns={}) {
   const imported = new Map();
   await Promise.all((allPrimaries ? ['m4a1', 'l96'] : [primary]).map(async id => {
     const source = await getPrimaryModel(id);
@@ -449,6 +450,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   handShells.position.copy(left.palmPoint);
   left.root.add(handShells);
   const model = new THREE.Group();
+  const mountAttachments=buildAttachments(model,guns);
   const parts = new Map();
   const coating = wornFinish(false);
   const wear = wornFinish(false, THREE.NoColorSpace);
@@ -1207,6 +1209,8 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     contactShapes=meleeRig ? [] : (data?.gripDef?.R ?? [{c:[0,.015,-.30],h:[.035,.035,.13],r:.008}]).map(gripShape);
     rig.weapon=id;
     muzzle.position.copy(anchors.muzzle);
+    muzzle.position.z-=guns[id]?.lengthAdded??0;
+    mountAttachments(id,anchors,sightCenter);
   }
   const meleeEuler = new THREE.Euler();
   const meleeWrist = new THREE.Vector3(), meleeHeel = new THREE.Vector3(-.014,.012,0);

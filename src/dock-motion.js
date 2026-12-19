@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // A common time uniform keeps wing beats and wind continuous across mirror passes.
-export function coastalMotion(scene, storm) {
+export function coastalMotion(scene, weather) {
   const clock={value:0};
   const wings=[],phase=[];
   const panel=(a,b,c,id)=>{
@@ -41,7 +41,7 @@ export function coastalMotion(scene, storm) {
       }`,
   }));
   flock.frustumCulled=false;
-  flock.visible=!storm;
+  flock.visible=weather.rain.value<.5;
   scene.add(flock);
 
   const pennant=new THREE.PlaneGeometry(1.32,.55,22,4);
@@ -51,7 +51,7 @@ export function coastalMotion(scene, storm) {
     shader.uniforms.windTime=clock;
     shader.vertexShader='uniform float windTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      float t=windTime*${storm?'8.4':'4.2'};
+      float t=windTime*5.1;
       transformed.z+=uv.x*(.16*sin(7.*uv.x-t)+.055*cos(15.*uv.x+uv.y*2.-1.7*t));
       transformed.y+=uv.x*(.06*sin(t-4.*uv.x)-.13);
     `);
@@ -59,5 +59,5 @@ export function coastalMotion(scene, storm) {
   const flag=new THREE.Mesh(pennant,fabric);
   flag.position.set(18-10*Math.cos(.09),10.98,34-10*Math.sin(.09));
   scene.add(flag);
-  return time=>{clock.value=time;};
+  return time=>{clock.value=weather.windTime.value;flock.visible=weather.rain.value<.5;};
 }

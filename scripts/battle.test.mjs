@@ -239,6 +239,39 @@ test('recording survives storage round trip and falls back on quota or version e
   );
 });
 
+import {footstepRadius, movementPenalty, newBurst, reloadTime, voicePriority} from '../src/handling.js';
+
+test('burst uses milliseconds, inertia and tactical reload respect weapon type',()=>{
+  assert.equal(newBurst(1100,1000),false);
+  assert.equal(newBurst(1320,1000),true);
+  assert.ok(movementPenalty('lmg',1,0,.1)>movementPenalty('smg',1,0,.1));
+  assert.equal(movementPenalty('smg',1,0,.1),0);
+  const mag={reload:1600};
+  assert.equal(reloadTime('m4a1',mag,0),1600);
+  assert.equal(reloadTime('m4a1',mag,1),1344);
+  assert.equal(reloadTime('shotgun',mag,1),1600);
+  assert.ok(voicePriority('battle-hit',false)>voicePriority('shot-m4a1',false));
+  assert.ok(footstepRadius('metal',false,true,0)<footstepRadius('concrete',false,false,0));
+});
+
+test('smoke stops a burst before the next planning tick and shared positions stay stale',()=>{
+  const match=createMatch(),bot=createActor(1,'blue','B'),enemy=createActor(2,'red','R');
+  respawnActor(bot,{x:0,z:5},0,true);respawnActor(enemy,{x:0,z:-6},0,true);
+  bot.model={root:{position:new Vector3(),rotation:{}},pose(){},showFlash(){}};
+  match.actors=[bot,enemy];match.time=3;
+  const world={match,random:()=>.5,visible:()=>true,open:()=>true,coverPoints:[],reaction:1,
+    shoot(){assert.fail('shot without vision')},route:()=>[]};
+  resetBot(bot,0,world.random);tickBot(bot,world,1/60);
+  assert.equal(bot.personallyVisible,true);
+  match.smokes=[{x:0,z:0,radius:4,until:Infinity}];
+  bot.nextFire=0;match.time+=.01;tickBot(bot,world,1/60);
+  const memory={x:1,z:-3};
+  match.actors.push({...bot,id:3,memory,personallyVisible:true});
+  enemy.x=2;match.time+=.6;tickBot(bot,world,1/60);
+  assert.equal(bot.personallyVisible,false);
+  assert.deepEqual(bot.memory,memory);
+});
+
 test('battle bot searches the last sighting when an opponent disappears behind cover',()=>{
   const match=createMatch(),bot=createActor(1,'blue','蓝'),enemy=createActor(2,'red','红');
   respawnActor(bot,{x:0,z:5},0,true);respawnActor(enemy,{x:0,z:-6},0,true);

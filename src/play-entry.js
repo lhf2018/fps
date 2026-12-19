@@ -1,3 +1,4 @@
+import {areas} from './areas.js';
 import './style.css';
 import './loading-redesign.css';
 import './hud-redesign.css';
@@ -34,7 +35,7 @@ const team=mode==='battle'&&battleType!=='chapter'?Number(settings.get('battleSi
 const detail=document.createElement('p');detail.className='briefing-copy';
 detail.textContent=mode==='battle' && battleType==='demolition'
   ? '港区双点　 /　'+team+' vs '+team+'　 /　'+(settings.get('format')==='classic'?'十三局七胜':'七局四胜')
-  : (mode==='training'?'靶场':mode==='mission'?'北码头':settings.get('sector')==='depot'?'分流货道':'中央堆场')+'　/　'+task;
+  : (mode==='training'?'靶场':mode==='mission'?'北码头':areas[settings.get('sector')])+'　/　'+task;
 document.querySelector('#loading-progress').before(detail);
 const operationId=mode==='training'?'livefire':mode==='mission'?'extraction':battleType;
 loading.style.setProperty('--op-cover','url(/operations/'+operationId+'.webp)');
@@ -49,7 +50,7 @@ const loadingTitle = mode === 'training' ? '正在准备靶场'
 document.querySelector('#loading-title').textContent = loadingTitle;
 document.querySelector('#load-mode').textContent = modeLabel;
 document.querySelector('#load-light').textContent = ({day:'白天',night:'夜晚',dusk:'黄昏'})[settings.get('light')];
-document.querySelector('#load-weather').textContent = settings.get('weather') === 'storm' ? '暴雨' : '晴朗';
+document.querySelector('#load-weather').textContent = ({clear:'晴朗',overcast:'阴天',storm:'暴雨',afterrain:'雨后'})[settings.get('weather')];
 range.dataset.light = settings.get('light');
 for (const id of ['load-back', 'leave-mission', 'return-menu']) {
   document.getElementById(id).href = pageUrl('./', settings);
@@ -57,6 +58,7 @@ for (const id of ['load-back', 'leave-mission', 'return-menu']) {
 retry.addEventListener('click', () => location.reload());
 
 async function progress(value, message) {
+  performance.mark('range:load:' + value, {detail:message});
   if (meter) {
     meter.value = value;
     meter.setAttribute('value', String(value));

@@ -14,3 +14,17 @@ field-ripstop.webp and field-ripstop-normal.webp are original procedural camoufl
 and fabric weave textures created for the first-person sleeves in this project.
 The helmet cover shares the same original camouflage texture. cast-concrete.webp
 and cast-concrete-normal.webp are original procedural aggregate and pore textures.
+
+Poly Haven CC0 1.0, local 1K WebP derivatives for the quay
+https://polyhaven.com/license
+https://polyhaven.com/a/rough_wood -> timber-{diff,nor_gl,rough}.webp
+https://polyhaven.com/a/factory_brick -> masonry-{diff,nor_gl,rough}.webp
+https://polyhaven.com/a/rubber_tiles -> rubber-{diff,nor_gl,rough}.webp
+https://polyhaven.com/a/asphalt_02 -> asphalt-{diff,nor_gl,rough}.webp
+
+Obtained from https://api.polyhaven.com/files/<asset-id> (1k JPG). Diffuse
+is sRGB. OpenGL normals and roughness are linear. The rubber tile interior
+was cropped and resampled to 256 pixels for small parts. Asphalt uses the
+3 m source span. Its rough texture packs AO, roughness and displacement in
+RGB, sampled as a wear and patch boundary mask, without vertex displacement.
+Brick uses a 1.5 m span. Wood is stretched to 1.42 m to fit the dock planks.

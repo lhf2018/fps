@@ -50,6 +50,8 @@ function accumulate(c, r) {
   c.score += score;
   c.deaths += Number(r.deaths) || 0;
   c.wins += win;
+  if(Number.isFinite(r.ratingDelta))c.rating=Math.max(0,(c.rating||0)+r.ratingDelta);
+  if(r.weekly && win)c.weekly=r.weekly;
   const mode = (c.modes[r.rule || 'tdm'] ??= { count: 0, wins: 0, best: 0 });
   mode.count++;
   mode.wins += win;

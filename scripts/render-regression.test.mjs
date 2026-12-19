@@ -7,6 +7,20 @@ import {createThrowables} from '../src/throwables.js';
 import {selectQuality} from '../src/render-quality.js';
 import {readSettings} from '../src/launch-settings.js';
 import {createRenderDiagnostics} from '../src/render-diagnostics.js';
+import {clipMirror} from '../src/dock-reflection.js';
+
+test('mirror clips below the waterline without changing screen coordinates',()=>{
+  const c=new THREE.PerspectiveCamera(75,1.5,.02,450);
+  c.position.set(0,-1.7,4);c.lookAt(0,1,0);c.updateMatrixWorld();
+  const p=new THREE.Vector3(1,.2,-3),original=p.clone().project(c);
+  const plane=new THREE.Plane(new THREE.Vector3(0,1,0),0).applyMatrix4(c.matrixWorldInverse);
+  assert.ok(clipMirror(c,plane,new THREE.Vector4()));
+  const mirrored=p.clone().project(c);
+  assert.equal(mirrored.x,original.x);
+  assert.equal(mirrored.y,original.y);
+  assert.ok(mirrored.z>-1 && mirrored.z<1);
+  assert.ok(p.setY(-.2).project(c).z< -1);
+});
 
 test('warm draw restores each visibility/culling flag after success and failure',async()=>{
   const root=new THREE.Group(),hidden=new THREE.Group(),mesh=new THREE.Mesh();

@@ -1,0 +1,506 @@
+{
+  "results": [
+    {
+      "light": "day",
+      "weather": "clear",
+      "size": 0,
+      "input": {
+        "fullscreen": false,
+        "pointerLocked": true,
+        "keyboardLocked": false
+      },
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "walk": {
+        "steps": 3,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -1.700000000000001
+        ]
+      },
+      "sprint": {
+        "steps": 4,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -4.307107219873024
+        ]
+      },
+      "outdoor": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": false,
+        "weather": "clear",
+        "precipitation": 0,
+        "water": 0,
+        "exposure": 1.06,
+        "surface": "concrete",
+        "impacts": []
+      },
+      "hall": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": true,
+        "weather": "clear",
+        "precipitation": 0,
+        "water": 0,
+        "exposure": 1.06,
+        "surface": "concrete"
+      },
+      "loadMs": 93495,
+      "audio": {
+        "rainActive": false,
+        "coast": true,
+        "error": null
+      },
+      "metrics": {
+        "n": 421,
+        "fps": 60.00057007667539,
+        "p50": 16.69999999999709,
+        "p95": 16.80000000000291,
+        "p99": 16.80000000000291,
+        "calls": 251,
+        "triangles": 483733,
+        "shaders": 276,
+        "scale": 1,
+        "cpuMs": 5.100000000093132,
+        "gpuMs": 6.710272,
+        "state": "playing"
+      }
+    },
+    {
+      "light": "night",
+      "weather": "storm",
+      "size": 0,
+      "input": {
+        "fullscreen": false,
+        "pointerLocked": true,
+        "keyboardLocked": false
+      },
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "walk": {
+        "steps": 3,
+        "rain": 1,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -1.700000000000001
+        ]
+      },
+      "sprint": {
+        "steps": 4,
+        "rain": 1,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -4.307107219873024
+        ]
+      },
+      "outdoor": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": false,
+        "weather": "storm",
+        "precipitation": 1,
+        "water": 1,
+        "exposure": 1.06,
+        "rain": 7900,
+        "surface": "water",
+        "impacts": [
+          0.35,
+          0.7166666666666672,
+          0.5333333333333333
+        ]
+      },
+      "hall": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": true,
+        "weather": "storm",
+        "precipitation": 1,
+        "water": 1,
+        "exposure": 1.06,
+        "rain": 7251.28564453125,
+        "surface": "concrete"
+      },
+      "audio": {
+        "rainActive": true,
+        "coast": true,
+        "error": null
+      },
+      "metrics": {
+        "n": 421,
+        "fps": 60.002280371700635,
+        "p50": 16.699999999982538,
+        "p95": 16.800000000017462,
+        "p99": 16.89999999999418,
+        "calls": 247,
+        "triangles": 530050,
+        "shaders": 312,
+        "scale": 1,
+        "cpuMs": 8.399999999906868,
+        "gpuMs": 7.603199999999999,
+        "state": "playing"
+      }
+    },
+    {
+      "light": "dusk",
+      "weather": "clear",
+      "size": 0,
+      "input": {
+        "fullscreen": false,
+        "pointerLocked": true,
+        "keyboardLocked": false
+      },
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "walk": {
+        "steps": 3,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -1.700000000000001
+        ]
+      },
+      "sprint": {
+        "steps": 4,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -4.307107219873024
+        ]
+      },
+      "outdoor": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": false,
+        "weather": "clear",
+        "precipitation": 0,
+        "water": 0,
+        "exposure": 1.06,
+        "surface": "concrete",
+        "impacts": []
+      },
+      "hall": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": true,
+        "weather": "clear",
+        "precipitation": 0,
+        "water": 0,
+        "exposure": 1.06,
+        "surface": "concrete"
+      },
+      "audio": {
+        "rainActive": false,
+        "coast": false,
+        "error": null
+      }
+    },
+    {
+      "light": "night",
+      "weather": "clear",
+      "size": 0,
+      "input": {
+        "fullscreen": false,
+        "pointerLocked": true,
+        "keyboardLocked": false
+      },
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "walk": {
+        "steps": 3,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -1.700000000000001
+        ]
+      },
+      "sprint": {
+        "steps": 4,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -4.307107219873024
+        ]
+      },
+      "outdoor": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": false,
+        "weather": "clear",
+        "precipitation": 0,
+        "water": 0,
+        "exposure": 1.06,
+        "surface": "concrete",
+        "impacts": []
+      },
+      "hall": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": true,
+        "weather": "clear",
+        "precipitation": 0,
+        "water": 0,
+        "exposure": 1.06,
+        "surface": "concrete"
+      },
+      "audio": {
+        "rainActive": false,
+        "coast": false,
+        "error": null
+      }
+    },
+    {
+      "light": "day",
+      "weather": "clear",
+      "size": 6,
+      "input": {
+        "fullscreen": false,
+        "pointerLocked": true,
+        "keyboardLocked": false
+      },
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "actors": 12,
+      "metrics": {
+        "n": 420,
+        "fps": 60,
+        "p50": 16.69999999999709,
+        "p95": 16.79999999998836,
+        "p99": 16.80000000000291,
+        "calls": 594,
+        "triangles": 941859,
+        "shaders": 275,
+        "scale": 1,
+        "cpuMs": 12.900000000372529,
+        "gpuMs": 10.532864,
+        "state": "playing"
+      }
+    },
+    {
+      "light": "day",
+      "weather": "clear",
+      "size": 12,
+      "input": {
+        "fullscreen": false,
+        "pointerLocked": true,
+        "keyboardLocked": false
+      },
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "actors": 24,
+      "metrics": {
+        "n": 408,
+        "fps": 58.14947836497351,
+        "p50": 16.700000000000728,
+        "p95": 16.80000000000291,
+        "p99": 33.400000000001455,
+        "calls": 831,
+        "triangles": 1179522,
+        "shaders": 275,
+        "scale": 1,
+        "cpuMs": 14.200000000186265,
+        "gpuMs": 13.357056,
+        "state": "playing"
+      }
+    },
+    {
+      "light": "day",
+      "weather": "overcast",
+      "size": 0,
+      "input": {
+        "fullscreen": false,
+        "pointerLocked": true,
+        "keyboardLocked": false
+      },
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "walk": {
+        "steps": 3,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -1.700000000000001
+        ]
+      },
+      "sprint": {
+        "steps": 4,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -4.307107219873024
+        ]
+      },
+      "outdoor": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": false,
+        "weather": "overcast",
+        "precipitation": 0,
+        "water": 0,
+        "exposure": 1.06,
+        "surface": "concrete",
+        "impacts": []
+      },
+      "hall": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": true,
+        "weather": "overcast",
+        "precipitation": 0,
+        "water": 0,
+        "exposure": 1.06,
+        "surface": "concrete"
+      },
+      "audio": {
+        "rainActive": false,
+        "coast": false,
+        "error": null
+      }
+    },
+    {
+      "light": "day",
+      "weather": "afterrain",
+      "size": 0,
+      "input": {
+        "fullscreen": false,
+        "pointerLocked": true,
+        "keyboardLocked": false
+      },
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "walk": {
+        "steps": 3,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -1.700000000000001
+        ]
+      },
+      "sprint": {
+        "steps": 4,
+        "rain": 0,
+        "thunder": 0,
+        "pos": [
+          0,
+          1.7,
+          -4.307107219873024
+        ]
+      },
+      "outdoor": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": false,
+        "weather": "afterrain",
+        "precipitation": 0,
+        "water": 0.7942698399999863,
+        "exposure": 1.06,
+        "surface": "water",
+        "impacts": []
+      },
+      "hall": {
+        "steps": 0,
+        "side": 1,
+        "phase": 1.5707963267948966,
+        "wet": 0,
+        "body": false,
+        "shadow": false,
+        "prints": 0,
+        "stop": 0,
+        "sheltered": true,
+        "weather": "afterrain",
+        "precipitation": 0,
+        "water": 0.7923746399999847,
+        "exposure": 1.06,
+        "surface": "concrete"
+      },
+      "audio": {
+        "rainActive": false,
+        "coast": true,
+        "error": null
+      }
+    }
+  ],
+  "errors": []
+}

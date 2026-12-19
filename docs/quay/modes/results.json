@@ -1,0 +1,83 @@
+{
+  "results": [
+    {
+      "key": "control",
+      "loadMs": 128843,
+      "rule": "control",
+      "time": 2.199999999999997,
+      "actors": 6,
+      "quality": "HIGH",
+      "scale": 1,
+      "msaa": 2,
+      "fxaa": false,
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    {
+      "key": "survival",
+      "loadMs": 14150,
+      "rule": "survival",
+      "time": 2.199999999999997,
+      "actors": 6,
+      "quality": "HIGH",
+      "scale": 1,
+      "msaa": 2,
+      "fxaa": false,
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    {
+      "key": "chapter",
+      "loadMs": 14887,
+      "rule": "chapter",
+      "time": 2.199999999999997,
+      "actors": 2,
+      "quality": "HIGH",
+      "scale": 1,
+      "msaa": 2,
+      "fxaa": false,
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    {
+      "key": "fxaa",
+      "loadMs": 12763,
+      "quality": "HIGH",
+      "scale": 1,
+      "msaa": 0,
+      "fxaa": true,
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "frames": 330,
+      "fps": 60,
+      "p95": 16.799999999999272,
+      "gpuMs": 8.880128,
+      "cpuMs": 10.5
+    },
+    {
+      "key": "msaa2",
+      "loadMs": 12153,
+      "quality": "HIGH",
+      "scale": 1,
+      "msaa": 2,
+      "fxaa": false,
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "frames": 331,
+      "fps": 60.00181274358742,
+      "p95": 16.799999999999272,
+      "gpuMs": 8.22784,
+      "cpuMs": 7.400000000372529
+    },
+    {
+      "key": "msaa4",
+      "loadMs": 11364,
+      "quality": "HIGH",
+      "scale": 1,
+      "msaa": 4,
+      "fxaa": false,
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "frames": 331,
+      "fps": 60.00181274358742,
+      "p95": 16.799999999999272,
+      "gpuMs": 6.509568,
+      "cpuMs": 7.5
+    }
+  ],
+  "errors": []
+}

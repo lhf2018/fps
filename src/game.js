@@ -1,8 +1,13 @@
+import { Gait } from './gait.js';
+import {forecasts} from './weather-state.js';
 import { createFramePacer } from './frame-pacing.js';
 import {shotRange} from './world-scale.js';
 import {waitForGpuFence} from './gpu-lifecycle.js';
 import {createEffectBudget,renderHeadroom} from './effect-budget.js';
+import {areas} from './areas.js';
+import {inTrench,trenchHeight} from './arena.js';
 import {createWarmRegistry} from './warm-registry.js';
+import {handling,reloadTime,movementPenalty,newBurst,footstepRadius} from './handling.js';
 import {createRenderDiagnostics} from './render-diagnostics.js';
 import {firstPersonFall} from './character-motion.js';
 import {createFrameProfiler} from './performance-profiler.js';
@@ -13,17 +18,19 @@ import {createKillerView} from './battle-killcam.js';
 import {battleTeamSize, describeRule, resolveBattle} from './battle-rules.js';
 import {operations} from './battle-rules.js';
 import {readLastReplay} from './battle-archive.js';
-import {dailyTarget,saveSession} from './local-records.js';
+import {dailyTarget,saveSession,career} from './local-records.js';
+import {weekly} from './career-review.js';
 import {fieldMenu} from './field-menu.js';
-import {interfacePanel,prefs,cue} from './field-ui.js';
+import {interfacePanel,prefs,cue,read} from './field-ui.js';
+import {equipped,compatible} from './attachments.js';
 import {issueOrder, spectator, radio} from './demolition.js';
 import {createBattleMode} from './battle-mode.js';
 import {createBattleHud} from './battle-hud.js';
 import {createKillFeedback} from './kill-feedback.js';
 import * as THREE from 'three';
 import { RangeAudio, decodeGunshots } from './synth-audio.js';
-import { createPresence, underRoof } from './presence.js';
-import { createDockReflection, directViewLayer, isPuddle } from './dock-reflection.js';
+import { createPresence } from './presence.js';
+import { createDockReflection, directViewLayer } from './dock-reflection.js';
 import { createViewmodel } from './viewmodel.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { createDock, dockBounds } from './dock-scene.js';
@@ -138,7 +145,22 @@ export async function startGame(settings, progress) {
   const binds = readKeybinds();
   const battleSpec = resolveBattle(settings.get('battleType'), settings.get('battleType')==='demolition'?settings.get('format'):settings.get('battleGoal'), settings.get('battleTime'));
   const demolition=battleSpec.type==='demolition';
+  const area=selectedMode==='battle' && !demolition ? settings.get('sector') : 'yard';
+  const belowDeck=area==='factory'?inTrench:null;
+  const event=weekly();
+  const challenge=selectedMode==='battle' && battleSpec.type==='tdm' && !cheat.enabled &&
+    new URLSearchParams(location.search).get('weekly')===event.id?event.id:null;
+  const pistolOnly=challenge==='pistol';
+  const preview=selectedMode==='training'?new URLSearchParams(location.search).get('preview'):null;
+  const guns=Object.fromEntries(Object.entries(weapons).map(([id,base])=>[
+    id,equipped(id,base,id===primary && preview!==null?preview.split(','):read('mods.'+id,[])),
+  ]));
   const classic=demolition && battleSpec.goal===7;
+  const gear=career().gear??{};
+  for(const id of compatible){
+    const kills=gear[id]?.kills??0;
+    if(kills>=20)guns[id]={...guns[id],mastery:Math.min(3,Math.floor(kills/20))};
+  }
   battleSpec.hardcore = settings.get('rules') === 'hardcore';
   const missionTitle = selectedMode === 'battle' ? (classic?'经典爆破':demolition ? '休闲爆破' : operations[battleSpec.type]?.label??(battleSpec.type === 'hardpoint' ? '码头热点' : '团队竞技')) : selectedMode === 'mission' ? '码头撤离' : '悬浮靶场';
   await progress(12, '正在初始化 3D 渲染');
@@ -170,9 +192,9 @@ export async function startGame(settings, progress) {
   const preloadedReports = offlineAudio ? decodeGunshots(offlineAudio) : undefined;
   const [dock, viewmodel, soldiers] = await Promise.all([
     createDock(renderer, scene, quality, daylightMode,
-      async () => stage(11, '码头纹理已就绪，正在搭建场景'))
-      .then(async value => { await stage(25, '码头场景已就绪'); return value; }),
-    createViewmodel(primary, selectedMode !== 'training' || debugEnabled)
+      async () => stage(11, '纹理已就绪，正在搭建场景'),area)
+      .then(async value => { await stage(25, '场景已就绪'); return value; }),
+    createViewmodel(primary, selectedMode !== 'training' || debugEnabled,guns)
       .then(async value => { await stage(11, '武器和手部已就绪'); return value; }),
     (selectedMode !== 'training' || debugEnabled ? loadDockSoldiers(daylightMode === 'night')
       : Promise.resolve([]))
@@ -183,22 +205,25 @@ export async function startGame(settings, progress) {
       }),
     preloadedReports,
   ]);
-  const { ground, obstacles, lamps, targetMaterial, rainTime, updateHarbor, disposeEnvironment } = dock;
+  const { weather, ground, obstacles, lamps, targetMaterial, rainTime, updateHarbor, disposeEnvironment } = dock;
   // One segment test per positional sound; boxes are shared with collision and shooting.
   const acoustics = createAcoustics(obstacles);
+  soldiers.setSupport?.((x,z,y)=>weather.support(x,z,y));
   const { model: blaster, setVariant, setPistolVariant, setWeapon, poseReload, meleeStrike,
     startThrow, cancelThrow, throwReleaseTime, throwOrigin, setRigDebug, rig, sightCenter, dot, flash } = viewmodel;
   await progress(76, '正在组装任务和界面');
 
-  const presence = createPresence(scene, lamps, daylightMode === 'day');
+  const gait=new Gait();
+  const presence = createPresence(scene, lamps, daylightMode === 'day',gait);
   let sheltered = false, exertion = 0, nextBreath = 0;
   const target = createTrainingTarget(targetMaterial);
 
   const transient = new THREE.Group();
-  const advanceDebris = createDebrisPhysics(obstacles, ground.position.y);
-  const impacts = createImpacts(transient, advanceDebris);
+  const advanceDebris = createDebrisPhysics(obstacles, ground.position.y,belowDeck);
+  const impacts = createImpacts(transient, advanceDebris,weather);
   const explosions = createDroneExplosions(transient, advanceDebris);
   const throwables = createThrowables(scene, obstacles, {
+    belowDeck,
     onExplode(kind, x, y, z, owner) { throwableExploded(kind, x, y, z, owner); },
     onFlash(x, y, z) { flashbangBurst(x, y, z); },
     onRocketProximity(x, y, z, owner) {
@@ -215,7 +240,8 @@ export async function startGame(settings, progress) {
   });
   const fragments = createTargetFragments(transient, target, advanceDebris);
   transient.add(target, flash.light, ...flash.smoke);
-  transient.traverse(object => object.layers.set(directViewLayer));
+  // Keep flashes in all three light lists. Only their geometry is camera-specific.
+  transient.traverse(object => object.layers.set(object.isLight ? weaponLightLayer : directViewLayer));
   scene.add(transient);
 
   blaster.traverse(part => part.layers.set(1));
@@ -270,7 +296,7 @@ export async function startGame(settings, progress) {
   const weaponLightRig = [viewmodelLight, weaponKey, weaponFill, weaponRim, weaponFace, weaponSoftbox, weaponSoftboxCool];
   const weaponLightBase = weaponLightRig.map(light => light.intensity);
   camera.layers.enable(directViewLayer);
-  let reflection = createDockReflection(renderer, scene, ground, quality);
+  let reflection = createDockReflection(renderer, scene, ground, quality,weather);
   let pipeline = createPipeline(renderer, scene, camera, quality);
   const debug = document.createElement('output');
   debug.className = 'render-stats';
@@ -334,7 +360,7 @@ export async function startGame(settings, progress) {
       degrade('context-restored');profiler.restore();
       pipeline=createPipeline(renderer,scene,camera,{...quality,msaa:0,samplesForPixels:()=>0});
       degrade('recovery-warmup');
-      reflection=createDockReflection(renderer,scene,ground,quality);
+      reflection=createDockReflection(renderer,scene,ground,quality,weather);
       scene.traverse(node=>{if(node.shadow){node.shadow.map?.dispose();node.shadow.map=null;node.shadow.needsUpdate=true;}});
       rendererContextLost=false;resize();renderer.shadowMap.needsUpdate=true;pipeline.validate();
       const gl=renderer.getContext(),sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
@@ -344,6 +370,7 @@ export async function startGame(settings, progress) {
       diagnostics.record({type:'resources-rebuilt',reason:'context-restored'});
       state=previousState==='playing' && !simulatedInput?'paused':previousState;needsRender=true;
       if(state==='paused')overlay.hidden=false;
+      if(state==='playing' && audio?.state==='suspended')void audio.resume().catch(()=>{});
       retry.hidden=true;
       battleHud?.resumeReplay();
       lastFrame=performance.now();accumulator=0;recovery.style.display='none';
@@ -470,7 +497,7 @@ export async function startGame(settings, progress) {
   const field=fieldMenu(range,()=>battle,()=>{clearControls();releasePointerForLoadout()},resumePointerLockFromGesture,id=>{
         slots[0]=weaponId=id;
         slotIndex=0;
-        weapon=weapons[weaponId];
+        weapon=guns[weaponId];
         pendingWeapon=queuedWeapon=nextWeapon='';
         pendingSlotTransition=false;
         switchStarted=boltStarted=-Infinity;
@@ -494,7 +521,7 @@ export async function startGame(settings, progress) {
     deathTransition = {
       started: performance.now(),
       eye: camera.position.y,
-      floor: player.y - eyeHeight - jumpHeight,
+      floor: player.y - eyeHeight - Math.max(0,jumpHeight),
       pitch: camera.rotation.x, yaw: camera.rotation.y, fov: camera.fov, aim,
       side: side < 0 ? -1 : 1,
       clip,
@@ -565,20 +592,32 @@ export async function startGame(settings, progress) {
     const replayGun = await createViewmodel(primary, true);
     replayGun.setVariant(settings.get('rifle'));
     replayGun.setPistolVariant(settings.get('pistol'));
-    renderKillerView = createKillerView(renderer, scene, id => soldiers.createSoldier(viewmodel.worldWeapon(id)), replayGun,mission.makeDrone,selectedMode === 'battle' ? 2*teamSize : 1, weaponLightRig);
+    renderKillerView = createKillerView(renderer, scene, id => soldiers.createSoldier(viewmodel.worldWeapon(id)), replayGun,mission.makeDrone,selectedMode === 'battle' ? 2*teamSize : 1, weaponLightRig, view=>pipeline.renderReplay(view));
   }
   function prepareBattle() {
     return battle ??= createBattleMode({scene, demolition,sector:settings.get('sector'), concrete:dock.concrete, obstacles, route:mission.walkingRoute,
       staticHit, makeSoldier:(weapon, team)=>soldiers.createSoldier(
         weapon === 'shotgun' ? viewmodel.worldWeapon(weapon) : null, team,
       ), worldWeapon: viewmodel.worldWeapon, random:()=>random(), cheat,
-      onBotGrenade(bot, x, z) {
-        const origin = new THREE.Vector3(bot.x, 1.3, bot.z);
+      onTrace(ray,limit){dock.props?.hit(ray,limit,propImpact);},
+      groundHeight:belowDeck?trenchHeight:null,
+      blocksSight:dock.props?.blocksSight,
+      onFootstep(bot){
+        if(!battle.player.alive || battleHud.watchingKillcam)return;
+        const x=bot.x-player.x,z=bot.z-player.z,d=Math.hypot(x,z);
+        if(d>=12)return;
+        const pan=(x*Math.cos(camera.rotation.y)-z*Math.sin(camera.rotation.y))/Math.max(.5,d);
+        const gain=.35*(1-d/12)*(bot.team===battle.player.team ? .35 : .85);
+        const feet=bot.groundY??0;
+        playSound('step-'+footstepSurface(bot.x,bot.z,feet),gain,pan,.97,false,{x:bot.x,y:feet+.15,z:bot.z});
+      },
+      onBotGrenade(bot, x, z, kind) {
+        const origin = new THREE.Vector3(bot.x, 1.3+(bot.groundY??0), bot.z);
         const direction = new THREE.Vector3(x - bot.x, 1.4, z - bot.z).normalize();
-        return Boolean(throwables.throwable('frag', origin, direction, bot.id));
+        return Boolean(throwables.throwable(kind, origin, direction, bot.id));
       },
       onNearMiss(dx, dz, strength) {
-        const d = Math.max(1, Math.hypot(dx, dz));
+        const d = Math.max(.12, Math.hypot(dx, dz));
         const pan = THREE.MathUtils.clamp(
           (dx * Math.cos(camera.rotation.y) - dz * Math.sin(camera.rotation.y)) / d, -1, 1,
         );
@@ -602,9 +641,10 @@ export async function startGame(settings, progress) {
           slots[0] = battleHud.respawnWeapon;
           battleHud.clearLoadout();
         }
+        if(pistolOnly)slots=['','pistol',''];
         slotIndex = slots[0]?0:1;
         weaponId = slots[slotIndex];
-        weapon = weapons[weaponId] ?? UNARMED;
+        weapon = guns[weaponId] ?? UNARMED;
         setWeapon(weaponId);
         a.weapon = weaponId;
         nextHurtSound = 0;
@@ -618,14 +658,15 @@ export async function startGame(settings, progress) {
         lookPitch = recoilPitch = jumpHeight = verticalSpeed = 0;
         grounded = true; eyeHeight = standingHeight;
         pendingWeapon = queuedWeapon = '';pendingSlotTransition=false;
-        burstHeat = bufferedTriggerUntil = kick = kickVelocity = 0;
+        burstHeat = burstShots = movePenalty = bufferedTriggerUntil = kick = kickVelocity = 0;
+        lastShotTime=-Infinity;
         switchStarted = -Infinity;
         boltStarted = -Infinity;
         nextShot = refilledAt = reloadProgress = sprint = aim = weaponClearance = 0;
         for (const id of slots) {
           if (!id) continue;
-          magazines[id] = weapons[id].capacity;
-          reserves[id] = weapons[id].reserve;
+          magazines[id] = guns[id].capacity;
+          reserves[id] = challenge==='limited'?guns[id].capacity:weapons[id].reserve;
         }
         ammo = weaponId ? magazines[weaponId] : 0;
         updateAmmo();
@@ -634,7 +675,7 @@ export async function startGame(settings, progress) {
       onEvent(e,clip) {
         if(e.type === 'death' && e.actor === 0){
           playSound('battle-death');
-          if (!demolition&&!battle.match.wave) battleHud.openLoadout(slots[0] || weaponId);
+          if (!demolition&&!battle.match.wave&&!pistolOnly) battleHud.openLoadout(slots[0] || weaponId);
           battleHud.callout('蓝队：玩家阵亡');
           beginDeath(clip, battle.player.hitSide);
         }
@@ -696,17 +737,23 @@ export async function startGame(settings, progress) {
         }
       }});
   }
-  function staticHit(shotRay) {
-    let distance = shotRange;
+  function staticHit(shotRay,limit=shotRange) {
+    let distance = Math.min(shotRange,limit);
     let found = false;
-    if (shotRay.intersectPlane(groundPlane, candidate) && shotRay.origin.distanceToSquared(candidate) < distance ** 2) {
+    if (shotRay.intersectPlane(groundPlane, candidate) && !belowDeck?.(candidate.x,candidate.z) && shotRay.origin.distanceToSquared(candidate) < distance ** 2) {
       distance = shotRay.origin.distanceTo(candidate);
       found = true;
       impactRayPoint.copy(candidate);
       hitNormal.set(0, 1, 0);
       hitObject.userData.surface = 'ground';
     }
+    // A short AI sight segment can reject most of the dock before ray testing.
+    const {origin,direction}=shotRay;
+    const endX=origin.x+direction.x*distance,endZ=origin.z+direction.z*distance;
+    const left=Math.min(origin.x,endX),right=Math.max(origin.x,endX);
+    const near=Math.min(origin.z,endZ),far=Math.max(origin.z,endZ);
     for (const { bounds, surface } of shotBoxes) {
+      if(bounds.max.x<left || bounds.min.x>right || bounds.max.z<near || bounds.min.z>far)continue;
       if (!shotRay.intersectBox(bounds, candidate)) continue;
       const squared = shotRay.origin.distanceToSquared(candidate);
       if (squared >= distance ** 2) continue;
@@ -777,7 +824,7 @@ export async function startGame(settings, progress) {
   let slots = [primary, 'pistol', selectedMelee];
   let slotIndex = 0;
   let weaponId = primary;
-  let weapon = weapons[primary];
+  let weapon = guns[primary];
   const magazines = {}, reserves = {}; // Filled from the equipped loadout at round start.
   let ammo = weapon.capacity;
   const UNARMED = { label:'空手', melee:true, range:0, damage:0, interval:400, spread:0, recoil:0,
@@ -793,6 +840,7 @@ export async function startGame(settings, progress) {
   let lastShotTime = -Infinity;
   let suppression = 0;
   let refilledAt = 0;
+  let reloadMs=0,movePenalty=0;
   let nextShot = 0;
   let meleeLockedUntil = 0;
   let boltStarted = -Infinity;
@@ -837,7 +885,8 @@ export async function startGame(settings, progress) {
   let shadowTick = -1;
   let audio;
   let sound;
-  let footstepDistance = 0;
+  let thunderAt=Infinity;
+  let roomBlend=0;
   let reloadSoundsPlayed = 0;
 let shellsInserted = 0;
   const battleFoley = new Set(['reload-out', 'reload-in', 'reload-bolt', 'shotgun-in', 'shotgun-pump', 'weapon-ready', 'weapon-stow', 'jump', 'land', 'hurt', 'battle-death', 'ui-tab', 'aim-in']);
@@ -857,9 +906,8 @@ let shellsInserted = 0;
     }
     if (surface === 'metal') return 'metal';
     if (surface === 'wood') return 'wood';
-    if (surface === 'concrete') return quality.storm ? 'concrete-wet' : 'concrete';
-    if (isPuddle(x, z)) return 'water';
-    return quality.storm ? 'concrete-wet' : 'concrete';
+    if (feet<.1 && weather.depth(x,z)>.04) return 'water';
+    return weather.wetness(x,z,feet)>.13 ? 'concrete-wet' : 'concrete';
   }
 
   function playSound(name, gain, pan, pitch, local, source) {
@@ -918,13 +966,14 @@ let shellsInserted = 0;
 
   function updateScopeHud(scoped) {
     if (!scopeView) return;
-    if (!scoped || !sniperScope) {
+    const zoom=weapon.optic?4:sniperScope;
+    if (!scoped || !zoom) {
       delete range.dataset.scope;
       return;
     }
-    range.dataset.scope = String(sniperScope);
-    writeText(scopeMag, sniperScopeLabel(sniperScope));
-    writeText(scopeHint, sniperScope >= 4 ? '右键退出瞄准' : '右键切换 4×');
+    range.dataset.scope = String(zoom);
+    writeText(scopeMag, sniperScopeLabel(zoom));
+    writeText(scopeHint,weapon.optic?'松开右键退出瞄准':zoom >= 4 ? '右键退出瞄准' : '右键切换 4×');
   }
 
   function writeText(element, value) {
@@ -1003,6 +1052,16 @@ let shellsInserted = 0;
     crosshairSelect = { select, output };
     settingsGrid.append(row);
   }
+  const weatherRow=document.createElement('label');
+  weatherRow.className='setting-row';
+  weatherRow.textContent='天气过渡';
+  const forecast=document.createElement('select');
+  const names={clear:'晴朗',overcast:'阴天',storm:'暴雨',afterrain:'雨后'};
+  for(const key of Object.keys(forecasts))forecast.add(new Option(names[key],key));
+  forecast.value=weather.name;
+  forecast.onchange=()=>{weather.set(forecast.value);settings.set('weather',weather.name);saveSettings(settings);};
+  weatherRow.append(forecast);
+  settingsGrid.append(weatherRow);
   settingsReset.addEventListener('click', () => {
     for (const field of gameplayFields) {
       const value = gameplayDefaults[field.key];
@@ -1149,11 +1208,11 @@ let shellsInserted = 0;
     throwableCount.textContent = cheat.infiniteGrenades && count > 0 ? '∞' : '×' + count;
     throwableKey.textContent = keyLabel(binds.throwable) || '—';
     if (throwableCycle) throwableCycle.textContent = (keyLabel(binds.cycleThrowable) || '4') + ' 切换';
-    throwablesPanel.hidden = activeMode !== 'battle' || !weaponId;
+    throwablesPanel.hidden = activeMode !== 'battle' || !weaponId || pistolOnly;
     throwablesPanel.classList.toggle('empty', count <= 0);
   }
   function resetThrowables() {
-    throwableCounts.frag = throwableCounts.smoke = throwableCounts.flash = 1;
+    throwableCounts.frag = throwableCounts.smoke = throwableCounts.flash = pistolOnly?0:1;
     throwableIndex = 0;
     throwAction = null;
     cancelThrow();
@@ -1206,6 +1265,7 @@ let shellsInserted = 0;
     updateThrowables();
   }
   function throwableExploded(kind, x, y, z, owner = 0) {
+    if(kind==='frag'||kind==='rocket')dock.props?.blast(new THREE.Vector3(x,y,z),kind==='frag'?3:5,propImpact);
     const dx = x - player.x, dz = z - player.z;
     const distance = Math.hypot(dx, dz);
     const pan = THREE.MathUtils.clamp(
@@ -1282,8 +1342,10 @@ let shellsInserted = 0;
       weaponId = pendingWeapon;
       pendingSlotTransition=false;
       pendingWeapon = '';
-      weapon = weapons[weaponId] ?? UNARMED;
+      weapon = guns[weaponId] ?? UNARMED;
       slotIndex = Math.max(0,slots.indexOf(weaponId));
+      lastShotTime=-Infinity;
+      burstHeat=burstShots=0;
       ammo = weaponId ? (magazines[weaponId] ?? weapon.capacity) : 0;
       setWeapon(weaponId);
       resetSniperScope();
@@ -1315,6 +1377,7 @@ let shellsInserted = 0;
     slotIndex=index;updateAmmo();
   }
   function dropCurrentWeapon() {
+    if(challenge==='limited'||pistolOnly)return;
     if (activeMode !== 'battle' || !weaponId || !battle || elapsed < switchStarted + switchDuration) return;
     if (weapon.melee) {
       // The fighting knife is part of the operator's kit, not a disposable
@@ -1331,6 +1394,7 @@ let shellsInserted = 0;
     switchToSlot(next >= 0 ? next : slotIndex);
   }
   function takePickup(pickup) {
+    if(challenge==='limited'||pistolOnly)return false;
     if (!pickup || weapons[pickup.weapon]?.melee) return false;
     const target = slotForWeapon(pickup.weapon);
     const old = slots[target];
@@ -1342,7 +1406,7 @@ let shellsInserted = 0;
     }
     battle.removePickup(pickup.id);
     slots[target] = pickup.weapon;
-    magazines[pickup.weapon] = weapons[pickup.weapon].capacity;
+    magazines[pickup.weapon] = guns[pickup.weapon].capacity;
     reserves[pickup.weapon] = weapons[pickup.weapon].reserve;
     if (!weaponId || slotIndex === target) switchToSlot(target);
     updateAmmo();
@@ -1446,7 +1510,7 @@ let shellsInserted = 0;
   }
 
   function supportAt(x, z, highest) {
-    let top = 0;
+    let top = belowDeck?.(x,z)?-3.2:0;
     for (const box of obstacles) {
       if (box.max.y > top && box.max.y <= highest+.0001 && overlapsFeet(box,x,z)) top = box.max.y;
     }
@@ -1462,6 +1526,7 @@ let shellsInserted = 0;
   }
 
   function reset(mode = selectedMode, difficulty = selectedDifficulty, startingWeapon = primary) {
+    dock.props?.reset();
     clearControls();
     autoPickupContact = -1;
     deathTransition = null;
@@ -1495,12 +1560,15 @@ let shellsInserted = 0;
     impactCombo = 0;
     shownHit = false;
     hudSecond = -1;
-    stride = strideWeight = reloadProgress = kickVelocity = landing = breath = 0;
+    stride = strideWeight = movePenalty = reloadProgress = kickVelocity = landing = breath = 0;
     presence.reset();
     sheltered = false;
     nextSpaceCheck = nextBreath = exertion = 0;
     renderer.toneMappingExposure = quality.exposure;
-    footstepDistance = 0;
+    nextLightning=7000+Math.random()*12000;
+    nextRipple=0;
+    thunderAt=Infinity;
+    weather.flash=roomBlend=0;
     reloadSoundsPlayed = 0;
     accumulator = sprint = worstWristError = 0;
     turnLag.set(0, 0);
@@ -1531,12 +1599,12 @@ let shellsInserted = 0;
     slots = startingWeapon === 'pistol' ? [primary, 'pistol', selectedMelee] : [startingWeapon, 'pistol', selectedMelee];
     slotIndex = Math.max(0, slots.indexOf(startingWeapon));
     weaponId = startingWeapon;
-    weapon = weapons[weaponId] ?? UNARMED;
+    weapon = guns[weaponId] ?? UNARMED;
     setWeapon(weaponId);
     nextMissionWeapon = '';
     for (const id of slots) {
       if (!id) continue;
-      magazines[id] = weapons[id].capacity;
+      magazines[id] = guns[id].capacity;
       reserves[id] = weapons[id].reserve;
     }
     ammo = weapon.capacity;
@@ -1572,6 +1640,14 @@ let shellsInserted = 0;
     }
     battleSpec.countdown = simulatedInput ? 0 : demolition ? (classic?18:12) : 3.0;
     battle?.resetBattle(mode === 'battle',difficulty,battleSpec,teamSize);
+    if(mode==='battle'){
+      Object.assign(battle.match,{
+        area:demolition?'port':area,challenge,
+        ranked:!cheat.enabled&&!simulatedInput&&['tdm','demolition','control','hardpoint'].includes(battleSpec.type),
+        weekly:challenge&&!simulatedInput?event.stamp:null,
+      });
+      if(challenge)battleHud.callout('每周挑战 · '+event.label);
+    }
     if (battle?.match) battle.match.smokes = throwables.smokes;
     // Soldier and corpse rigs are deliberately left out of the puddle mirror; a 6v6
     // line-up would otherwise double the draw calls of any frame that refreshes it.
@@ -1611,6 +1687,7 @@ let shellsInserted = 0;
     needsRender = true;
     sound?.stopMusic();
     sound?.stopRain();
+    sound?.stopCoast();
     clearControls();
     timer.textContent = '00';
     hit.style.opacity = '0';
@@ -1636,7 +1713,7 @@ let shellsInserted = 0;
             : '行动超时';
     settlementKicker.textContent = kicker;
     settlementMode.textContent = activeMode === 'battle'
-      ? (classic?'经典爆破 · 港区':demolition ? '休闲爆破 · 港区' : missionTitle+' · 码头')
+      ? (classic?'经典爆破 · 港区':demolition ? '休闲爆破 · 港区' : missionTitle+' · '+areas[area])
       : activeMode === 'mission' ? '码头撤离 · 单人行动' : '60 秒训练';
     settlementClock.textContent = new Date().toLocaleTimeString('zh-CN', {
       hour12: false, hour: '2-digit', minute: '2-digit',
@@ -1704,7 +1781,8 @@ let shellsInserted = 0;
     if (cheat.infiniteAmmo || (activeMode === 'training' && drillTime() >= roundLength) || !weaponId || weapon.melee || time < switchStarted + switchDuration || ammo === weapon.capacity || refilledAt
         || time < boltStarted + (weapon.boltCycle ?? 0)
         || (activeMode !== 'training' && !reserves[weaponId])) return;
-    refilledAt = time + weapon.reload;
+    reloadMs=reloadTime(weaponId,weapon,ammo);
+    refilledAt = time + reloadMs;
     if (activeMode === 'training') tutorialReloads++;
     updateAmmo();
     reloadSoundsPlayed = 0;
@@ -1721,8 +1799,6 @@ let shellsInserted = 0;
     // Holding the trigger is the correct way to use it; a quick tap latches the
     // motor briefly so the weapon still feels responsive in training.
     if (weapon.spinUp && gatlingSpin < .955) return false;
-    shotFresh = time - lastShotTime > .32;
-    lastShotTime = time;
     if (cheat.infiniteAmmo) {
       // Keep the magazine topped up: no ammo is consumed and no reload starts.
       ammo = weapon.capacity;
@@ -1733,13 +1809,15 @@ let shellsInserted = 0;
       }
       ammo--;
     }
+    shotFresh = newBurst(time,lastShotTime);
+    lastShotTime = time;
     if (weapon.boltCycle) boltStarted = time;
     if (weapon.pumpCycle) pumpStarted = time;
     shots++;
     updateAmmo();
     nextShot = (nextShot > 0 && time-nextShot < fixedStep*1000 ? nextShot : time) + weapon.interval;
     // Resolve the shot before adding its recoil to the current aim.
-    playSound(shotSound(weaponId),1,0,1,true);
+    playSound(shotSound(weaponId),weapon.report??1,0,1,true);
     camera.updateMatrixWorld(true);
     // Hit-scan from the eye, not the muzzle. Re-originating at the muzzle made
     // the gun clip its own cover when peeking: the camera saw open air, but the
@@ -1748,7 +1826,7 @@ let shellsInserted = 0;
     ray.setFromCamera(center, camera);
     if (activeMode === 'battle') {
       battle.player.weapon=weaponId;
-      battle.beginShot(battle.player);
+      battle.beginShot(battle.player,weapon.report??1);
     }
     if (mission.active) mission.history.event('shot',0,null,null,weaponId);
     if(activeMode==='training'&&time<holdFireUntil){
@@ -1799,6 +1877,17 @@ let shellsInserted = 0;
     return true;
   }
 
+  function propImpact(kind,point,direction){
+    if(kind==='can'){
+      throwables.spawnSmoke(point);
+      playSound('smoke-hiss',.65,0,1,false,point);
+    }
+    const surface=kind==='wood'?'wood':kind==='lamp'?'metal':'soft';
+    const impact={object:{userData:{surface}},broken:kind,point,normal:direction.clone().negate(),distance:point.distanceTo(player)};
+    impacts.emit(impact,false,direction);
+    impactSound(impact);
+  }
+
   function impactSound(impact) {
     const surface = impact.object.userData.surface;
     const pan = (impact.point.x-player.x)*Math.cos(camera.rotation.y)-(impact.point.z-player.z)*Math.sin(camera.rotation.y);
@@ -1811,8 +1900,8 @@ let shellsInserted = 0;
     const base = weapon.spread * (1 - aim * (1-weapon.adsSpread));
     if (activeMode !== 'battle') return base;
     const stance = !grounded ? 1.9 : wantsToCrouch() ? .8 : 1;
-    const first = shotFresh ? .5 : 1;
-    return base * (.72 + strideWeight * weapon.movingSpread + burstHeat * .58) * stance * first;
+    const first = shotFresh || newBurst(elapsed,lastShotTime) ? .5 : 1;
+    return base * (.72 + movePenalty * weapon.movingSpread + burstHeat * .58) * stance * first;
   }
 
   function fireMission(time) {
@@ -2131,7 +2220,7 @@ let shellsInserted = 0;
           console.info('[Range 60] audio', sound.version);
           void sound.warmup(activeMode === 'battle', preloadedReports).catch(() => {});
         }
-        sound.startRain(.046);
+        sound.weather(weather,sheltered);
         sound.startMusic();
       }
     } else if (state === 'playing' && !simulatedInput) {
@@ -2175,8 +2264,8 @@ let shellsInserted = 0;
     mouseY += event.movementY;
   });
   function applyLook() {
-    const opticScale = weaponId === 'l96'
-      ? 1 + (sniperLookScale(sniperScope) - 1) * aim
+    const opticScale = weaponId === 'l96' || weapon.optic
+      ? 1 + (sniperLookScale(weapon.optic?4:sniperScope) - 1) * aim
       : 1;
     const sensitivity = .0021 * gameplay.sensitivity * (1 + (gameplay.adsSensitivity - 1) * aim) * opticScale;
     lookYaw -= mouseX * sensitivity;
@@ -2198,7 +2287,7 @@ let shellsInserted = 0;
   let keybindListening = null;
   function rebuildHeldKeys() {
     heldKeys = new Set([
-      binds.forward, binds.back, binds.left, binds.right, binds.sprint,
+      binds.forward, binds.back, binds.left, binds.right, binds.sprint, binds.walk,
       ...crouchKeys(), 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
     ].filter(Boolean));
   }
@@ -2379,7 +2468,7 @@ let shellsInserted = 0;
     throwables.dispose();
     battle?.disposePickups();
     diagnostics.dispose();
-    sound?.stopMusic(); sound?.stopRain();
+    sound?.stopMusic(); sound?.stopRain(); sound?.stopCoast();
     void audio?.close().catch(()=>{});
     pipeline.dispose();
     disposeEnvironment();
@@ -2404,34 +2493,40 @@ let shellsInserted = 0;
   function simulate(dt) {
     previousPlayer.copy(player);
     const time = elapsed += dt * 1000;
-  if (time >= nextSpaceCheck) {
-    nextSpaceCheck = time + 150;
-    sheltered = underRoof(obstacles, player);
-    sound?.shelterRain(sheltered);
-    const inContainerAlley = player.x > -13 && player.x < 14 && player.z > -22 && player.z < -3;
-    sound?.setSpace(sheltered ? .05 : inContainerAlley ? .18 : .92);
-  }
-  if (time >= nextRipple) {
-    nextRipple = time + 170;
-    for (let i = 0; i < 3; i++) {
-      const x = player.x + (random() - .5) * 14;
-      const z = player.z + (random() - .5) * 14;
-      if (!isPuddle(x, z)) continue;
-      ripplePoint.set(x, .012, z);
-      impacts.emit({ object: { userData: { surface: 'ground' } }, point: ripplePoint, normal: rippleNormal }, false, rippleNormal);
-      break;
+    weather.tick(dt);
+    if (time >= nextSpaceCheck) {
+      nextSpaceCheck = time + 150;
+      sheltered = jumpHeight< -2.8 || weather.inside(player.x,player.y,player.z);
+      sound?.weather(weather,sheltered,player);
+      const inContainerAlley = player.x > -13 && player.x < 14 && player.z > -22 && player.z < -3;
+      sound?.setSpace(sheltered ? (player.x>0?.03:.36) : inContainerAlley ? .18 : .92);
     }
-  }
-  if (quality.storm && time >= nextLightning) {
-    nextLightning = time + 9000 + Math.random() * 14000;
-    const strength = .28 + Math.random() * .4;
-    lightningFx.getAnimations().forEach(animation => animation.cancel());
-    lightningFx.animate([
-      { opacity: strength }, { opacity: strength * .25, offset: .12 },
-      { opacity: strength * .8, offset: .2 }, { opacity: 0 },
-    ], { duration: 520 + strength * 500, easing: 'ease-out' });
-    window.setTimeout(() => playSound('thunder', .55 + Math.random() * .25, Math.random() * 1.2 - .6), 350 + Math.random() * 500);
-  }
+    if (weather.rain.value>.05 && time >= nextRipple) {
+      nextRipple = time + 170/weather.rain.value;
+      for (let i = 0; i < 3; i++) {
+        const x = player.x + (Math.random() - .5) * 14;
+        const z = player.z + (Math.random() - .5) * 14;
+        if (weather.depth(x,z)<=.04) continue;
+        ripplePoint.set(x, .012, z);
+        impacts.emit({ object: { userData: { surface: 'ground' } }, point: ripplePoint, normal: rippleNormal }, false, rippleNormal);
+        break;
+      }
+    }
+    if (time>=thunderAt){
+      thunderAt=Infinity;
+      if(weather.name==='storm')playSound('thunder',.57+Math.random()*.19,Math.random()*1.2-.6);
+    }
+    if (weather.name==='storm' && weather.rain.value>.8 && time >= nextLightning) {
+      nextLightning = time + 9000 + Math.random() * 14000;
+      const strength = .28 + Math.random() * .4;
+      lightningFx.getAnimations().forEach(animation => animation.cancel());
+      lightningFx.animate([
+        { opacity: strength }, { opacity: strength * .25, offset: .12 },
+        { opacity: strength * .8, offset: .2 }, { opacity: 0 },
+      ], { duration: 520 + strength * 500, easing: 'ease-out' });
+      weather.flash=strength;
+      thunderAt=time+650+(1-strength)*2300;
+    }
     const active = state === 'playing';
     if (active) {
       camera.position.copy(player);
@@ -2474,7 +2569,7 @@ let shellsInserted = 0;
         } else pumpSoundStage = 0;
       }
       if (nextJump && grounded && !wantsToCrouch()) {
-        if (activeMode === 'battle') playerFoley('jump', .55);
+        playerFoley('jump', .55);
         verticalSpeed = jumpSpeed;
         grounded = false;
       }
@@ -2488,7 +2583,7 @@ let shellsInserted = 0;
         updateAmmo();
       }
       if (refilledAt) {
-        const progress = 1 - (refilledAt - time) / weapon.reload;
+        const progress = 1 - (refilledAt - time) / reloadMs;
         if (weapon.reloadPerShell) {
           // One foley hit per shell thumbed through the loading port, then the
           // action is worked once to chamber the first round.
@@ -2516,7 +2611,7 @@ let shellsInserted = 0;
             reloadSoundsPlayed = 2;
             playerFoley('reload-in');
           }
-          if (reloadSoundsPlayed === 2 && progress >= .87) {
+          if (reloadMs===weapon.reload && reloadSoundsPlayed === 2 && progress >= .87) {
             reloadSoundsPlayed = 3;
             playerFoley('reload-bolt');
           }
@@ -2529,7 +2624,7 @@ let shellsInserted = 0;
         const support = supportAt(player.x,player.z,previousFeet);
         if (jumpHeight <= support) {
           landing = Math.min(1, -verticalSpeed / jumpSpeed);
-          if (activeMode === 'battle') playerFoley('land', .3 + landing * .4);
+          playerFoley('land', .3 + landing * .4);
           jumpHeight = support;
           verticalSpeed = 0;
           grounded = true;
@@ -2548,14 +2643,15 @@ let shellsInserted = 0;
       const desiredEye = THREE.MathUtils.damp(eyeHeight, crouching ? crouchingHeight : standingHeight, 18, dt);
       if (desiredEye <= eyeHeight || canStandAt(player.x,player.z,jumpHeight,jumpHeight+desiredEye+.09)) eyeHeight = desiredEye;
       camera.position.y = eyeHeight + jumpHeight;
-      const running = !crouching && !airborne && !aimHeld && !refilledAt && !fireHeld
+      const slowWalk=keys.has(binds.walk) && !crouching;
+      const running = !slowWalk && !crouching && !airborne && !aimHeld && !refilledAt && !fireHeld
         && keys.has(binds.sprint) && (keys.has(binds.forward) || keys.has('ArrowUp'));
       sprint = THREE.MathUtils.damp(sprint, Number(running), 13, dt);
       movement.set(
         Number(keys.has(binds.right) || keys.has('ArrowRight')) - Number(keys.has(binds.left) || keys.has('ArrowLeft')),
         Number(keys.has(binds.back) || keys.has('ArrowDown')) - Number(keys.has(binds.forward) || keys.has('ArrowUp')),
       ).normalize().rotateAround(center, -camera.rotation.y)
-        .multiplyScalar((crouching ? 2.5 : 5 + 2.8 * sprint) * dt * cheat.speedMultiplier);
+        .multiplyScalar((crouching ? 2.5 : slowWalk ? 1.55 : 5 + 2.8 * sprint) * dt * cheat.speedMultiplier);
       if (activeMode === 'battle' && battle?.match?.countdown > 0) movement.set(0, 0);
       const x = camera.position.x + movement.x;
       const z = camera.position.z + movement.y;
@@ -2573,34 +2669,36 @@ let shellsInserted = 0;
       }
       const distance = Math.hypot(camera.position.x - oldX, camera.position.z - oldZ);
       const walking = !airborne && distance > 0.00001;
-      const stepLength = crouching ? .94 : .68;
-      presence.move(camera.position.x-oldX,camera.position.z-oldZ,camera.rotation.y,dt,stepLength);
+      const contact=gait.update(camera.position.x-oldX,camera.position.z-oldZ,camera.rotation.y,dt,grounded,crouching,sprint);
       exertion = THREE.MathUtils.damp(exertion, walking ? sprint : 0, walking && running ? .58 : .35, dt);
       if (sound && exertion > .38 && time >= nextBreath) {
         nextBreath = time + 1650 - exertion*670;
         sound.filteredNoise(.39,.045*exertion,1150,480);
       }
-      if (walking) {
-        footstepDistance += distance;
-        if (footstepDistance >= stepLength) {
-          footstepDistance %= stepLength;
-          const surface = footstepSurface(camera.position.x, camera.position.z, jumpHeight);
-          presence.step(surface,camera.position,jumpHeight,camera.rotation.y,time);
-          if (surface === 'water') {
-            ripplePoint.set(camera.position.x,.012,camera.position.z);
-            impacts.emit({object:{userData:{surface:'ground'}},point:ripplePoint,normal:rippleNormal},false,rippleNormal);
-          }
-          if (gameplay.stepVolume > 0) playSound('step-'+surface,gameplay.stepVolume*(crouching ? .35 : .8+sprint*.2),0,1,true);
-          if (activeMode === 'battle' && battle?.player?.alive) {
-            battle.noise(player.x, player.z, surface === 'water' ? 9 : 12);
-          }
+      if(contact){
+        const yaw=camera.rotation.y,cos=Math.cos(yaw),sin=Math.sin(yaw);
+        const fx=camera.position.x+cos*gait.footX()+sin*gait.footZ();
+        const fz=camera.position.z-sin*gait.footX()+cos*gait.footZ();
+        const surface=footstepSurface(fx,fz,jumpHeight);
+        const depth=weather.depth(fx,fz);
+        const damp=presence.wet;
+        presence.step(surface,fx,fz,jumpHeight,yaw,time);
+        if(surface==='water'){
+          ripplePoint.set(fx,.012,fz);
+          impacts.emit({object:{userData:{surface:'ground'}},point:ripplePoint,normal:rippleNormal},false,rippleNormal);
         }
-      } else {
-        footstepDistance = 0;
+        const gain=gameplay.stepVolume*(crouching ? .35 : slowWalk ? .46 : .76+sprint*.23);
+        if(gain>0){
+          playSound('step-'+surface,gain*(.91+.18*Math.random()+depth*.26),gait.side*.13,.91+.021*gait.speed,true);
+          if(damp && surface==='concrete')playSound('sole',gain*damp*.4,gait.side*.12,.97,true);
+          playSound('fabric',gain*(.41+.27*sprint),-gait.side*.1,.93+.16*Math.random(),true);
+        }
+        if(activeMode==='battle' && battle?.player?.alive)battle.noise(player.x,player.z,footstepRadius(surface,crouching,slowWalk,sprint));
       }
-      strideWeight = THREE.MathUtils.damp(strideWeight, Number(walking), 12, dt);
-      if (!airborne) stride += distance * (crouching ? 2.4 : 1.8);
-      reloadProgress = refilledAt ? 1 - (refilledAt - time) / weapon.reload : 0;
+      strideWeight=gait.weight;
+      movePenalty=movementPenalty(weaponId,movePenalty,distance/dt,dt);
+      stride=gait.phase;
+      reloadProgress = refilledAt ? 1 - (refilledAt - time) / reloadMs : 0;
       player.copy(camera.position);
       if (mission.active) {
         if (nextInteract) mission.interact(player);
@@ -2627,7 +2725,9 @@ let shellsInserted = 0;
       } else updateTarget(time);
       nextInteract = false;
     }
-    let nearestSurface = 1.24;
+    const [baseInertia,baseReach]=handling(weaponId);
+    const inertia=baseInertia*(weapon.inertia??1),reach=baseReach+(weapon.lengthAdded??0);
+    let nearestSurface = reach;
     if (active) {
       camera.getWorldDirection(obstacleRay.direction);
       levelForward.set(obstacleRay.direction.z, 0, -obstacleRay.direction.x).normalize();
@@ -2638,7 +2738,7 @@ let shellsInserted = 0;
         nearestSurface = Math.min(nearestSurface, obstacleRay.origin.distanceTo(candidate));
       }
     }
-    const clearanceGoal = 1 - THREE.MathUtils.smoothstep(nearestSurface, .30, 1.24);
+    const clearanceGoal = 1 - THREE.MathUtils.smoothstep(nearestSurface, .30, reach);
     weaponClearance = THREE.MathUtils.damp(weaponClearance, clearanceGoal, 22, dt);
     const aimGoal = Number(aimHeld && active && !refilledAt && !weapon.melee && !throwAction && time >= boltStarted + (weapon.boltCycle ?? 0) && weaponClearance < .24 && time >= switchStarted + switchDuration);
     if (activeMode === 'battle' && aimGoal && aim === 0) playerFoley('aim-in', .4);
@@ -2647,11 +2747,11 @@ let shellsInserted = 0;
     // The AWM uses a real optical ladder: the camera FOV is divided by the
     // selected magnification. scopeZoom is damped so 2x -> 4x glides instead
     // of snapping to the narrower view.
-    const scopeTarget = weaponId === 'l96' && sniperScope ? sniperScope : 1;
+    const scopeTarget = weapon.optic?4:weaponId === 'l96' && sniperScope ? sniperScope : 1;
     scopeZoom = THREE.MathUtils.damp(scopeZoom, scopeTarget, 13, dt);
     if (Math.abs(scopeZoom - scopeTarget) < 0.002) scopeZoom = scopeTarget;
     const effectiveZoom = 1 + (scopeZoom - 1) * aim;
-    const fov = weaponId === 'l96'
+    const fov = weaponId === 'l96' || weapon.optic
       ? sniperFov(baseFov, effectiveZoom)
       : baseFov - (weaponId === 'gatling' ? 16 : weaponId === 'lmg' ? 20 : weaponId === 'rpg' ? 14 : weaponId === 'dmr' ? 30 : 24) * aim;
     if (camera.fov !== fov) {
@@ -2659,7 +2759,7 @@ let shellsInserted = 0;
       camera.updateProjectionMatrix();
     }
     breath += dt * (1.65 + (lowHealth ? 1.3 : 0));
-    turnLag.multiplyScalar(Math.exp(-11 * dt));
+    turnLag.multiplyScalar(Math.exp(-11 * dt/inertia));
     landing *= Math.exp(-12 * dt);
     // Exact damped spring step keeps the impulse consistent at different render rates.
     const recoilDt = dt;
@@ -2721,7 +2821,7 @@ let shellsInserted = 0;
       const strength = weapon.recoil * (1 - 0.4 * aim) * (inBattle ? .89 + burstHeat*.23 : 1);
       const pattern = weapon.recoilPattern ?? { up: [1], side: [0] };
       const step = shotFresh ? 0 : Math.min(burstShots, pattern.up.length - 1);
-      const tail = shotFresh || burstShots < pattern.up.length ? 1 : .82 + Math.random() * .36;
+      const tail = shotFresh || burstShots < pattern.up.length ? 1 : 1+.13*Math.sin(burstShots*1.7);
       const recoilScale = cheat.perfectAccuracy ? 0 : 1;
       recoilPitch = Math.min(0.19, recoilPitch + 0.0065 * strength * pattern.up[step] * tail * recoilScale);
       recoilYaw = THREE.MathUtils.clamp(
@@ -2827,7 +2927,7 @@ let shellsInserted = 0;
       blaster.rotation.y += muzzleMotion.yaw;
       blaster.rotation.z += muzzleMotion.roll;
     }
-    const scoped = weaponId === 'l96' && aim >= .85 && (state === 'playing' || deathTransition);
+    const scoped = !!(weaponId === 'l96'||weapon.optic) && aim >= .85 && (state === 'playing' || deathTransition);
     range.classList.toggle('scoped', scoped);
     updateScopeHud(scoped);
     const interaction=activeMode==='battle' && battle.match.demolition?.action;
@@ -2850,6 +2950,9 @@ let shellsInserted = 0;
       for (let i = 0; i < weaponLightRig.length; i++) weaponLightRig[i].intensity = weaponLightBase[i] * scale;
       weaponKey.color.setRGB(.78 + .22 * lampGlow, .78 + .12 * lampGlow, .9 - .2 * lampGlow);
     }
+    const tint=roomBlend;
+    for(let i=0;i<weaponLightRig.length;i++)weaponLightRig[i].intensity*=1-.42*tint-.12*weather.cloud.value+.38*weather.flash;
+    if(daylightMode==='day')weaponKey.color.setRGB(1-.12*tint,.96-.03*tint,.89+.11*tint);
     worstWristError = Math.max(worstWristError, rig.wristError);
   }
 
@@ -2934,7 +3037,6 @@ let shellsInserted = 0;
   reset();
   pose();
   renderer.shadowMap.needsUpdate = true;
-  reflection.render(camera, performance.now());
   const warmRay = new THREE.Ray(camera.position, new THREE.Vector3(0, -.18, -1).normalize());
   const warmImpact = staticHit(warmRay);
   if (warmImpact) {
@@ -2983,21 +3085,20 @@ let shellsInserted = 0;
   const warmPosition=camera.position.clone(),warmQuaternion=camera.quaternion.clone(),warmFov=camera.fov;
   const currentWeapon=weaponId;
   try {
-    await progress(96,'正在实际绘制战斗、回放和反射变体');
+    await progress(92,'正在绘制港区、武器和战斗特效');
     camera.position.set(0,2.2,8);camera.lookAt(0,1,0);camera.updateMatrixWorld(true);
     await warmRegistry.draw(async()=>{
-      // compileAsync(scene) also compiles hidden and excluded layers against the
-      // default framebuffer. Draw the real HDR pipeline instead, so only actual
-      // output/light/clipping combinations enter the registry.
+      await pipeline.prepareHDR();
+      await progress(93,'正在完成首帧绘制');
       renderer.shadowMap.needsUpdate=true;
+      // Every weapon is a child of the viewmodel. The registry has already
+      // enabled all of them, including the normally hidden magazine meshes.
+      flash.setStrength(.1);
       warmRegistry.run('HDR/contact-AO/bloom-mask/bloom-mips');
+      await progress(94,'正在准备水面反射');
       warmRegistry.run('reflection-clipping');
-      for(const id of Object.keys(weapons)) {
-        setWeapon(id);flash.setStrength(.1);
-        pipeline.render();
-      }
+      await progress(96,'正在检查后处理和抗锯齿');
       pipeline.warmFallback();
-      await warmRegistry.run('replay-camera/all-rigs');
     });
   } finally {
     setWeapon(currentWeapon);
@@ -3019,14 +3120,18 @@ let shellsInserted = 0;
   renderer.shadowMap.needsUpdate=true;
   reflection.render(camera,performance.now(),true);
   pipeline.render();
-  if(renderKillerView)await renderKillerView.drawWarm();
-  pipeline.render();
+  if(renderKillerView) {
+    await progress(97,'正在准备回放视角');
+    await warmRegistry.run('replay-camera/all-rigs');
+  }
+  await progress(98,'正在检查游戏视角和阴影');
   // Three's shadow pass uses the render state's previous light setup. Warm it
   // after a main-camera draw as well as after a reflection-camera draw.
   renderer.shadowMap.needsUpdate=true;
   pipeline.render();
   const gl=renderer.getContext(),fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
   gl.flush();
+  await progress(99,'正在等待显卡完成首帧');
   const fenceResult=await waitForGpuFence(gl,fence,{record:diagnostics.record});
   if(fenceResult.degraded)degrade(fenceResult.reason);
   const warmPrograms=renderer.info.programs.length;
@@ -3090,7 +3195,7 @@ let shellsInserted = 0;
       }
     }
     const renderReload = state === 'playing' && refilledAt
-      ? THREE.MathUtils.clamp(1 - (refilledAt - elapsed - accumulator * 1000) / weapon.reload, 0, 1)
+      ? THREE.MathUtils.clamp(1 - (refilledAt - elapsed - accumulator * 1000) / reloadMs, 0, 1)
       : reloadProgress;
     let shakePitch = 0, shakeYaw = 0;
     if (state === 'playing' && shakeTrauma > .001 && !deathTransition) {
@@ -3116,7 +3221,7 @@ let shellsInserted = 0;
     dot.visible = aimed && !deathTransition && !viewmodel.suppressSightDot;
     if (crosshair.hidden !== reticleHidden) crosshair.hidden = reticleHidden;
     needsRender = false;
-    rainTime.value = now / 1000;
+    rainTime.value = weather.time;
     updateHarbor(now / 1000);
     if (!deathTransition && !battleHud?.watchingKillcam) {
       if(now-reflectionSceneAt>250 && activeMode==='battle') {
@@ -3137,9 +3242,10 @@ let shellsInserted = 0;
       shadowTick = nextShadowTick;
     }
     const localView = !deathTransition && !battleHud?.watchingKillcam && state === 'playing';
+    roomBlend=THREE.MathUtils.damp(roomBlend,Number(localView && sheltered),3,dt);
     renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure,
       quality.exposure * (localView && sheltered ? 1.23 : 1), sheltered ? 2.2 : 4, dt);
-    const offset = presence.render(camera,jumpHeight,eyeHeight,grounded,strideWeight,landing,aim,elapsed,localView,sheltered);
+    const offset = presence.render(camera,jumpHeight,eyeHeight,grounded,strideWeight,landing,aim,elapsed,localView,sheltered,gameplay.bob);
     if(localView) camera.position.y += offset;
     const watched=localView && activeMode==='battle' && demolition && spectator(battle.match);
     if (watched) {
@@ -3198,7 +3304,8 @@ let shellsInserted = 0;
       kill(id=0){return this.forceKill(id);},
       getInputState(){return {fullscreen:document.fullscreenElement===range,
         pointerLocked:document.pointerLockElement===canvas,keyboardLocked};},
-      presence(){return {...presence.stats(),sheltered,exposure:renderer.toneMappingExposure,rain:sound?.rainFilter?.frequency.value};},
+      setWeather(name){weather.set(name);},
+      presence(){return {...presence.stats(),sheltered,weather:weather.name,precipitation:weather.rain.value,water:weather.water.value.x,exposure:renderer.toneMappingExposure,rain:sound?.rainFilter?.frequency.value};},
       getAudioState(){return {context:audio?.state ?? 'inactive',...sound?.diagnostics()};},
       getPerformanceStats(){return {warmPrograms,warmRegistry:warmRegistry.names,programs:renderer.info.programs.length,...stats,quality:quality.name,gpu:quality.gpu,maxFps:gameplay.maxFps,
         scale:renderer.getPixelRatio(),width:canvas.width,height:canvas.height,devicePixelRatio:window.devicePixelRatio,
@@ -3243,8 +3350,8 @@ let shellsInserted = 0;
       stats() {
         const rendered = renderer.info.render;
         return { ...stats, threeRevision: THREE.REVISION, calls: rendered.calls, triangles: rendered.triangles,
-          shaders: renderer.info.programs.length, scale: renderer.getPixelRatio(), state, elapsed, aim, scope: sniperScope, scopeZoom, fov: camera.fov, shots,
-          confirmedHits, ammo, weapon: weaponId, reserve: reserves[weaponId], reloadProgress, boltProgress: boltProgress(weapon,elapsed-boltStarted),
+          area,intact:dock.props?.intact,shaders: renderer.info.programs.length, scale: renderer.getPixelRatio(), state, elapsed, aim, scope: sniperScope, scopeZoom, fov: camera.fov, shots,
+          confirmedHits, ammo, weapon: weaponId, mods:weapon.mods??[],reserve: reserves[weaponId], reloadProgress,reloadMs,movePenalty,burstShots, boltProgress: boltProgress(weapon,elapsed-boltStarted),
           position: player.toArray(), grounded, feet: jumpHeight, switching: elapsed < switchStarted + switchDuration,
           clearance: weaponClearance, weaponVisible: blaster.visible, target: target.position.toArray(), recoil: kick,
           contact:{palmGap:rig.palmGap,penetration:rig.penetration,wristAngleJump:rig.wristAngleJump,shoulderCompensation:rig.shoulderCompensation,elbowDirection:rig.elbowDirection},

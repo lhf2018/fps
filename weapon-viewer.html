@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
+<link rel="icon" href="data:,">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>握持姿态检查</title>
 <style>
@@ -46,6 +47,9 @@ label{display:block;color:#8496a0;font:10px ui-monospace,monospace;letter-spacin
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createViewmodel } from '/src/viewmodel.js';
+import { equipped } from '/src/attachments.js';
+import { weapons } from '/src/weapons.js';
+import { career } from '/src/local-records.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -80,7 +84,11 @@ const fill = new THREE.DirectionalLight(0xbcd7e6, 1.0); fill.position.set(2.2,1.
 const rim = new THREE.DirectionalLight(0xffc79a, 1.8); rim.position.set(-.8,.7,-2.2); scene.add(rim);
 scene.add(new THREE.AmbientLight(0x445055, .6));
 
-const vm = await createViewmodel('shotgun', true);
+const params=new URLSearchParams(location.search),gunId=params.get('weapon');
+const preview=Object.hasOwn(weapons,gunId)?{[gunId]:equipped(gunId,weapons[gunId],(params.get('mods')||'').split(','))}:{};
+const kills=career().gear?.[gunId]?.kills??0;
+if(preview[gunId] && kills>=20)preview[gunId]={...preview[gunId],mastery:Math.min(3,Math.floor(kills/20))};
+const vm = await createViewmodel('shotgun', true,preview);
 vm.model.position.set(0,0,0);
 vm.model.rotation.set(0,0,0);
 pivot.add(vm.model);
@@ -208,6 +216,13 @@ renderer.domElement.addEventListener('wheel', e=>{
 },{passive:false});
 
 let spin=false;
+let inspect=null;
+if(kills>=60){
+  const orbit=document.createElement('button');
+  orbit.textContent='精通检视';
+  orbit.onclick=()=>{inspect={theta:spherical.theta,phi:spherical.phi,start:performance.now()};};
+  document.querySelector('#spin').after(orbit);
+}
 document.querySelector('#spin').onclick=e=>{spin=!spin;e.currentTarget.setAttribute('aria-pressed',String(spin));};
 document.querySelector('#gizmos').onclick=e=>{
   gizmo.visible=!gizmo.visible; e.currentTarget.setAttribute('aria-pressed',String(gizmo.visible));
@@ -230,7 +245,13 @@ let frames=0, fpsTime=0, fps=0;
 renderer.setAnimationLoop(()=>{
   const dt = Math.min(clock.getDelta(), .05);
   state.time += dt;
-  if (spin && !dragging) spherical.theta += dt*.35;
+  if(dragging)inspect=null;
+  if(inspect){
+    const t=Math.min(1,(performance.now()-inspect.start)/3200);
+    spherical.theta=inspect.theta+Math.PI*2*t*t*(3-2*t);
+    spherical.phi=inspect.phi-.22*Math.sin(Math.PI*t);
+    if(t===1)inspect=null;
+  }else if (spin && !dragging) spherical.theta += dt*.35;
   if (melee.has(current)) vm.meleeStrike(state.time - state.strike * .34);
   vm.poseReload(state.reload, 0, state.kick, state.time, state.cycle, 0, state.spin);
   camera.position.setFromSpherical(spherical).add(target);

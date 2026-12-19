@@ -69,9 +69,9 @@ function paintPlaque(ctx, width, height) {
 export async function createDockMaterials(renderer, tier) {
   const hd = tier === 'HIGH' || tier === 'ULTRA';
   const loader = new THREE.TextureLoader();
-  async function surface(name, repeatX, repeatY) {
+  async function surface(name, repeatX, repeatY, scan=false) {
     const [map, normalMap, roughnessMap] = await Promise.all(['diff','nor_gl','rough'].map(async kind => {
-      const tex = await loader.loadAsync('/materials/' + name + '-' + kind + (hd ? '-2k.jpg' : '.jpg'));
+      const tex = await loader.loadAsync('/materials/' + name + '-' + kind + (scan ? '.webp' : hd ? '-2k.jpg' : '.jpg'));
       tex.colorSpace = kind === 'diff' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(repeatX, repeatY);
@@ -80,8 +80,10 @@ export async function createDockMaterials(renderer, tier) {
     }));
     return {map, normalMap, roughnessMap};
   }
-  const [paving, concrete, sheet, castMap, castNormal] = await Promise.all([
+  const [paving, concrete, sheet, timber, brick, tread, asphalt, castMap, castNormal] = await Promise.all([
     surface('floor',16,14), surface('wall',2,1), surface('metal',2,1),
+    surface('timber',1,1,true), surface('masonry',1,1,true),
+    surface('rubber',2,1,true), surface('asphalt',1,1,true),
     loader.loadAsync('/materials/cast-concrete.webp'), loader.loadAsync('/materials/cast-concrete-normal.webp'),
   ]);
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -163,24 +165,13 @@ export async function createDockMaterials(renderer, tier) {
   const galvanized = new THREE.MeshStandardMaterial({...sheet, roughness:.91, metalness:.53});
   galvanized.normalScale.set(.66,.66);
 
-  const rubber = await material(256, 256, (u, v, grit) => {
-    const grain = fbm(u * 35, v * 51);
-    const shade = 0.063 + grain * 0.073 + grit * 0.021;
-    return [shade * 0.95, shade, shade * 1.035, 0.76 + 0.18 * grain, 0.37 + 0.50 * grain];
-  }, { repeat: [2, 1], bumpScale: 0.008 });
-
-  const wood = await material(hd ? 1024 : 512, hd ? 384 : 192, (u, v, grit) => {
-    const bend = fbm(u * 4, v * 10);
-    const grain = fbm(u * 6, v * 160 + bend * 14);
-    const ring = 0.5 + 0.5 * Math.sin(v * 186 + bend * 14);
-    const knot = unit(1 - Math.hypot((u - 0.64) * 10, (v - 0.38) * 4));
-    const shade = 0.37 + 0.22 * grain + 0.08 * ring - 0.24 * unit((grain - 0.5) * 2 + knot * 0.6)
-      + (grit - 0.5) * 0.06;
-    return [shade, shade * 0.73, shade * 0.49, 0.63 + 0.29 * grain, 0.21 + 0.65 * grain];
-  }, { bumpScale: 0.009 });
-
+  const rubber = new THREE.MeshStandardMaterial({...tread,roughness:.97});
+  rubber.normalScale.set(.46,.46);
+  const masonry = new THREE.MeshStandardMaterial({...brick,color:0xc7c6b9,roughness:.96});
+  const wood = new THREE.MeshStandardMaterial({...timber,color:0xf1d5b0,roughness:.93});
+  wood.normalScale.set(.64,.64);
   // Mirror at seams and shift all three maps together per plank.
-  for (const map of [wood.map,wood.bumpMap,wood.roughnessMap]) {
+  for (const map of [wood.map,wood.normalMap,wood.roughnessMap]) {
     map.wrapS=map.wrapT=THREE.MirroredRepeatWrapping;
   }
   wood.onBeforeCompile=shader=>{
@@ -189,8 +180,11 @@ export async function createDockMaterials(renderer, tier) {
       #ifdef USE_INSTANCING
         vec3 pivot=instanceMatrix[3].xyz;
         vec2 grainShift=fract(pivot.xz*vec2(.74,2.76)+pivot.y*4.82);
-        vMapUv=uv*vec2(.84,.61)+grainShift;
-        vBumpMapUv=vMapUv;
+        vec2 span=vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));
+        if(abs(normal.x)>.5)span.x=length(instanceMatrix[2].xyz);
+        if(abs(normal.y)>.5)span.y=length(instanceMatrix[2].xyz);
+        vMapUv=uv.yx*span.yx/1.42+grainShift;
+        vNormalMapUv=vMapUv;
         vRoughnessMapUv=vMapUv;
       #endif
     `);
@@ -206,7 +200,7 @@ export async function createDockMaterials(renderer, tier) {
   }, { bumpScale: 0.003, metalness: 1, paint: paintPlaque });
 
   return {
-    floor, wall, castConcrete, galvanized, rubber, wood, plaque,
+    floor, wall, castConcrete, galvanized, rubber, wood, plaque, masonry, asphalt,
     rustRed: await container([0.58, 0.26, 0.17], 'NORTH QUAY', 'NQDU 480317 6'),
     paintedBlue: await container([0.23, 0.39, 0.47], 'PORT SERVICE', 'NQSU 710284 3'),
   };
@@ -214,14 +208,16 @@ export async function createDockMaterials(renderer, tier) {
 
 // Sample the paving grain in metres so adjacent instances age differently.
 // Box faces use their physical span for consistent concrete texel density.
-export function weatherDock(materials, metals, storm, field) {
-  for (const mat of [...metals, materials.wall, materials.castConcrete, materials.rustRed, materials.paintedBlue]) {
-    const masonry = mat === materials.wall || mat === materials.castConcrete;
-    mat.customProgramCacheKey = () => 'quay-weather-' + masonry;
+export function weatherDock(materials, metals, weather, field) {
+  for (const mat of [...metals, materials.galvanized, materials.masonry, materials.wall, materials.castConcrete, materials.rustRed, materials.paintedBlue]) {
+    const masonry = mat === materials.masonry || mat === materials.wall || mat === materials.castConcrete;
+    const cladding=mat===materials.rustRed || mat===materials.paintedBlue;
+    const spanMetres=mat===materials.masonry?'1.5':'2.8';
+    mat.customProgramCacheKey = () => 'quay-weather-' + masonry + cladding + spanMetres;
     mat.onBeforeCompile = shader => {
       applyQuayLight(shader,field,'quayPos');
       shader.uniforms.quayGrain = {value: materials.floor.map};
-      shader.uniforms.rainFilm = {value: storm ? 1 : 0};
+      shader.uniforms.waterLevel=weather.water;
       shader.vertexShader = 'varying vec3 quayPos; varying vec2 edgeUV;\n' + shader.vertexShader.replace('#include <uv_vertex>', `
         #include <uv_vertex>
         mat4 basis = modelMatrix;
@@ -233,7 +229,7 @@ export function weatherDock(materials, metals, storm, field) {
         ${masonry ? `
           vec3 span = vec3(length(basis[0].xyz),length(basis[1].xyz),length(basis[2].xyz));
           vec2 size = vec2(abs(normal.x)>.5 ? span.z : span.x, abs(normal.y)>.5 ? span.z : span.y);
-          vMapUv = uv * size / 2.8 + basis[3].xz * .17;
+          vMapUv = uv * size / ${spanMetres} + basis[3].xz * .17;
           vNormalMapUv = vMapUv;
           #ifdef USE_ROUGHNESSMAP
             vRoughnessMapUv = vMapUv;
@@ -244,13 +240,16 @@ export function weatherDock(materials, metals, storm, field) {
         varying vec3 quayPos;
         varying vec2 edgeUV;
         uniform sampler2D quayGrain;
-        uniform float rainFilm;
+        uniform vec2 waterLevel;
       ` + shader.fragmentShader.replace('#include <map_fragment>', `
         #include <map_fragment>
         vec2 grainUV = quayPos.xz + vec2(.61,-.78)*quayPos.y;
         float fleck = texture2D(quayGrain,grainUV*.73).g;
         float runoff = texture2D(quayGrain,vec2(quayPos.x+quayPos.z,quayPos.y*.095)*.48).r;
+        float rainFilm = mix(waterLevel.x,waterLevel.y,.35)*(1.-indoor);
         float foot = 1.-smoothstep(.02,.18+runoff*.9,quayPos.y);
+        float patina=texture2D(quayGrain,grainUV*.041).r;
+        diffuseColor.rgb*=.89+.39*patina;
         float soil = clamp(.52 - fleck - runoff*.65,0.,.45);
         diffuseColor.rgb *= (1.09-soil*.77)*(1.-.42*foot-.12*rainFilm);
         vec2 rim=min(edgeUV,1.-edgeUV);
@@ -258,6 +257,14 @@ export function weatherDock(materials, metals, storm, field) {
         float drip=smoothstep(.26,.48,soil)*(.3+.7*foot);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.126,.049,.016),drip*.39);
         diffuseColor.rgb+=chips*.066;
+        ${cladding ? `
+          float weld=abs(fract(edgeUV.x*3.+.5)-.5);
+          float bead=(1.-smoothstep(.001,.004+fwidth(weld),weld))*(.45+fleck);
+          float loss=smoothstep(.39,.61,soil+.28*foot+.46*chips+.14*bead+.11*patina);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.051,.012)*(.56+fleck),loss);
+          diffuseColor.rgb+=.034*bead;
+          soil+=.35*loss;
+        ` : ''}
         diffuseColor.rgb+=vec3(.047,.041,.033)*foot*smoothstep(.24,.41,runoff);
       `).replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>

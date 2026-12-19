@@ -4,6 +4,7 @@ export const keybindActions = [
   { key: 'back', label: '后退', code: 'KeyS' },
   { key: 'left', label: '左移', code: 'KeyA' },
   { key: 'right', label: '右移', code: 'KeyD' },
+  { key: 'walk', label: '慢走', code: 'ShiftRight' },
   { key: 'sprint', label: '冲刺', code: 'ShiftLeft' },
   { key: 'crouch', label: '蹲下', code: 'KeyC' },
   { key: 'jump', label: '跳跃', code: 'Space' },

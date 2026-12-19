@@ -22,6 +22,7 @@ export function beginRound(m,size,random) {
   for (const a of m.actors) {
     a.stats.streak=0;
     a.routeDone=false;
+    a.feintUntil=null;
     a.roundScore=a.stats.score;
     a.roundKills=a.stats.kills;
   }
@@ -71,6 +72,11 @@ export function roundGoal(m,a) {
       const via=d.plan===1 && role===1 ? {x:0,z:-11}
         : d.plan===2 && role===2 ? other : null;
       if (via && distance(a,via)>3) return via;
+      if(via && d.plan===2 && !d.clutch[a.team] && !d.rotated){
+        // Draw attention to the opposite site, then rejoin the carrier.
+        a.feintUntil ??= m.time+2.2;
+        if(m.time<a.feintUntil)return a;
+      }
       a.routeDone=true;
     }
   }

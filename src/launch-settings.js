@@ -1,3 +1,4 @@
+import {areas} from './areas.js';
 import { battleTeamSizes, battleGoals, battleTimes } from './battle-rules.js';
 import { crosshairColors } from './game-settings.js';
 import { cheatDamageScales, cheatDefaults } from './cheat-mode.js';
@@ -9,7 +10,7 @@ const numeric = (min, max, step) => Array.from(
 
 const values = {
   battleType: ['tdm', 'hardpoint', 'demolition','control','survival','chapter'],
-  sector:['yard','depot'],
+  sector:Object.keys(areas),
   battleGoal: [...new Set(Object.values(battleGoals).flat().map((option) => option.value))],
   battleTime: battleTimes.map((option) => option.value),
   battleSize: battleTeamSizes.map(String),
@@ -18,7 +19,7 @@ const values = {
   format: ['casual','classic'],
   difficulty: ['normal', 'easy', 'hard','expert'],
   light: ['night', 'day', 'dusk'],
-  weather: ['clear', 'storm'],
+  weather: ['clear','overcast','storm','afterrain'],
   cheat: ['0', '1'],
   cheatNoDeath: ['0', '1'],
   cheatAmmo: ['0', '1'],
@@ -42,10 +43,12 @@ const values = {
   ssao: ['', '1', '0'],
   reflection: ['1', '0'],
   volume: ['0', '1'],
+  shafts:['1','0'],
   maxFps: numeric(0, 240, 30),
   fov: numeric(60, 110, 1),
   sensitivity: numeric(.2, 2, .05),
   adsSensitivity: numeric(.2, 1.2, .05),
+  bob: numeric(0,1,.05),
   stepVolume: numeric(0, 1, .05),
   masterVolume: numeric(0, 1, .05),
   crosshairScale: numeric(.6, 1.8, .1),
@@ -61,6 +64,7 @@ const defaults = {
   adsSensitivity: '0.7',
   masterVolume: '0.8',
   stepVolume: '0.35',
+  bob:'0.8',
   crosshairScale: '1',
   uiScale: '1',
   crosshair: 'white',

@@ -1,22 +1,26 @@
 import * as THREE from 'three';
 import { weaponLightLayer } from './world-scale.js';
 
-const basins = [[-.8,-1.9,3.3,2.65], [-2.8,-3.5,3.05,3.10], [2.25,-8.55,3.65,2.10], [0.7,-12.55,4.20,2.23],
-  [4.6,-0.7,2.35,1.40], [-6.5,-8.3,1.65,2.32], [-2.5,2.2,2.10,1.15], [13.0,-17.5,4.1,2.15], [-13.2,-27.3,3.1,2.45],
-  [-15.5,-8.4,3.7,1.65], [17.4,2.0,3.75,1.9]];
-
-export function isPuddle(x, z) {
-  const noise = 0.07 * Math.sin(x * 7.8 + z * 4.9) + 0.05 * Math.cos(z * 13.5 - x * 6.2)
-    + 0.023 * Math.sin(x * 20.3 + z * 19.4);
-  return basins.some(([cx, cz, w, h]) => Math.hypot((x-cx)/w, (z-cz)/h) + noise < 0.89);
-}
+import {basins} from './weather-state.js';
 
 export const directViewLayer = 3;
 
-export function createDockReflection(renderer, scene, ground, quality) {
+// Move the near plane onto the water. This keeps x/y projection unchanged
+// and lets the mirror reuse the HDR pass's programs without clip defines.
+export function clipMirror(camera, plane, corner) {
+  const {normal:n,constant:d}=plane;
+  corner.set(Math.sign(n.x),Math.sign(n.y),1,1).applyMatrix4(camera.projectionMatrixInverse);
+  const dot=n.x*corner.x+n.y*corner.y+n.z*corner.z+d*corner.w;
+  if(dot<=1e-6)return false;
+  const m=camera.projectionMatrix.elements, scale=2/dot;
+  m[2]=n.x*scale; m[6]=n.y*scale; m[10]=1+n.z*scale; m[14]=d*scale;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  return true;
+}
+
+export function createDockReflection(renderer, scene, ground, quality, weather) {
   const mirror = new THREE.PerspectiveCamera();
-  // Same light layers as the player and replay cameras: the only program variant the
-  // mirror needs then comes from its clipping plane, not from a different light count.
+  const corner=new THREE.Vector4(),viewPlane=new THREE.Plane();
   mirror.layers.enable(weaponLightLayer);
   const target = new THREE.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
@@ -37,7 +41,7 @@ export function createDockReflection(renderer, scene, ground, quality) {
   const lastRotation = new THREE.Quaternion();
   const cameraFrustum = new THREE.Frustum();
   const cameraProjection = new THREE.Matrix4();
-  const visibilityBounds = basins.map(([x, z, w, h]) => new THREE.Box3(
+  const visibilityBounds = [...basins,...weather.eaves.map(([x,,z])=>[x,z,.9,1])].map(([x, z, w, h]) => new THREE.Box3(
     new THREE.Vector3(x - w, height - .1, z - h),
     new THREE.Vector3(x + w, height + .1, z + h),
   ));
@@ -56,6 +60,9 @@ export function createDockReflection(renderer, scene, ground, quality) {
       dockMirror: { value: target.texture },
       dockProjection: { value: projection },
       dockTime: time,
+      dockWater:weather.water, precipitation:weather.rain,
+      repairColor:{value:weather.asphalt.map},repairNormal:{value:weather.asphalt.normalMap},
+      repairData:{value:weather.asphalt.roughnessMap},
       dockReflectionWeight: reflect,
     });
     shader.vertexShader = 'varying vec3 dockWorld;\n' + shader.vertexShader.replace(
@@ -66,7 +73,9 @@ export function createDockReflection(renderer, scene, ground, quality) {
       'varying vec3 dockWorld;',
       'uniform sampler2D dockMirror;',
       'uniform mat4 dockProjection;',
-      'uniform float dockTime, dockReflectionWeight;',
+      'uniform float dockTime, dockReflectionWeight, precipitation;',
+      'uniform vec2 dockWater;',
+      'uniform sampler2D repairColor,repairNormal,repairData;',
       'vec2 rainHash(vec2 cell){',
       '  return fract(sin(vec2(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3))))*43758.5453);',
       '}',
@@ -84,20 +93,22 @@ export function createDockReflection(renderer, scene, ground, quality) {
       '  }',
       '  return ripple;',
       '}',
-      'float quayBasin(vec2 p, vec2 center, vec2 size) {',
-      '  vec2 d = p - center;',
-      '  float edge = length(d / size) + 0.07 * sin(p.x * 7.8 + p.y * 4.9)',
-      '    + 0.05 * cos(p.y * 13.5 - p.x * 6.2) + 0.023 * sin(p.x * 20.3 + p.y * 19.4);',
-      '  return 1.0 - smoothstep(0.75, 1.03, edge);',
-      '}',
     ].join('\n') + '\n' + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', [
         '#include <map_fragment>',
         'vec2 p = dockWorld.xz;',
-        'float wet = 0.0;',
-        ...basins.map(([x,z,w,h]) => `wet = max(wet, quayBasin(p, vec2(${x.toFixed(2)}, ${z.toFixed(2)}), vec2(${w.toFixed(2)}, ${h.toFixed(2)})));`),
-        'float damp = smoothstep(0.0, 0.80, wet);',
+        'float film=mix(dockWater.x,dockWater.y,cover.g)*(1.-cover.a);',
+        'float retention=cover.b+film-1.17;',
+        'float wet=smoothstep(0.,.18,retention);',
+        'float damp=max(.27*film,wet);',
+        'vec2 roadUV=p/3.;',
+        'vec3 repair=texture2D(repairData,roadUV).rgb;',
+        'float boundary=abs(p.x+.14*sin(p.y*.6)-.35)-2.15;',
+        'float roadMask=(1.-smoothstep(-.05,.075,boundary+(repair.b-.5)*.43))*smoothstep(-23.,-22.8,p.y)*(1.-smoothstep(-2.2,-2.,p.y));',
+        'roadMask*=1.-cover.a;',
+        'diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(repairColor,roadUV).rgb*(.69+.31*repair.r),roadMask*.82);',
+        'diffuseColor.rgb*=.88+.33*texture2D(map,p*.049).g;',
         'float trackX = abs(abs(p.x + .13*p.y + .35*sin(p.y*.19)) - 1.12);',
         'float tread = (1.-smoothstep(.075,.13,trackX))*smoothstep(-.4,.3,sin(p.y*39.+p.x*21.));',
         'float oil = 1.-smoothstep(.3,1.1,length((p-vec2(2.5,-3.6))*vec2(1.3,.68))+.09*sin(8.*p.y));',
@@ -106,17 +117,19 @@ export function createDockReflection(renderer, scene, ground, quality) {
       ].join('\n'))
       .replace('#include <roughnessmap_fragment>', [
         '#include <roughnessmap_fragment>',
-        'roughnessFactor = mix(mix(roughnessFactor,.29,oil), .12+.06*(1.-wet), damp);',
+        'roughnessFactor = mix(mix(mix(roughnessFactor,repair.g,roadMask),.29,oil), .12+.06*(1.-wet), damp);',
       ].join('\n'))
       .replace('#include <normal_fragment_maps>', [
         '#include <normal_fragment_maps>',
-        'normal = normalize(mix(normal, nonPerturbedNormal, damp * 0.96));',
+        'vec3 aggregate=texture2D(repairNormal,roadUV).xyz*2.-1.;',
+        'normal=normalize(mix(normal,tbn*aggregate,roadMask*.68));',
+        'normal=normalize(mix(normal,nonPerturbedNormal,damp*.96));',
       ].join('\n'))
       .replace('#include <opaque_fragment>', [
         'if (wet > 0.0 && dockReflectionWeight > 0.0) {',
         '  vec4 projected = dockProjection * vec4(dockWorld, 1.0);',
         '  vec2 uvMirror = projected.xy / max(projected.w, 0.0001) * 0.5 + 0.5;',
-        '  uvMirror += rainRipples(p) * 0.0018;',
+        '  if(precipitation>.01)uvMirror+=rainRipples(p)*.0018*precipitation;',
         '  vec2 edge = min(uvMirror, 1.0 - uvMirror);',
         '  float valid = step(0.001, projected.w) * smoothstep(0.0, 0.025, min(edge.x, edge.y));',
         '  vec3 reflection = textureLod(dockMirror, clamp(uvMirror, 0.001, 0.999), mix(3.6, 1.65, wet)).rgb;',
@@ -144,6 +157,7 @@ export function createDockReflection(renderer, scene, ground, quality) {
   function render(camera, now, force = false, frameMs = 0) {
     time.value = now / 1000;
     if (!quality.reflection || quality.renderBlocked?.() || quality.renderDegraded?.() || renderer.getContext().isContextLost()) return;
+    if (!force && weather.water.value.y<.17) { status='dry'; reflect.value=0; return; }
     if (!force && frameMs > 0) {
       // The mirror is optional detail and must never be the draw that pushes a frame
       // past vsync. If the frame it lands on is already late, stretch the gap before
@@ -196,14 +210,16 @@ export function createDockReflection(renderer, scene, ground, quality) {
     mirror.projectionMatrix.copy(camera.projectionMatrix);
     mirror.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     mirror.updateMatrixWorld();
+    if(!clipMirror(mirror,viewPlane.copy(clip).applyMatrix4(mirror.matrixWorldInverse),corner)){
+      reflect.value=0;
+      return;
+    }
     projection.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse);
 
     const priorTarget = renderer.getRenderTarget();
-    const priorClip = renderer.clippingPlanes;
     const priorShadowUpdate = renderer.shadowMap.needsUpdate;
     const groundVisible = ground.visible;
     ground.visible = false;
-    renderer.clippingPlanes = [clip];
     renderer.shadowMap.needsUpdate = false;
     renderer.setRenderTarget(target);
     const restore = [];
@@ -213,20 +229,9 @@ export function createDockReflection(renderer, scene, ground, quality) {
     } finally {
       for (let i = 0; i < restore.length; i += 2) restore[i].visible = restore[i + 1];
       renderer.setRenderTarget(priorTarget);
-      renderer.clippingPlanes = priorClip;
       renderer.shadowMap.needsUpdate = priorShadowUpdate;
       ground.visible = groundVisible;
     }
-  }
-
-  // Create the reflection's program variants (clipped) while the loading bar is up.
-  // Otherwise the first time a new prop enters a puddle, the mirror links a program in
-  // the middle of a fight - measured at 1.3 s on the reference machine.
-  function compile(root = scene) {
-    const prior = renderer.clippingPlanes;
-    renderer.clippingPlanes = [clip];
-    try { return renderer.compileAsync(root, mirror, scene); }
-    finally { renderer.clippingPlanes = prior; }
   }
 
   // Roots that should not be rendered into the puddle mirror (battle actors, corpses).
@@ -236,7 +241,7 @@ export function createDockReflection(renderer, scene, ground, quality) {
   }
 
   return {
-    resize, render, compile, invalidate, setMirrorHidden,
+    resize, render, invalidate, setMirrorHidden,
     get status() { return status; },
     get enabled() { return !!quality.reflection; },
     // Turning the mirror off mid-match must clear the ground's reflection weight too,

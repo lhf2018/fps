@@ -41,6 +41,10 @@ export function createBattleMode({
   onSpawn,
   onNearMiss,
   onBotGrenade,
+  onTrace,
+  onFootstep,
+  groundHeight,
+  blocksSight,
   random,
   cheat = null,
 }) {
@@ -54,9 +58,7 @@ export function createBattleMode({
   let updateBeacons;
   const bodies = new THREE.Group();
   const fallen = new Map();
-  // Corpse rigs are heavy (each one clones the soldier's materials). Build them a
-  // couple at a time during the countdown so the first death of every actor does not
-  // pay for a model clone in the middle of a firefight.
+  // Pool corpse rigs by actor across spawns.
   let bodyWarm = 0;
   root.add(bodies);
   const dust = createFallDust(bodies);
@@ -80,7 +82,7 @@ export function createBattleMode({
   function releasePickup(pickup) {pickup.model.visible=false;root.remove(pickup.model);}
 
 
-  function dropSoldier(actor) {
+  function dropSoldier(actor,attacker) {
     let body=fallen.get(actor.id);
     if(!body){
       const model=makeSoldier(actor.weapon, actor.team);
@@ -92,15 +94,18 @@ export function createBattleMode({
     body.started=match.time;
     body.landed=false;
     body.side=actor.hitSide ?? 1;
-    body.variant=actor.id % 3;
+    body.variant=actor.hitZone==='leg'?1:actor.hitZone==='head'?2:actor.id % 3;
     body.heading=actor.model.root.rotation.y;
     body.turn=0;
-    // Near a wall, rotate the fall towards the first clear patch of deck.
-    for(const turn of [0,.65,-.65,1.3,-1.3,Math.PI]){
+    // Bias the fall away from the impact, then deflect along a nearby wall.
+    const direction=attacker?Math.atan2(attacker.x-actor.x,attacker.z-actor.z)-body.heading:0;
+    const bias=THREE.MathUtils.clamp(Math.atan2(Math.sin(direction),Math.cos(direction)),-.7,.7);
+    body.braced=true;
+    for(const turn of [bias,0,.65,-.65,1.3,-1.3,Math.PI]){
       const heading=body.heading+turn;
       if([.55,1.1,1.65].every(d=>isDockWalkable(obstacles,
         actor.x-Math.sin(heading)*d,actor.z-Math.cos(heading)*d))){
-        body.turn=turn;break;
+        body.turn=turn;body.braced=false;break;
       }
     }
     model.reset();
@@ -139,7 +144,7 @@ export function createBattleMode({
       if(age<.65){
         const fall=THREE.MathUtils.smoothstep(age,0,.58);
         model.root.rotation.y=heading+turn*fall;
-        model.fall(fall,side,body.variant);
+        model.fall(fall,side,body.variant,body.braced);
       }
     }
     dust.tick(match.time);
@@ -190,7 +195,7 @@ export function createBattleMode({
     const bob = 0.06 + Math.sin(match.time * 3.2) * 0.012;
     const player = match.actors[0];
     for (const pickup of pickups) {
-      pickup.model.position.y = bob;
+      pickup.model.position.y = bob+(groundHeight?.(pickup.x,pickup.z)??0);
       // A weapon the player drops stays inert until they step away, so the
       // same key or auto pickup cannot grab it again immediately.
       if (pickup.auto === false && player
@@ -234,7 +239,8 @@ export function createBattleMode({
     sight.direction.set(b.x - a.x, (b.y ?? 1.7) - 0.32 - sight.origin.y, b.z - a.z);
     const d = sight.direction.length();
     sight.direction.normalize();
-    return (staticHit(sight)?.distance ?? Infinity) >= d - 0.1;
+    const limit=Math.max(0,d-.1);
+    return !staticHit(sight,limit)&&!blocksSight?.(sight,limit);
   }
   // Player damage and no-death are resolved here in one place so every bullet,
   // melee swing and frag thrown by actor 0 obeys the same cheat settings while
@@ -264,18 +270,23 @@ export function createBattleMode({
     }
     if(type==='death'&&a.id)squadLine(match,'down',a);
     if (type === 'death') {
+      if(a.id===0 && b){
+        const losses=match.losses??=[];
+        losses.push([+a.x.toFixed(1),+a.z.toFixed(1),Math.round(Math.hypot(a.x-b.x,a.z-b.z))]);
+        if(losses.length>256)losses.shift();
+      }
       if(match.hardpoint&&match.hardpoint.control===b.team){
         const point=sectors[match.hardpoint.index];
         if(Math.hypot(b.x-point.x,b.z-point.z)<=radius)b.stats.defenses=(b.stats.defenses||0)+1;
       }
-      if (a.model) dropSoldier(a);
+      if (a.model) dropSoldier(a,b);
       if (a.id !== 0) dropWeapon(a.weapon, a.x, a.z);
-      deaths.push({ x: a.x, z: a.z, time: e.time });
+      deaths.push({ x: a.x, z: a.z, time: e.time, team:a.team });
       if (deaths.length > 24) deaths.shift();
-      if(match.highlightPending){replay.capture(match);match.highlight=replay.clip(5);match.highlightPending=false}
       const decisive = match.goal !== null && match.scores[b.team] >= match.goal;
+      if(match.highlightPending || a.id===0 || decisive)replay.capture(match);
+      if(match.highlightPending){match.highlight=replay.clip(5);match.highlightPending=false}
       if (a.id === 0 || decisive) {
-        replay.capture(match);
         if (decisive) finalClip = replay.clip(5.2);
         else {
           // 5.2 s of replay is ~300 frame objects and a few hundred thousand numbers.
@@ -299,6 +310,7 @@ export function createBattleMode({
       return false;
     }
     respawnActor(a, p, match.time, initial);
+    a.groundY=0;
     if (match.demolition) {
       equipRound(match,a);
       if (a.model) {
@@ -382,18 +394,19 @@ export function createBattleMode({
     replay.capture(match);
   }
   function markNoise(a, x, z, radius, duration = 1.8) {
+    if(match.time<a.noiseUntil && a.noiseRadius>radius && match.time-a.noiseTime<.45)return;
     a.noiseTime = match.time;
     a.noiseUntil = match.time + duration;
     a.noiseX = x;
     a.noiseZ = z;
     a.noiseRadius = radius;
   }
-  function beginShot(a) {
+  function beginShot(a,report=1) {
     a.protectedUntil = 0;
     a.lastShot = match.time;
     a.shotX = a.x;
     a.shotZ = a.z;
-    markNoise(a, a.x, a.z, a.weapon === 'shotgun' || a.weapon === 'doublebarrel' ? 52 : a.weapon === 'rpg' ? 64 : 44, 2.2);
+    markNoise(a, a.x, a.z, a.weapon === 'shotgun' || a.weapon === 'doublebarrel' ? 52 : a.weapon === 'rpg' ? 64 : 44*report, 2.2);
     a.stats.weapons[a.weapon].shots++;
     recordCombatEvent('shot', a);
   }
@@ -409,23 +422,26 @@ export function createBattleMode({
     }
     return target;
   }
+  const ear = new THREE.Vector3(), offset = new THREE.Vector3();
   function shootPellet(a,ray,max) {
     const target = traceActor(a,ray,max);
     const zone = impact.zone;
     const listener = match.actors[0];
+    if (target) max = impact.distance;
     if (listener?.alive && a !== listener && target !== listener) {
-      const point = new THREE.Vector3(listener.x, listener.y - .25, listener.z);
-      const along = point.clone().sub(ray.origin).dot(ray.direction);
+      const point = ear.set(listener.x, listener.y - .25, listener.z);
+      const along = offset.subVectors(point,ray.origin).dot(ray.direction);
       if (along > .5 && along < max) {
         const miss = ray.distanceToPoint(point);
         if (miss < 1.6 && match.time >= (listener.whizUntil ?? 0)) {
           listener.whizUntil = match.time + .11;
-          onNearMiss?.(listener.x - ray.origin.x, listener.z - ray.origin.z, 1 - miss / 1.6);
+          ray.at(along,offset).sub(point);
+          onNearMiss?.(offset.x,offset.z,1 - miss / 1.6);
         }
       }
     }
-    if (target) max = impact.distance;
     map.port?.shatter(ray,max);
+    onTrace?.(ray,max);
     replay.record({type:'ray',time:match.time,actor:a.id,weapon:a.weapon,
       value:[...ray.origin.toArray(),...ray.direction.toArray(),max]});
     if (
@@ -463,15 +479,17 @@ export function createBattleMode({
   }
   const world = {
     match,
+    groundHeight,
+    deaths,
     route,
     visible,
     random,
     shoot,
     footstep: (bot) => {
-      // 只维护 AI 听觉，不触发任何脚步声音频。
       markNoise(bot, bot.x, bot.z, bot.phase === 'engage' ? 8 : 13, 1.1);
+      onFootstep?.(bot);
     },
-    botGrenade: (bot, x, z) => onBotGrenade?.(bot, x, z),
+    botGrenade: (bot, x, z, kind) => onBotGrenade?.(bot, x, z, kind),
     coverPoints: map.covers.flatMap(({ bounds: b }) =>
       [b.min.z - 1, b.max.z + 1].map((z) => ({ x: (b.min.x + b.max.x) / 2, z })),
     ),

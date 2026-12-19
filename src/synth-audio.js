@@ -1,3 +1,5 @@
+import {voicePriority} from './handling.js';
+
 const pick = values => values[Math.floor(Math.random() * values.length)];
 const jitter = amount => (Math.random() * 2 - 1) * amount;
 
@@ -126,7 +128,8 @@ export class RangeAudio {
     this.rainFilter = null;
     this.musicTimer = 0;
     this.musicStep = 0;
-    this.stormTimer = 0;
+    this.nextWave=this.nextHorn=this.nextDrip=0;
+    this.coastPlaying=false;
     this.samples = new Map();
     this.voices = [];
     this.voiceLimit = 24;
@@ -453,12 +456,18 @@ export class RangeAudio {
     filter.frequency.value = 7900;
     gain.gain.value = .0001;
     source.connect(filter).connect(gain).connect(this.ambience);
+    // A new storm can begin during this voice's fade. Retire its own chain.
+    source.onended=()=>{
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
     source.start();
     gain.gain.setTargetAtTime(level, (this.renderAt ?? this.context.currentTime) + .03, .8);
     this.rainSource = source;
     this.rainGain = gain;
     this.rainFilter = filter;
-    this.scheduleStorm();
+
   }
 
   stopRain() {
@@ -468,7 +477,7 @@ export class RangeAudio {
     this.rainGain.gain.setTargetAtTime(.0001, now, .2);
     this.rainSource.stop(now + 1.1);
     this.rainSource = null;
-    clearTimeout(this.stormTimer);
+    this.rainFilter=this.rainGain=null;
   }
 
   thunder() {
@@ -481,14 +490,64 @@ export class RangeAudio {
     }
   }
 
-  scheduleStorm() {
-    if (!this.rainSource) return;
-    const delay = 12_000 + Math.random() * 17_000;
-    this.stormTimer = setTimeout(() => {
-      if (!this.rainSource) return;
-      this.thunder();
-      this.scheduleStorm();
-    }, delay);
+  async loadCoast(){
+    const clips=await Promise.all([1,2,3,4].map(async n=>{
+      const file=await fetch('/audio/wave'+n+'.flac');
+      if(!file.ok)throw Error('Wave sample '+n);
+      return this.context.decodeAudioData(await file.arrayBuffer());
+    }));
+    this.samples.set('coast',clips);
+  }
+
+  stopCoast(){
+    this.coastPlaying=false;
+    this.nextWave=this.nextHorn=this.nextDrip=0;
+    for(const slot of this.voices)if(slot.coastal && slot.source){
+      slot.source.stop();
+      slot.source.disconnect();
+      slot.source=null;
+    }
+  }
+
+  weather(state,inside,player){
+    const amount=state.rain.value, now=this.context.currentTime;
+    if(amount>.003){
+      if(!this.rainSource)this.startRain(.046*amount);
+      this.rainLevel=.046*amount;
+      this.shelterRain(inside);
+      this.rainGain.gain.setTargetAtTime(this.rainLevel*(inside?.42:1),now,.22);
+    }else this.stopRain();
+    if(!player || !this.samples.has('coast'))return;
+    const sea=Math.min(1,Math.max(.16,(player.z+42)/55));
+    const cutoff=inside?790:16300;
+    if(state.coastal!==false && !this.coastPlaying){
+      this.coastPlaying=true;
+      this.nextHorn=now+14;
+    }
+    if(inside!==this.room){
+      this.room=inside;
+      for(const slot of this.voices)if(slot.coastal && slot.source){
+        slot.filter.frequency.setTargetAtTime(cutoff,now,.18);
+      }
+    }
+    if(state.coastal!==false && now>=this.nextWave){
+      this.nextWave=now+2.75+Math.random()*1.6;
+      this.play('coast',(.24+state.wind.value*.17)*sea*(inside?.34:1),jitter(.48),.85+Math.random()*.17,false,now,{cutoff,gain:1,walls:Number(inside)});
+    }
+    if(state.coastal!==false && now>=this.nextHorn){
+      this.nextHorn=now+37+Math.random()*43;
+      this.play('harbor',inside?.075:.16,jitter(.62),.93+Math.random()*.13,false,now,{cutoff,gain:1,walls:Number(inside)});
+    }
+    if(amount>.08 && now>=this.nextDrip){
+      this.nextDrip=now+.21+Math.random()*.64;
+      let d2=Infinity,pan=0;
+      for(const [x,,z] of state.eaves){
+        const d=(player.x-x)**2+(player.z-z)**2;
+        if(d<d2){d2=d;pan=Math.tanh((x-player.x)*.36);}
+      }
+      if(inside)this.play('roof',amount*.21,jitter(.55),.75+.5*Math.random());
+      if(d2<24)this.play('drip',amount*.34/(1+d2*.23),pan,.8+Math.random()*.4);
+    }
   }
 
   startMusic() {
@@ -611,19 +670,21 @@ export class RangeAudio {
   }
 
   async warmup(battle = false, preloaded) {
-    const results = await Promise.allSettled([this.loadGunshots(preloaded), this.cacheEffects(), battle && this.loadBattleAudio()]);
+    const results = await Promise.allSettled([this.loadGunshots(preloaded), this.cacheEffects(), this.loadCoast(), battle && this.loadBattleAudio()]);
     this.decodeError = results.find(result => result.status === 'rejected')?.reason?.message ?? null;
   }
 
   async cacheEffects() {
     if (!globalThis.OfflineAudioContext) return;
     const bank = [
+      ['land',.35],['jump',.18],['fabric',.15],['sole',.12],['roof',.28],['drip',.2],['harbor',2.5],
       ['impact-wood',.23], ['impact-concrete',.25], ['shot-mechanism',.10], ['shot-thump',.14],
       ['reload-out', .4], ['reload-in', .4],
       ['reload-bolt', .5], ['weapon-stow', .25], ['weapon-ready', .3], ['drone-break', .65], ['enemy-rifle', .45], ['casing', .45], ['step-concrete', .35], ['step-metal', .35], ['step-wood', .35], ['step-concrete-wet', .35],
       ['step-water', .35], ['whiz', .45], ['ricochet', .5], ['grenade-blast', .9], ['smoke-hiss', .7], ['grenade-bounce', .25], ['hit-confirm', .14], ['kill-confirm', .30], ['battle-hit', .16], ['battle-kill', .30],
       ['kill-normal', .35], ['kill-head', .42], ['kill-multikill', .62], ['kill-quad', .8], ['kill-grenade', .9], ['scope-zoom', .24],
     ];
+    for(const item of bank.slice())if(item[0].startsWith('step-')||['roof','fabric','drip','land','jump'].includes(item[0]))bank.push(item,item);
     const offsets = [];
     let duration = 0;
     for (const [, length] of bank) {
@@ -651,12 +712,14 @@ export class RangeAudio {
       for (let channel = 0; channel < 2; channel++) {
         sample.copyToChannel(rendered.getChannelData(channel).subarray(start, start + frames), channel);
       }
-      this.samples.set(id, [sample]);
+      const variations=this.samples.get(id)??[];
+      variations.push(sample);
+      this.samples.set(id,variations);
     }
   }
 
   diagnostics() {
-    return {version:this.version,samples:[...this.samples.keys()],activeVoices:this.voices.filter(s=>s.source).length,
+    return {rainActive:!!this.rainSource,coastActive:this.coastPlaying,version:this.version,samples:[...this.samples.keys()],activeVoices:this.voices.filter(s=>s.source).length,
       capacity:this.voiceLimit, gain:this.master.gain.value, error:this.decodeError,lastRecording:this.lastRecording,lastShot:this.lastShot,lastSpatial:this.lastSpatial ?? null};
   }
 
@@ -667,7 +730,7 @@ export class RangeAudio {
     if (dry) this.duckAmbience(when);
     if (id.startsWith('foley-') && !this.samples.has(id)) {
       id = id.slice(6);
-      if (['jump','land','hurt','ui-tab','aim-in'].includes(id)) return;
+      if (['hurt','ui-tab','aim-in'].includes(id)) return;
       id = ({'shotgun-in':'reload-in','shotgun-pump':'reload-bolt','far-carbine':'enemy-rifle','far-shotgun':'enemy-rifle'})[id] ?? id;
     }
     if (!this.samples.has(id)) id = ({
@@ -676,8 +739,7 @@ export class RangeAudio {
     })[id] ?? id;
     const sample = this.samples.get(id);
     if (sample) {
-      const priority = dry ? 4 : /^(shot-|frontline-kill)/.test(id) ? 3
-        : /near-|far-|hurt/.test(id) ? 2 : 1;
+      const priority = voicePriority(id,dry);
       let slot = this.voices.find(item => !item.source);
       if (!slot && this.voices.length < this.voiceLimit) {
         // Every recorded voice gets its own low-pass so occlusion can darken one
@@ -700,6 +762,7 @@ export class RangeAudio {
       }
       const voice = this.context.createBufferSource();
       slot.source = voice;
+      slot.coastal=id==='coast'||id==='harbor'||id==='roof'||id==='drip';
       slot.priority = priority;
       slot.start = this.context.currentTime;
       slot.pan.pan.value = Math.max(-1,Math.min(1,pan));
@@ -736,7 +799,7 @@ export class RangeAudio {
         // At the carbine's cyclic rate ten full reports would overlap. Fade the
         // previous one once the new attack is in, like a real automatic burst.
         const previous = this.lastPlayerVoice;
-        if (previous && previous.slot !== slot && previous.voice !== voice) {
+        if (previous && previous.slot !== slot && previous.slot.source===previous.voice) {
           const fadeAt = when + .055;
           previous.slot.volume.gain.setTargetAtTime(.0001, fadeAt, .035);
           try { previous.voice.stop(fadeAt + .16); } catch { /* already ended */ }
@@ -878,6 +941,27 @@ export class RangeAudio {
       case 'reload-in': this.reloadStep(1); break;
       case 'reload-bolt': this.reloadStep(2); break;
       case 'casing': this.casing(); break;
+      case 'harbor':
+        this.oscillator(118,115,2.25,.23,'sine');
+        this.oscillator(174,171,1.84,.11,'sine');
+        this.filteredNoise(2.1,.043,440,155);
+        break;
+      case 'jump':
+        this.filteredNoise(.09,.14*gain,1250,180,now);
+        this.filteredNoise(.08,.06*gain,3200,740,now+.036);
+        break;
+      case 'land':
+        this.oscillator(98+jitter(9),45,.12,.26*gain,'sine',now);
+        this.filteredNoise(.15,.31*gain,640+Math.random()*140,78,now);
+        this.filteredNoise(.17,.12*gain,2200,350,now+.047);
+        break;
+      case 'fabric': this.filteredNoise(.12,.075,3100+Math.random()*950,540);break;
+      case 'sole': this.filteredNoise(.09,.14,4100,1800);break;
+      case 'drip': this.oscillator(640+Math.random()*120,1580,.087,.045,'sine');break;
+      case 'roof':
+        this.oscillator(315+Math.random()*145,143,.15,.043,'triangle');
+        this.filteredNoise(.18,.067,1870,390);
+        break;
       case 'step-concrete': this.footstep('concrete'); break;
       case 'step-concrete-wet': this.footstep('concrete-wet'); break;
       case 'step-metal': this.footstep('metal'); break;

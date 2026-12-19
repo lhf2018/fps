@@ -1,0 +1,185 @@
+{
+  "observations": [
+    {
+      "loadMs": 102246
+    },
+    {
+      "name": "hardpoint",
+      "steps": 3,
+      "side": -1,
+      "phase": 9.821443699859007,
+      "wet": 0,
+      "body": false,
+      "shadow": true,
+      "prints": 0,
+      "stop": 0.000015435435379176173,
+      "sheltered": false,
+      "weather": "clear",
+      "precipitation": 0,
+      "water": 0,
+      "exposure": 1.06,
+      "rainActive": false,
+      "coast": true,
+      "error": null,
+      "shaders": 275,
+      "position": [
+        0,
+        1.7,
+        -5.453333333333336
+      ],
+      "state": "playing",
+      "grounded": true,
+      "hall": "concrete",
+      "office": "concrete",
+      "road": "concrete"
+    },
+    {
+      "mode": "training",
+      "wallMs": 77,
+      "shaders": 278
+    },
+    {
+      "mode": "mission",
+      "wallMs": 64,
+      "shaders": 278
+    },
+    {
+      "mode": "battle",
+      "wallMs": 315,
+      "shaders": 278
+    },
+    {
+      "mode": "mission",
+      "wallMs": 83,
+      "shaders": 278
+    },
+    {
+      "mode": "training",
+      "wallMs": 129,
+      "shaders": 278
+    },
+    {
+      "name": "jump",
+      "steps": 0,
+      "side": 1,
+      "phase": 1.5707963267948966,
+      "wet": 0,
+      "body": false,
+      "shadow": false,
+      "prints": 0,
+      "stop": 0,
+      "sheltered": false,
+      "weather": "clear",
+      "precipitation": 0,
+      "water": 0,
+      "exposure": 1.06,
+      "rainActive": false,
+      "coast": true,
+      "error": null,
+      "shaders": 278,
+      "position": [
+        0,
+        2.42,
+        2.299999999999998
+      ],
+      "state": "playing",
+      "grounded": false,
+      "hall": "concrete",
+      "office": "concrete",
+      "road": "concrete"
+    },
+    {
+      "name": "covered",
+      "steps": 0,
+      "side": 1,
+      "phase": 1.5707963267948966,
+      "wet": 0,
+      "body": false,
+      "shadow": false,
+      "prints": 0,
+      "stop": 0,
+      "sheltered": true,
+      "weather": "storm",
+      "precipitation": 1,
+      "water": 1,
+      "exposure": 1.2864021224821538,
+      "rain": 981.3853759765625,
+      "rainActive": true,
+      "coast": true,
+      "error": null,
+      "shaders": 278,
+      "position": [
+        -20,
+        1.7,
+        -36
+      ],
+      "state": "playing",
+      "grounded": true,
+      "hall": "concrete",
+      "office": "concrete",
+      "road": "water"
+    },
+    {
+      "name": "office",
+      "steps": 0,
+      "side": 1,
+      "phase": 1.5707963267948966,
+      "wet": 0,
+      "body": false,
+      "shadow": false,
+      "prints": 0,
+      "stop": 0,
+      "sheltered": true,
+      "weather": "storm",
+      "precipitation": 1,
+      "water": 1,
+      "exposure": 1.3006954517394766,
+      "rain": 960.3357543945312,
+      "rainActive": true,
+      "coast": true,
+      "error": null,
+      "shaders": 278,
+      "position": [
+        23,
+        1.7,
+        -4
+      ],
+      "state": "playing",
+      "grounded": true,
+      "hall": "concrete",
+      "office": "concrete",
+      "road": "water"
+    },
+    {
+      "name": "drying",
+      "steps": 0,
+      "side": 1,
+      "phase": 1.5707963267948966,
+      "wet": 0,
+      "body": false,
+      "shadow": true,
+      "prints": 0,
+      "stop": 0,
+      "sheltered": false,
+      "weather": "afterrain",
+      "precipitation": 0,
+      "water": 0.9711561182509832,
+      "exposure": 1.0712154385707315,
+      "rainActive": false,
+      "coast": true,
+      "error": null,
+      "shaders": 278,
+      "position": [
+        0,
+        1.7,
+        3
+      ],
+      "state": "playing",
+      "grounded": true,
+      "hall": "concrete",
+      "office": "concrete",
+      "road": "water"
+    }
+  ],
+  "errors": []
+}

@@ -7,10 +7,11 @@ import {sites, spectator, objective as nearby, orders} from './demolition.js';
 import {sectors,radius,rotationSeconds} from './hardpoint.js';
 import { dockBounds } from './dock-scene.js';
 import {callSign} from './call-signs.js';
+import {ratingChange,rankName} from './career-review.js';
 import { weapons, shotSound, primaryWeapons } from './weapons.js';
 import { saveLastReplay, readLastReplay } from './battle-archive.js';
 import { validReplay } from './battle-replay.js';
-import { saveBattleRecord } from './local-records.js';
+import { saveBattleRecord,career } from './local-records.js';
 import {createKillFeedback} from './kill-feedback.js';
 
 const clock = (t) => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
@@ -267,6 +268,8 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
     calloutTimer = setTimeout(() => { callout.hidden = true; }, 2400);
   }
   function updateRadar(b) {
+    radar.hidden=b.match.challenge==='blind';
+    if(radar.hidden)return;
     const p = (b.match.demolition && spectator(b.match)) || b.player, t = b.match.time;
     const recon = b.match.reconUntil[p.team] > t;
 
@@ -1003,7 +1006,10 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
         const tile=document.createElement('div'),label=document.createElement('small'),number=document.createElement('b');
         label.textContent=name;number.textContent=value;tile.append(label,number);metrics.append(tile);
       }
-      saveBattleRecord({
+      const prior=career().rating||0;
+      const ratingDelta=m.ranked?Math.max(-prior,ratingChange(m.result,m.difficulty)):0;
+      const saved=saveBattleRecord({
+        area:m.area,losses:m.losses??[],ratingDelta,weekly:m.weekly,
         ...p,
         version: 1,
         at: Date.now(),
@@ -1017,6 +1023,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
         scores: { ...m.scores },
         rank,
       });
+      if(saved && m.ranked)report.querySelector('p').append('　'+rankName(prior+ratingDelta)+' '+(prior+ratingDelta)+' 分（'+(ratingDelta>0?'+':'')+ratingDelta+'）');
       finalClip = b.finalClip;
       finalButton.hidden = !finalClip;
       recent = b.replay.clip(60);

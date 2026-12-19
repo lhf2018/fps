@@ -6,7 +6,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 export function createDockDetailAtlas(renderer,isDay) {
   const canvas=document.createElement('canvas');canvas.width=canvas.height=2048;
   const ctx=canvas.getContext('2d'),tile=512,geometries=[];
-  const tiles={shutter:0,window:1,door:2,vent:3,terminal:4,bay:5,power:6,notice:7,brick:8,cargo:9,coils:10,office:11,service:12,rating:13,warning:14,display:15};
+  const tiles={shutter:0,window:1,door:2,vent:3,terminal:4,bay:5,power:6,notice:7,inspection:8,cargo:9,coils:10,office:11,service:12,rating:13,warning:14,display:15};
   function text(value,x,y,size=30,color='#d5d3bb') {ctx.fillStyle=color;ctx.font=`bold ${size}px sans-serif`;ctx.fillText(value,x,y);}
   function stripes(x,y,w,h) {
     ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle='#c5a24c';ctx.fillRect(x,y,w,h);
@@ -83,9 +83,17 @@ export function createDockDetailAtlas(renderer,isDay) {
     } else if(kind==='notice') {
       ctx.fillStyle='#d1c9ab';ctx.fillRect(0,0,512,512);stripes(0,0,512,45);text('SAFETY FIRST',48,133,46,'#26383a');
       for(const [i,label] of ['HARD HAT AREA','NO SMOKING','REPORT TO OFFICE','EMERGENCY / 112'].entries()){text(label,35,217+i*69,27,'#334548');}
-    } else if(kind==='brick') {
-      ctx.fillStyle='#3a4843';ctx.fillRect(0,0,512,512);
-      for(let y=0;y<512;y+=32)for(let x=-64;x<512;x+=128){ctx.fillStyle=((x+y)%96===0)?'#7c7865':'#696d5d';ctx.fillRect(x+(y%64?64:0)+2,y+2,124,28);}
+    } else if(kind==='inspection') {
+      ctx.fillStyle='#d0c7a8';ctx.fillRect(0,0,512,512);
+      ctx.fillStyle='#385452';ctx.fillRect(0,0,512,88);
+      text('SERVICE RECORD',30,60,45);
+      text('QUAY 04    /    PUMP 17',32,138,28,'#384343');
+      for(let i=0;i<6;i++){
+        ctx.fillStyle='#64716c';ctx.fillRect(23,158+i*54,460,2);
+        text('2026-'+String(2*i+1).padStart(2,'0')+'-09    Q-'+(54+i*3),29,197+i*54,23,'#303b39');
+        text('PASS',378,197+i*54,25,'#8a3921');
+      }
+      border();
     } else if(kind==='cargo') {
       ctx.fillStyle='#c6c1a8';ctx.fillRect(0,0,512,512);text('NQ 0481',35,114,57,'#283a3b');text('HANDLE WITH CARE',35,200,28,'#283a3b');text('THIS SIDE UP',35,269,31,'#283a3b');
       ctx.fillStyle='#283a3b';for(let x=35;x<480;x+=9)ctx.fillRect(x,333,2+(x%5),119);
@@ -113,7 +121,11 @@ export function createDockDetailAtlas(renderer,isDay) {
         float glassMask=step(3.,tileUV.y)*step(1.,tileUV.x)*(1.-step(2.,tileUV.x))
           *smoothstep(.043,.095,diffuseColor.g);
         float shutterMask=step(3.,tileUV.y)*(1.-step(1.,tileUV.x));
-        roughnessFactor=mix(roughnessFactor-.32*shutterMask,.16,glassMask);
+        vec2 pane=fract(tileUV*vec2(4.,2.));
+        float salt=.5+.5*sin(pane.x*63.+roomId+sin(pane.x*138.+pane.y));
+        float grime=(.1+.55*salt)*(1.-smoothstep(.01,.38,pane.y));
+        roughnessFactor=mix(roughnessFactor-.32*shutterMask,.13+.35*grime,glassMask);
+        diffuseColor.rgb+=vec3(.049,.042,.035)*glassMask*grime;
         float occupied=step(.48,fract(sin(roomId+floor(tileUV.x*4.)*13.73)*412.3));
         totalEmissiveRadiance+=vec3(1.,.69,.38)*nightShift*occupied*glassMask*.38;
       `);

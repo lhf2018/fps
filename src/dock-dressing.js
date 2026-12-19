@@ -6,7 +6,13 @@ import {createDockDetailAtlas} from './dock-detail-atlas.js';
 export function dressDock({renderer,isDay,scene, box, tube, group, block, materials, steel, blueFrame, hardware, rubber, warning, cyan, buildings, containerDoors, fixtures}) {
   const {wall, castConcrete, galvanized, wood} = materials;
   const details=createDockDetailAtlas(renderer,isDay);
-  const panel=(root,kind,x,y,z,w,h,angle=0)=>details.panel(root,kind,x,y,z,w,h,angle);
+  function panel(root,kind,x,y,z,w,h,angle=0){
+    if(kind==='brick'){
+      box(root,materials.masonry,x,y,z,w,h,.018).rotation.y=angle;
+      return;
+    }
+    details.panel(root,kind,x,y,z,w,h,angle);
+  }
   // Register individual solids after their parent transforms are set.
   // Group-wide bounds would also fill the open space below each canopy.
   function solidBox(...args) {
@@ -271,6 +277,13 @@ export function dressDock({renderer,isDay,scene, box, tube, group, block, materi
     const x=length/2+.111;
     panel(root,'rating',x,1.84,-1.735,.425,.56,Math.PI/2);
     panel(root,'warning',x,.59,-.58,.36,.33,Math.PI/2);
+  }
+  panel(pumps,'inspection',-.62,.98,2.06,.34,.42);
+  // Downpipes sit against the corner posts and feed the eave basins.
+  for(const [x,z,h] of [[-14.94,-33.59,5.78],[-25.06,-33.59,5.78],[20,-.24,5.92],[26,-.24,5.92]]){
+    tube(scene,galvanized,x,h*.5+.07,z,.064,h-.14);
+    for(const y of [.27,h*.49,h-.18])tube(scene,hardware,x,y,z,.081,.071);
+    tube(scene,galvanized,x,.14,z+.069,.064,.21).rotation.x=-1.04;
   }
   buildInteriors({group,box,block,materials,steel,blueFrame,hardware,warning,cyan,panel,fixtures});
   details.finish(scene);

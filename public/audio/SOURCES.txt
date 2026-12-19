@@ -45,3 +45,12 @@ File: Outdoors/Commercial/Loading Docks/Flat Loading Dock.wav, supplied via
 Riposte: Frontline assets/sfx/armes/ir_out.mp3.
 Edits: 1.8 s, high-pass 80 Hz, stereo, peak -1 dBFS, 0.5 s fade.
 License: MIT, Copyright (c) 2022 Conner.
+
+wave1.flac to wave4.flac (unchanged FLAC, renamed locally).
+Alkai beach field recordings by jasinski, edited/submitted by qubodup, CC0 1.0.
+https://opengameart.org/content/beach-ocean-waves
+https://freesound.org/s/18363/
+Source names wave_01_cc0-18363__jasinski__alkaibeach.flac through
+wave_04_cc0-18363__jasinski__alkaibeach.flac.
+The harbor horn, rain on sheet metal, drips and clothing rustle are original
+synthesized effects rendered into the existing offline sound bank.

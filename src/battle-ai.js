@@ -18,7 +18,7 @@ export function resetBot(bot, time, random) {
     nextFire: time + 0.5 + random(),
     noiseTime: -Infinity, noiseUntil: 0, noiseRadius: 0,
     target: null,
-    memory: null, lastSeen: -Infinity, strafeSide: bot.id%2 ? 1 : -1,
+    memory: null, lastSeen: -Infinity, teamKnownAt:-Infinity, strafeSide: bot.id%2 ? 1 : -1,
     readyWeight: 0, readyVelocity: 0, movingWeight: 0, turnGoal: bot.yaw, travelX:0, travelZ:1, cycleLength:1.28, nextPose:0,
     reloadEnds: 0, reloadProgress: 0, burst: 0,
     grenades: 1, grenadeReady: time + 7 + random() * 8,
@@ -66,23 +66,24 @@ export function tickBot(bot, world, dt) {
     bot.nextPlan = t + (.32 + random() * .24)*Math.sqrt(world.reaction||1);
     let best = Infinity,
       enemy = null,
-      sight = false;
+      sight = false, report=null;
     for (const a of match.actors) {
       if (!a.alive || a.team === bot.team) continue;
       const d = Math.hypot(a.x - bot.x, a.z - bot.z);
       const seen = canSee(bot, a);
       const heard = !seen && hear(bot, a);
-      const shared = !seen && !heard && match.actors.some(ally =>
+      const shared = !seen && !heard && match.actors.find(ally =>
         ally !== bot && ally.alive && ally.team === bot.team && ally.target === a
-        && ally.personallyVisible && t - ally.lastSeen < 1.4
-        && Math.hypot(ally.x - a.x, ally.z - a.z) < 30);
+        && ally.personallyVisible && t - ally.lastSeen < 1.4 && ally.memory);
       if (!seen && !heard && !shared && !(match.reconUntil?.[bot.team] > t)) continue;
       const alliesOnTarget=match.actors.reduce((n,ally)=>n+Number(ally!==bot && ally.alive && ally.team===bot.team && ally.target===a),0);
-      const cost = (seen ? 0 : heard ? 18 : shared ? 26 : 40) + d + Math.min(3,alliesOnTarget)*1.65 - (bot.target===a?3:0);
+      const point=heard?{x:a.noiseX??a.x,z:a.noiseZ??a.z}:shared?shared.memory:a;
+      const cost = (seen ? 0 : heard ? 18 : shared ? 26 : 40) + (seen?d:Math.hypot(bot.x-point.x,bot.z-point.z)) + Math.min(3,alliesOnTarget)*1.65 - (bot.target===a?3:0);
       if (cost < best) {
         best = cost;
         enemy = a;
         sight = seen;
+        report=point;
       }
     }
     if (bot.target !== enemy)
@@ -95,8 +96,7 @@ export function tickBot(bot, world, dt) {
     if(enemy){
       const heard = !sight && hear(bot, enemy);
       const precision = sight ? 0 : heard ? 2.4 : 1.8;
-      const mx = heard ? (enemy.noiseX ?? enemy.x) : enemy.x;
-      const mz = heard ? (enemy.noiseZ ?? enemy.z) : enemy.z;
+      const mx = report.x, mz = report.z;
       bot.memory={x:mx,z:mz};
       bot.observations.push({source:sight?'vision':heard?'sound':'recon',time:t,precision,x:mx,z:mz});
       if(bot.observations.length>12)bot.observations.shift();
@@ -117,7 +117,7 @@ export function tickBot(bot, world, dt) {
       : bot.weapon === 'lmg' ? 26 : 23;
     if (!enemy) {
       bot.phase = 'patrol';
-      if(bot.memory && t-bot.lastSeen<3.2){
+      if(bot.memory && t-bot.teamKnownAt<3.2){
         bot.phase='seek';
         goal=bot.memory;
       } else if (!match.hardpoint || bot.duty==='patrol') goal=patrolGoal(bot,world);
@@ -129,7 +129,8 @@ export function tickBot(bot, world, dt) {
         const d = Math.hypot(p.x - bot.x, p.z - bot.z);
         if(!open(bot,p.x,p.z))continue;
         const occupied=match.actors.some(ally=>ally!==bot && ally.team===bot.team && ally.alive && ally.cover===p);
-        const score = -d + (visible(p, enemy) ? 0 : 22) - (occupied ? 14 : 0);
+        const score = -d + (visible(p, bot.memory) ? 0 : 22) - (occupied ? 14 : 0)
+          + (bot.hp<35 ? Math.min(14,Math.hypot(p.x-bot.memory.x,p.z-bot.memory.z))*.7 : 0);
         if (score > safest) {
           safest = score;
           goal = bot.cover = p;
@@ -150,9 +151,11 @@ export function tickBot(bot, world, dt) {
       }
     }
     else {
-      bot.phase = bot.id % 3 && Math.abs(enemy.z-bot.z)>10 ? 'flank' : 'seek';
+      const covered=match.actors.some(a=>a!==bot && a.team===bot.team && a.alive &&
+        a.target===enemy && a.personallyVisible && a.phase==='engage');
+      bot.phase = (bot.role==='flank' || (covered && bot.style==='explorer')) && Math.abs(bot.memory.z-bot.z)>8 ? 'flank' : 'seek';
       goal =
-        bot.phase === 'flank' && Math.abs(bot.z - enemy.z) > 8
+        bot.phase === 'flank'
           ? { x: lane, z: bot.memory.z + (bot.team === 'blue' ? 4 : -4) }
           : bot.memory;
     }
@@ -168,6 +171,10 @@ export function tickBot(bot, world, dt) {
       goal=roundGoal(match,bot);
     }
     if (bot.detour && match.demolition?.action?.id!==bot.id) goal=bot.detour.goal;
+    // Hold a nearby angle for a beat. Never stall a carrier, defuser or capturer.
+    if(enemy && !sight && !match.demolition && !match.hardpoint && !match.wave && !match.chapter && !match.zones &&
+      bot.phase==='seek' && (bot.style==='careful'||bot.role==='sniper') &&
+      t-enemy.noiseTime<.75 && Math.hypot(bot.x-bot.memory.x,bot.z-bot.memory.z)<12)goal=bot;
     const changed=!bot.goal || Math.hypot(goal.x-bot.goal.x,goal.z-bot.goal.z)>(bot.phase==='engage' ? .9 : 2);
     if (goal===bot) {
       bot.path=[];
@@ -211,16 +218,25 @@ export function tickBot(bot, world, dt) {
   }
   bot.vx=(bot.x-oldX)/dt;
   bot.vz=(bot.z-oldZ)/dt;
+  if(world.groundHeight){
+    bot.groundY=world.groundHeight(bot.x,bot.z);
+    bot.y=1.7+bot.groundY;
+  }
   const enemy = bot.target;
-  if (match.demolition?.action?.id!==bot.id && bot.grenades > 0 && t >= bot.grenadeReady && enemy?.alive && !bot.personallyVisible && bot.memory) {
+  if (match.demolition?.action?.id!==bot.id && bot.grenades > 0 && t >= bot.grenadeReady && enemy?.alive && bot.memory) {
     const lobDistance = Math.hypot(bot.memory.x - bot.x, bot.memory.z - bot.z);
-    if (lobDistance > 7 && lobDistance < 20 && world.botGrenade?.(bot, bot.memory.x, bot.memory.z)) {
+    const screen=bot.phase==='retreat'||(bot.role==='support' && enemy.weapon==='l96' && bot.personallyVisible);
+    if (lobDistance > 7 && lobDistance < 20 && (screen||!bot.personallyVisible) &&
+      world.botGrenade?.(bot, bot.memory.x, bot.memory.z, screen?'smoke':'frag')) {
       bot.grenades--;
       bot.grenadeReady = t + 16 + random() * 10;
     }
   }
   if(enemy?.alive && bot.personallyVisible && (bot.phase==='engage' || bot.phase==='take-cover' || bot.phase==='retreat')) {
     bot.turnGoal=Math.atan2(bot.x-enemy.x,bot.z-enemy.z);
+  } else if (bot.memory && !bot.personallyVisible && t-bot.teamKnownAt<2.4 &&
+    Math.hypot(bot.x-bot.memory.x,bot.z-bot.memory.z)<14) {
+    bot.turnGoal=Math.atan2(bot.x-bot.memory.x,bot.z-bot.memory.z);
   } else if (!enemy && !next) {
     // Idle sentries sweep their arc instead of staring at a fixed heading.
     bot.turnGoal += Math.sin(t * .7 + bot.id * 2.3) * dt * 1.15;
@@ -230,10 +246,10 @@ export function tickBot(bot, world, dt) {
   const turn=Math.atan2(Math.sin(desired),Math.cos(desired));
   bot.yaw+=THREE.MathUtils.clamp(turn,-dt*5.8,dt*5.8);
   const peeking = bot.phase !== 'take-cover' || bot.peekOut;
-  if (match.demolition?.action?.id!==bot.id && enemy?.alive && Math.abs(turn)<.22 && t >= bot.nextFire && (bot.phase === 'engage' || (bot.phase === 'take-cover' && peeking)) && visible(bot, enemy)) {
+  if (match.demolition?.action?.id!==bot.id && enemy?.alive && bot.personallyVisible && Math.abs(turn)<.22 && t >= bot.nextFire && (bot.phase === 'engage' || (bot.phase === 'take-cover' && peeking)) && canSee(bot, enemy)) {
     const weapon = weapons[bot.weapon];
     const error = world.reaction * (0.17 + Math.hypot(bot.x - enemy.x, bot.z - enemy.z) * 0.024);
-    bot.model.root.position.set(bot.x,0,bot.z);
+    bot.model.root.position.set(bot.x,bot.groundY??0,bot.z);
     bot.model.root.rotation.y=bot.yaw+Math.PI;
     bot.model.muzzle.getWorldPosition(aimRay.origin);
     aimAt.set(
@@ -256,7 +272,7 @@ export function tickBot(bot, world, dt) {
     }
   }
   const model = bot.model;
-  model.root.position.set(bot.x, 0, bot.z);
+  model.root.position.set(bot.x, bot.groundY??0, bot.z);
   model.root.rotation.y = bot.yaw + Math.PI;
   const dx=bot.x-oldX,dz=bot.z-oldZ,distance=Math.hypot(dx,dz);
   if(distance>1e-5){
@@ -284,7 +300,10 @@ export function tickBot(bot, world, dt) {
   bot.crouch = THREE.MathUtils.damp(bot.crouch,Math.max(coverCrouch,kneel*1.8),16,dt);
   model.showFlash(t - bot.lastShot < 0.06);
   if (t >= (bot.nextPose ?? 0)) {
-    bot.nextPose = t + (bot.movingWeight>.02 ? 1/30-.00001 : .075);
+    const viewer=match.actors[0];
+    const range2=(bot.x-viewer.x)**2+(bot.z-viewer.z)**2;
+    const hz=range2<64 ? 60 : range2<484 ? 30 : range2<1024 ? 18 : 12;
+    bot.nextPose=t+1/(bot.movingWeight>.02?hz:Math.min(hz,20))-.00001;
     model.pose(
       bot.gait,
       bot.movingWeight,

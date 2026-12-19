@@ -17,6 +17,9 @@ import {
 import { profileSummary, claimContract, contractState } from '../src/progression.js';
 import { buy, beginRound } from '../src/demolition.js';
 import { updateHardpoint, sectors } from '../src/hardpoint.js';
+import {rankName,ratingChange,summarizeLosses,weekly} from '../src/career-review.js';
+import {equipped,validMods} from '../src/attachments.js';
+import {weapons} from '../src/weapons.js';
 
 const memory = () => {
   const data = new Map();
@@ -32,6 +35,39 @@ function match(type) {
   }
   return m;
 }
+test('rating and weekly result apply once with old records present',()=>{
+  const store=memory(),event=weekly(new Date(2026,11,19));
+  const base={mode:'battle',version:1,duration:90,scores:{blue:50,red:42},outcome:'blue',at:Date.now()};
+  assert.ok(saveBattleRecord(base,store));
+  const row={...base,matchId:'new',ratingDelta:ratingChange('blue','hard'),weekly:event.stamp};
+  assert.ok(saveBattleRecord(row,store));
+  assert.equal(saveBattleRecord(row,store),false);
+  assert.equal(career(store).rating,23);
+  assert.equal(career(store).weekly,event.stamp);
+  assert.equal(rankName(500),'大师');
+  assert.equal(rankName(0),'青铜');
+  assert.equal(ratingChange('draw','normal'),0);
+  assert.notEqual(weekly(new Date(2026,11,26)).id,event.id);
+});
+
+test('review bounds and distance buckets include map edges and ignore bad data',()=>{
+  const data=summarizeLosses([[-27,-49,8],[42,13,10],[42,13,25],null,[50,20,4]]);
+  assert.equal(data.count,3);
+  assert.equal(data.location,'F6');
+  assert.deepEqual(data.distances,[1,1,1]);
+  assert.equal(summarizeLosses([]).count,0);
+});
+
+test('mods never change bot specs, stack muzzle devices or affect incompatible weapons',()=>{
+  const gun=equipped('carbine',weapons.carbine,['magazine','suppressor','brake','grip','optic','optic']);
+  assert.equal(gun.capacity,39);
+  assert.equal(weapons.carbine.capacity,30);
+  assert.equal(gun.report,.55);
+  assert.deepEqual(gun.mods,['suppressor','grip','magazine','optic']);
+  assert.deepEqual(validMods('rpg',['magazine']),[]);
+  assert.equal(equipped('l96',weapons.l96,['optic']),weapons.l96);
+});
+
 test('v1 migration preserves permanent stats after 32 and pays only once', () => {
   const store = memory(),
     row = {

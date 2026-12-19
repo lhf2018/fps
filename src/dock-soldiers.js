@@ -91,6 +91,8 @@ function createRig(model, root) {
   const pitchAxis = new THREE.Vector3(1,0,0), yawAxis = new THREE.Vector3(0,1,0);
   for(const leg of legs){
     if(!leg)continue;
+    leg.plant=new THREE.Vector3();
+    leg.locked=false;
     leg.restFoot = leg.tip.getWorldQuaternion(new THREE.Quaternion());
     const toe = leg.tip.children.find(child=>child.isBone);
     if(toe){
@@ -138,7 +140,7 @@ function createRig(model, root) {
 
   const walk = walkSwing.sampler(), run = runSwing.sampler();
   const walkFrame = [], runFrame = [];
-  return function pose(gun, gait, moving, crouch, pitch, travelX, travelZ, cycleLength, reload, headHit, ready, breath, recoil) {
+  return function pose(gun, gait, moving, crouch, pitch, travelX, travelZ, cycleLength, reload, headHit, ready, breath, recoil, turn, look, dt) {
     const swingYaw = Math.sin(gait) * moving * travelZ;
     const transfer = Math.cos(gait) * moving;
     const settle = Math.sin(Math.PI*reload);
@@ -165,17 +167,31 @@ function createRig(model, root) {
       footGoal.z += travelZ*along;
       footGoal.x += (i ? -.024 : .024)*lift*moving;
       footGoal.y += lift*(.074 + .057*Math.min(1,cycleLength/1.5))*moving;
+      // Release one foot at a time during a pivot. Never keep a plant across a reset.
+      const pivot=Math.min(1,Math.abs(turn)*.41)*(1-moving);
+      const liftTurn=Math.max(0,Math.sin(look*7+i*Math.PI))*pivot;
+      footGoal.y+=liftTurn*.064;
+      footGoal.z+=(i?1:-1)*.03*liftTurn*Math.sign(turn);
       root.localToWorld(footGoal);
-      if(phase<.5 && moving>.1){
-        if(!leg.plant || leg.lastPhase>=.5 || leg.plant.distanceTo(footGoal)>.6)leg.plant=footGoal.clone();
+      const sample=root.userData.floor;
+      let slope=0;
+      if(sample){
+        const x=footGoal.x,z=footGoal.z,y=root.position.y;
+        const h=sample(x,z,y);
+        const front=sample(x+.13*Math.sin(root.rotation.y),z+.13*Math.cos(root.rotation.y),y);
+        slope=THREE.MathUtils.clamp(Math.atan2(h-front,.13),-.32,.32);
+        footGoal.y+=h-y;
+      }
+      if(dt>0 && ((phase<.5 && moving>.1) || (pivot>.15 && liftTurn<.01))){
+        if(!leg.locked || leg.plant.distanceToSquared(footGoal)>.16)leg.plant.copy(footGoal);
+        leg.locked=true;
         footGoal.copy(leg.plant);
-      }else leg.plant=null;
-      leg.lastPhase=phase;
+      }else leg.locked=false;
       pole.set(i ? .10 : -.10, .06, 1).applyQuaternion(root.quaternion);
       solve(leg, footGoal, pole);
       leg.tip.parent.getWorldQuaternion(parentTurn).invert();
       leg.tip.quaternion.copy(parentTurn).multiply(rootRotation)
-        .multiply(footRotation.setFromAxisAngle(pitchAxis,ankle*moving*travelZ))
+        .multiply(footRotation.setFromAxisAngle(pitchAxis,slope+ankle*moving*travelZ))
         .multiply(leg.restFoot);
     }
     for (let i = 0; i < hands.length; i++) {
@@ -191,7 +207,8 @@ function createRig(model, root) {
     }
     if (head) {
       head.quaternion.copy(headRest);
-      head.rotateX(.16 * crouch - pitch * .15 - headHit*.24);
+      head.rotateX(.16 * crouch - pitch * .15 - headHit*.24+.009*breath);
+      head.rotateY((.078*Math.sin(look*1.13)+.044*Math.sin(look*.47))*(1-ready)+turn*.021);
     }
   };
 }
@@ -251,7 +268,14 @@ export async function loadDockSoldiers(night = false) {
     if (mesh.material.name === 'HeadphonesT') mesh.visible = false;
   });
   for (const material of materials) {
-    if (night && /_Head$/i.test(material.name)) material.onBeforeCompile = nightBounce;
+    if(/Head/i.test(material.name)){
+      material.roughness=.66;
+      material.metalness=0;
+      if(night)material.onBeforeCompile=nightBounce;
+    }else if(!/Eye/i.test(material.name)){
+      material.roughness=/Pads|Plate/i.test(material.name)?.76:.91;
+      material.metalness=.015;
+    }
     for (const map of [material.map, material.normalMap, material.roughnessMap]) {
       if (map) map.anisotropy = 8;
     }
@@ -431,15 +455,37 @@ export async function loadDockSoldiers(night = false) {
   // transforms across every actor. This keeps the countdown prewarm cheap.
   const prototypes = { blue: buildModel('blue'), red: buildModel('red') };
 
+  // Object3D traverses invisible skeletons on every main, mirror and replay draw.
+  // A pooled rig is always posed before use. Force a full refresh on re-entry.
+  class SoldierRoot extends THREE.Group {
+    updateMatrixWorld(force) {
+      if (!this.visible) {
+        this.matrixWorldNeedsUpdate = true;
+        return;
+      }
+      super.updateMatrixWorld(force);
+    }
+  }
+
   function createSoldier(shotgun = null, team = 'red') {
-    const root = new THREE.Group();
+    const root = new SoldierRoot();
+    root.userData.floor=support;
     const model = clone(scene);
     prepareModel(model, team);
     applyTransform(model);
     const source = prototypes[team] ?? prototypes.blue;
+    let pack, packRest;
+    const offset=(root.id*.61803398875%1)*6.283;
     for (const { bone, object } of source.kit) {
       const target = model.getObjectsByProperty('isBone', true).find(item => item.name === bone);
-      if (target) target.add(object.clone());
+      if(target){
+        const item=object.clone();
+        target.add(item);
+        if(bone.includes('Spine2_')){
+          pack=item;
+          packRest=item.quaternion.clone();
+        }
+      }
     }
     const body = new THREE.Group();
     body.add(model);
@@ -472,7 +518,7 @@ export async function loadDockSoldiers(night = false) {
     const headBone = fold.find(joint => joint.kind === 'head')?.bone;
     const fallPoint = new THREE.Vector3();
     let falling = false;
-    let motionTime = null, lastYaw = 0;
+    let motionTime = null, lastYaw = 0,lag=0,roll=0;
     const motion = { moving: 0, crouch: 0, ready: 1, travelX: 0, travelZ: 1, turn: 0 };
     const fallClip = soldierFall.sampler(), fallFrame = [];
     return {
@@ -481,6 +527,8 @@ export async function loadDockSoldiers(night = false) {
       showFlash(visible) { weapon.flash.visible = visible; },
       reset() {
         motionTime = null;
+        lag=roll=0;
+        if(pack)pack.quaternion.copy(packRest);
         Object.assign(motion, { moving: 0, crouch: 0, ready: 1, travelX: 0, travelZ: 1, turn: 0 });
         if (falling) for (const { bone, start } of fold) bone.quaternion.copy(start);
         falling = false;
@@ -491,7 +539,7 @@ export async function loadDockSoldiers(night = false) {
         weapon.flash.visible = false;
       },
       get fallAngle() { return body.rotation.x; },
-      fall(amount, sign, variant = 0) {
+      fall(amount, sign, variant = 0, braced=false) {
         if (!falling) for (const joint of fold) joint.start.copy(joint.bone.quaternion);
         falling = true;
         const t = THREE.MathUtils.clamp(amount, 0, 1);
@@ -514,12 +562,17 @@ export async function loadDockSoldiers(night = false) {
         const rollScale = variant === 1 ? 1.18 : variant === 2 ? .9 : 1;
         body.rotation.set(pitch * pitchScale + bounce, sign * twist * twistScale, sign * roll * rollScale);
         body.position.set(-sign * slide * .16, height * (variant === 1 ? .94 : 1), -slide);
+        if(braced){
+          body.rotation.x*=.44;
+          body.rotation.z*=.55;
+          body.position.set(0,height-.54*THREE.MathUtils.smoothstep(t,.12,1),0);
+        }
         model.position.y = baseHeight;
         weapon.flash.visible = false;
         if (headBone) {
           root.updateMatrixWorld(true);
           headBone.getWorldPosition(fallPoint);
-          const lift = .14 - fallPoint.y;
+          const lift = root.position.y+.14 - fallPoint.y;
           if (lift > 0) body.position.y += lift;
         }
       },
@@ -530,8 +583,10 @@ export async function loadDockSoldiers(night = false) {
         const yaw = root.rotation.y;
         const yawDelta = Math.atan2(Math.sin(yaw-lastYaw), Math.cos(yaw-lastYaw));
         if (motionTime === null || time <= motionTime) {
+          motion.brake=0;
           Object.assign(motion, { moving, crouch, ready, travelX, travelZ, turn: 0 });
         } else {
+          motion.brake=THREE.MathUtils.damp(motion.brake,Math.max(0,motion.moving-moving),15,dt);
           for (const [key, target, rate] of [['moving',moving,10],['crouch',crouch,12],['ready',ready,14],['travelX',travelX,9],['travelZ',travelZ,9]]) {
             motion[key] = THREE.MathUtils.damp(motion[key], target, rate, dt);
           }
@@ -543,7 +598,16 @@ export async function loadDockSoldiers(night = false) {
         // A direction reversal shortens the stride before extending it again.
         const directionLength = Math.hypot(travelX,travelZ);
         if(directionLength > 1) { travelX /= directionLength; travelZ /= directionLength; }
-        const breath = Math.sin(time * 2.15 + gait * .13);
+        const breath = Math.sin(time*2.15+offset);
+        const look=time+offset;
+        const impulse=motion.turn*.014+.016*moving*Math.cos(gait*2);
+        lag=THREE.MathUtils.damp(lag,impulse,10,dt);
+        roll=THREE.MathUtils.damp(roll,lag,14,dt);
+        if(pack){
+          pack.quaternion.copy(packRest);
+          pack.rotateZ(roll);
+          pack.rotateX(.012*moving*Math.sin(2*gait-.55));
+        }
         const idle = breath * (1 - moving);
         const armHit = zone === 'arm' || zone === 'shoulder';
         body.rotation.x = -(armHit ? .05 : .16) * flinch;
@@ -553,7 +617,8 @@ export async function loadDockSoldiers(night = false) {
         body.rotation.y = -.18 * lateralStep + (armHit ? side * .22 * flinch : 0);
         body.rotation.y -= motion.turn * .035;
         body.rotation.z -= motion.turn * .018 * moving;
-        body.rotation.x += .045 * moving - .045 * recoil;
+        body.rotation.x += .045 * moving - .045 * recoil + motion.brake*travelZ*.17;
+        body.rotation.z -= motion.brake*travelX*.14;
         const mid = gait - .52 * Math.PI;
         const rise = (Math.cos(2 * mid) * .022 * (1 - .4 * ready) - .02 - .035 * ready) * moving;
         body.rotation.z -= Math.cos(mid) * .045 * moving;
@@ -569,11 +634,17 @@ export async function loadDockSoldiers(night = false) {
         model.position.x = -center.x * lateral - Math.cos(mid) * .02 * moving * (1 - crouch * .5);
 
         pose(weapon.group, gait, moving, crouch, pitch, travelX, travelZ, cycleLength, reload,
-          zone === 'head' ? flinch : 0, ready, breath, recoil);
+          zone === 'head' ? flinch : 0, ready, breath, recoil, motion.turn, look, dt);
       },
     };
   }
+  // Shared by all active rigs, including units instantiated after the initial load.
+  let support=null;
   const soldiers = Array.from({ length: 3 }, () => createSoldier());
   soldiers.createSoldier = createSoldier;
+  soldiers.setSupport=sample=>{
+    support=sample;
+    for(const soldier of soldiers)soldier.root.userData.floor=sample;
+  };
   return soldiers;
 }

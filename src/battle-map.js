@@ -86,6 +86,15 @@ export function createBattleMap(root, concrete, demolition,sector) {
   if(!demolition&&sector==='depot'){
     layout.splice(4,4,[-4,-9,1.8],[3,-15,1.7],[-9,-16,1.5],[-13,-7,1.2],[8,-20,1.6],[2,-24,1.8]);
   }
+  // Stagger the approach to each objective around that map's buildings.
+  // Tall central barriers interrupt the direct sightline between spawn rows.
+  const arenaCover={
+    factory:[[-5,3,1.8],[4,2,1.8],[-6,-28,1.8],[8,-26,1.8],[0,-10,1.5],[-9,-9,1],[10,-17,1],[-2,-21,1.4]],
+    town:[[-4,3,1.8],[5,2,1.8],[-6,-28,1.8],[8,-26,1.8],[0,-11,1.5],[-10,-8,1],[6,-17,1],[-4,-20,1.4]],
+    city:[[-5,3,1.8],[4,2,1.8],[-6,-28,1.8],[5,-26,1.8],[-1,-9,1.5],[-13,-6,1],[8,-23,1],[-2,-18,1.4]],
+    alpine:[[-5,3,1.8],[4,2,1.8],[-6,-28,1.8],[9,-26,1.8],[0,-12,1.5],[-9,-9,1],[8,-17,1],[-3,-19,1.4]],
+  };
+  if(!demolition && Object.hasOwn(arenaCover,sector))layout.splice(0,layout.length,...arenaCover[sector]);
   const covers = layout.map(([x, z, height]) => {
     const mesh = cover();
     mesh.scale.y = height;

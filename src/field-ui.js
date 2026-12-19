@@ -1,4 +1,5 @@
 import { weapons, primaryWeapons } from './weapons.js';
+import {compatible,equipped,options,validMods} from './attachments.js';
 import { career } from './local-records.js';
 
 const paths = [
@@ -200,7 +201,7 @@ export function lockerData() {
           ['standard', 'tactical'].includes(kit.pistol) &&
           ['knife', 'stiletto', 'bowie'].includes(kit.melee) &&
           ['classic', 'sand'].includes(kit.rifle)
-            ? { primary: kit.primary, pistol: kit.pistol, melee: kit.melee, rifle: kit.rifle }
+            ? { primary: kit.primary, pistol: kit.pistol, melee: kit.melee, rifle: kit.rifle,mods:validMods(kit.primary,kit.mods) }
             : null,
         )
     : [];
@@ -222,14 +223,22 @@ export function setupLocker(host, settings, commit) {
     data = lockerData();
   let tab = 'primary',
     selected,
-    kit;
+    kit,mods;
   const slot = (id) => Object.keys(categories).find((k) => categories[k].includes(id));
-  const stats = career().gear;
+  const stats = career().gear??{};
   function render() {
     const list = categories[tab] || data[tab].filter((id) => ids.includes(id));
     const fav = data.favorites.includes(selected);
     const usage = stats[selected === 'standard' || selected === 'tactical' ? 'pistol' : selected];
     const kills = usage?.kills || 0;
+    const attached=selected===kit.primary ? mods : validMods(selected,read('mods.'+selected,[]));
+    const fitted=equipped(selected,weapons[selected],attached);
+    const params=new URLSearchParams({weapon:selected,mods:attached.join(',')});
+    const bench=compatible.includes(selected)&&kit.primary===selected?'<section class="mod-bench"><b>枪械改装</b>'+
+      '<p>'+fitted.capacity+' 发 · 后坐力 '+fitted.recoil.toFixed(2)+' · 换弹 '+(fitted.reload/1000).toFixed(2)+' 秒</p>'+
+      Object.entries(options).map(([key,[name,detail]])=>'<button type="button" data-mod="'+key+'" aria-pressed="'+mods.includes(key)+'">'+
+        '<b>'+name+'</b><span>'+detail+'</span></button>').join('')+
+      '<a href="./play.html?mode=training&primary='+selected+'&preview='+encodeURIComponent(mods.join(','))+'">靶场试枪 ↗</a></section>':'';
     host.innerHTML =
       '<nav>' +
       Object.entries(names)
@@ -284,18 +293,19 @@ export function setupLocker(host, settings, commit) {
       (fav ? '取消收藏' : '收藏') +
       '</button>' +
       (slot(selected) === 'primary'
-        ? '<a target="_blank" rel="noopener" href="./weapon-viewer.html?weapon=' +
-          selected +
+        ? '<a target="_blank" rel="noopener" href="./weapon-viewer.html?' +
+          params +
           '">旋转检视 ↗</a>'
         : '') +
       (selected === 'carbine'
         ? '<button type="button" data-skin>外观 · ' + (kit.rifle === 'sand' ? '沙色' : '经典') + '</button>'
         : '') +
-      '</div>' +
+      '</div>' + bench +
       '<p>团队击杀 ' +
       kills +
       '　熟练度 ' +
       (1 + Math.floor(kills / 20)) +
+      (compatible.includes(selected)?'<br><small>20 击杀饰带 · 40 击杀挂件 · 60 击杀环绕检视</small>':'') +
       '</p><progress value="' +
       (kills % 20) +
       '" max="20"></progress>' +
@@ -328,8 +338,15 @@ export function setupLocker(host, settings, commit) {
       selected = kit[tab] || data[tab].find((id) => ids.includes(id)) || selected;
     }
     if (b.matches('.gear')) {
+      const previousPrimary=kit.primary;
       selected = b.value;
       kit[slot(selected)] = selected;
+      if(slot(selected)==='primary' && selected!==previousPrimary)mods=validMods(selected,read('mods.'+selected,[]));
+    }
+    if(d.mod){
+      const next=mods.includes(d.mod)?mods.filter(m=>m!==d.mod):[...mods.filter(m=>!(
+        ['suppressor','brake'].includes(d.mod)&&['suppressor','brake'].includes(m))),d.mod];
+      mods=validMods(kit.primary,next);
     }
     if ('star' in d)
       data.favorites = data.favorites.includes(selected)
@@ -337,15 +354,18 @@ export function setupLocker(host, settings, commit) {
         : [selected, ...data.favorites];
     if ('skin' in d) kit.rifle = kit.rifle === 'classic' ? 'sand' : 'classic';
     if ('save' in d) {
-      data.kits[d.save] = { ...kit };
+      data.kits[d.save] = { ...kit,mods };
       cue('confirm');
     }
     if ('get' in d) {
       kit = { ...data.kits[d.get] };
+      mods=kit.mods;
+      delete kit.mods;
       tab = 'primary';
       selected = kit.primary;
     }
     if (b.id === 'armoryDone') {
+      store('mods.'+kit.primary,mods);
       for (const [k, v] of Object.entries(kit)) settings.set(k, v);
       data.recent = [...new Set([kit.primary, kit.pistol, kit.melee, ...data.recent])].slice(0, 9);
       store('locker', data);
@@ -355,13 +375,16 @@ export function setupLocker(host, settings, commit) {
     }
     store('locker', data);
     const scroll = host.querySelector('.inventory').scrollTop;
+    const sideScroll=host.querySelector('aside').scrollTop;
     render();
+    if(d.mod)host.querySelector('aside').scrollTop=sideScroll;
     if (!d.cat) host.querySelector('.inventory').scrollTop = scroll;
   };
   return () => {
     kit = Object.fromEntries([...Object.keys(categories), 'rifle'].map((k) => [k, settings.get(k)]));
     tab = 'primary';
     selected = kit.primary;
+    mods=validMods(selected,read('mods.'+selected,[]));
     render();
   };
 }

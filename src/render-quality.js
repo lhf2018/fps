@@ -112,7 +112,9 @@ export function selectQuality(renderer, options) {
     lighting: options.get('lighting') !== '0',
     antialias: options.get('aa') !== '0',
     reflection: options.get('reflection') !== '0',
+    shafts:options.get('shafts') !== '0',
     atmosphere: options.get('volume') === '1',
+    weather: options.get('weather'),
     storm: options.get('weather') === 'storm',
     bloom: options.get('bloom')
       ? (options.get('bloom') === '1' ? (graded ? .30 : .20) : 0)
@@ -509,7 +511,8 @@ export function createPipeline(renderer, scene, camera, q) {
   if (ao) composer.addPass(ao);
   const bloom = q.bloom ? new EmitterBloomPass(scene, camera, q, type) : null;
   if (bloom) {bloom.beautyDepth=()=>beautyDepth;composer.addPass(bloom);}
-  composer.addPass(new OutputPass());
+  const output=new OutputPass();
+  composer.addPass(output);
   const grade = q.grade ? new GradePass(q.gradeOptions ?? {}) : null;
   if (grade) composer.addPass(grade);
   if (fxaa) composer.addPass(fxaa);
@@ -541,6 +544,32 @@ export function createPipeline(renderer, scene, camera, q) {
       if(renderer.getContext().isContextLost() || q.renderBlocked?.())return;
       if(q.renderDegraded?.()){renderer.setRenderTarget(null);renderer.render(scene,camera);}
       else composer.render();
+    },
+    async prepareHDR() {
+      if(!renderer.extensions.has('KHR_parallel_shader_compile'))return;
+      const prior=renderer.getRenderTarget();
+      try {
+        // Link the material batch before the first draw needs any uniforms.
+        // Match the beauty pass's color space, tone mapping and light list.
+        renderer.setRenderTarget(composer.readBuffer);
+        await renderer.compileAsync(scene,camera);
+      } finally {renderer.setRenderTarget(prior);}
+    },
+    // Reuse the main HDR target and tone mapper. The screen pass restores
+    // the player's viewport/scissor, including the inset replay rectangle.
+    renderReplay(view) {
+      if(q.renderDegraded?.())return renderer.render(scene,view);
+      const prior=renderer.getRenderTarget(),screen=output.renderToScreen;
+      try {
+        const target=composer.readBuffer;
+        renderer.setRenderTarget(target);
+        renderer.render(scene,view);
+        output.renderToScreen=true;
+        output.render(renderer,null,target);
+      } finally {
+        output.renderToScreen=screen;
+        renderer.setRenderTarget(prior);
+      }
     },
     warmFallback() {
       if(q.renderBlocked?.() || q.renderDegraded?.() || renderer.getContext().isContextLost() || !fxaa)return;

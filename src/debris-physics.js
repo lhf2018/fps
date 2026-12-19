@@ -1,7 +1,7 @@
 import { Box3, Ray, Vector3 } from 'three';
 
 // The solver works in world space. Burst pools can keep their local coordinates.
-export function createDebrisPhysics(obstacles, floorY) {
+export function createDebrisPhysics(obstacles, floorY,belowDeck) {
   const ray = new Ray(), expanded = new Box3(), sweep = new Box3();
   const start = new Vector3(), end = new Vector3(), point = new Vector3();
   const normal = new Vector3(), face = new Vector3(), origin = new Vector3();
@@ -33,7 +33,7 @@ export function createDebrisPhysics(obstacles, floorY) {
       end.copy(start).addScaledVector(velocity, remaining);
       sweep.makeEmpty().expandByPoint(start).expandByPoint(end).expandByScalar(radius);
       let nearest = Infinity, penetration = 0;
-      if (end.y <= floorY + radius && velocity.y < 0) {
+      if (end.y <= floorY + radius && velocity.y < 0 && !belowDeck?.(end.x,end.z)) {
         nearest = Math.max(0, (floorY + radius - start.y) / ray.direction.y);
         penetration = Math.max(0, floorY + radius - start.y);
         normal.set(0, 1, 0);

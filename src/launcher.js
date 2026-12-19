@@ -1,3 +1,5 @@
+import {areas} from './areas.js';
+import {rankName,weekly,reviewPanel} from './career-review.js';
 import './style.css';
 import './launcher-redesign.css';
 import './field.css';
@@ -46,7 +48,9 @@ const RULES = [
 ];
 const WEATHER = [
   { value: 'clear', label: '晴朗' },
+  { value: 'overcast', label: '阴天' },
   { value: 'storm', label: '暴雨' },
+  { value: 'afterrain', label: '雨后' },
 ];
 const LIGHT = [
   { value: 'night', label: '夜晚' },
@@ -138,7 +142,7 @@ function goalOptions(mission) {
 }
 function fieldDefinition(field, mission) {
   switch (field) {
-    case 'sector':return {cn:'区域',label:'区域',options:[{value:'yard',label:'中央堆场'},{value:'depot',label:'分流货道'}]};
+    case 'sector':return {cn:'地图',label:'地图',options:Object.entries(areas).map(([value,label])=>({value,label}))};
     case 'format': return {cn:'赛制',label:'赛制',options:[{value:'casual',label:'休闲 · 七局四胜'},{value:'classic',label:'经典 · 十三局七胜'}]};
     case 'difficulty': return { cn: '难度', label: '难度', options: mission.id==='demolition'?[...DIFFICULTY,{value:'expert',label:'专家'}]:DIFFICULTY };
     case 'rules': return { cn: '规则', label: '规则', options: RULES };
@@ -238,6 +242,8 @@ function updateScene() {
   form.elements.battleType.value = currentMission.battleType;
 }
 function weatherLine() {
+  if(settings.get('weather')==='overcast')return '云层低垂，港区风力增强。';
+  if(settings.get('weather')==='afterrain')return '雨势已停，阴影下仍有积水。';
   const night = settings.get('light') === 'night';
   const storm = settings.get('weather') === 'storm';
   if (settings.get('light') === 'dusk') return storm ? '黄昏暴雨，码头灯光已亮起。' : '日落西岸，留意低角度阳光和长阴影。';
@@ -375,7 +381,7 @@ function renderHome() {
   const c=career(),id=currentId,mode=c.modes[id];
   const rows=currentMission.mode==='battle'?recentBattles(32).filter(r=>r.rule===id):sessions().filter(r=>r.rule===id).reverse();
   const best=mode?.best??(currentMission.mode==='battle'?0:id==='livefire'?Number(read('personalBest',0)):profileSummary().missionBest);
-  const map=id==='livefire'?'悬浮靶场':id==='demolition'?'港区双点':id==='extraction'?'北码头':configs[id].sector==='depot'?'分流货道':'中央堆场';
+  const map=id==='livefire'?'悬浮靶场':id==='demolition'?'港区双点':id==='extraction'?'北码头':areas[configs[id].sector];
   const challenge=id==='livefire'?'今日目标 · 命中 '+(dailyTarget())+' 次':id==='extraction'?'回收物资并撤离':id==='hardpoint'?'控制热点 15 秒':id==='demolition'?'获得回合最佳':id==='tdm'?'单局取得 5 次击杀':currentMission.tag;
   document.querySelector('#intel').innerHTML='<img src="/'+cover(currentMission)+'" alt=""><h3>'+map+'</h3><p>'+currentMission.brief+'</p><strong>'+challenge+'</strong><p>最佳得分　'+(Number(best)||'—')+'<br>近期　'+(rows.slice(0,4).map(r=>Number(r.score)||0).join('　')||'暂无记录')+'</p>';
   shell.dataset.operation=id;
@@ -527,6 +533,20 @@ function renderRecords() {
   const heading = document.createElement('h3');
   heading.textContent = '行动合约';
   contracts.append(heading);
+  const event=weekly(),weekRow=document.createElement('div');
+  weekRow.className='contract-row';
+  const description=document.createElement('span'),enter=document.createElement('button');
+  description.textContent='本周挑战 · '+event.label+'　赢得一局团队竞技';
+  enter.textContent=career().weekly===event.stamp?'已完成 · 再战':'进入挑战';
+  enter.type='button';
+  enter.onclick=()=>{
+    const url=pageUrl('./play.html',settings);
+    for(const [k,v] of Object.entries({mode:'battle',battleType:'tdm',battleSize:'6',battleGoal:'50',
+      battleTime:'none',cheat:'0',weekly:event.id,sector:configs.tdm.sector}))url.searchParams.set(k,v);
+    location.assign(url);
+  };
+  weekRow.append(icon(8),description,enter);
+  contracts.append(weekRow);
   for (const contract of contractState(summary)) {
     const row = document.createElement('div');
     row.className = 'contract-row';
@@ -589,7 +609,7 @@ function renderRecords() {
       const contribution=record.rule==='demolition'?'安装 '+(record.plants||0)+' · 拆除 '+(record.defuses||0)+' · 回合最佳 '+(record.mvps||0)
         :record.rule==='survival'?'通过 '+record.scores.blue+' 波'
         :record.rule==='tdm'?'最长连杀 '+record.bestStreak:'控制 '+Math.round(record.holdSeconds||0)+' 秒';
-      extra.append(title,Math.round(record.score)+' 分 · 排名 '+(record.rank||'—')+' · '+contribution);
+      extra.append(title,(areas[record.area]??(record.area==='port'?'港区双点':'港区'))+' · '+Math.round(record.score)+' 分 · 排名 '+(record.rank||'—')+' · '+contribution);
       for(const r of record.rounds||[]){
         const p=document.createElement('p');p.textContent=(r.team==='blue'?'胜':'负')+' · '+r.reason+' · MVP '+r.mvp;extra.append(p);
       }
@@ -829,6 +849,12 @@ function renderCareer(s){
   host.innerHTML='<section><img src="'+portrait(0)+'"><h2>ROOK-07　'+rank+'</h2><p>'+(s.battleWins>=10?'港区精英':s.missionWins?'归航者':'新兵')+'</p></section><section><h3>近期得分</h3><div class="trend">'+rows.reverse().map(r=>'<i title="'+(battleTypes[r.rule]?.label??(r.rule==='livefire'?'训练':'撤离'))+' '+Number(r.score)+'" style="height:'+Math.max(4,r.score/max*100)+'%"></i>').join('')+'</div></section><section><h3>荣誉墙</h3><div id="medals"></div></section>';
   const cards=document.createElement('div');
   cards.className='profile-cards';
+  const ladder=document.createElement('p');
+  ladder.textContent='单机段位 · '+rankName(c.rating)+' · '+(c.rating||0)+' 分';
+  ladder.title='竞技模式每 100 分晋级，胜场按难度获得 10–28 分，失败扣 10 分，平局不变。辅助模式不计分。';
+  host.firstChild.append(ladder);
+  const history=recentBattles(32);
+  host.append(reviewPanel(history,history[0]?.area??configs.tdm.sector));
   host.firstChild.append(cards);
   function redraw(){
     const current=document.querySelector('.topbar .player').dataset.card;

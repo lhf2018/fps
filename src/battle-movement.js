@@ -28,7 +28,7 @@ export function assignDuties(match) {
     const bots = alive.filter(a=>a.id);
     const inside = alive.some(a=>!a.id && gap(a,sector)<=radius);
     const score = a => gap(a,sector) - (point.assigned===point.index && a.duty==='capture'?7:0)
-      + (a.phase==='retreat'?40:0);
+      + (a.phase==='retreat'?40:0) - (a.role==='entry'?3:0);
     bots.sort((a,b)=>score(a)-score(b) || a.id-b.id);
     bots.forEach((a,i)=>{
       const slot = i + Number(inside);
@@ -41,6 +41,11 @@ export function assignDuties(match) {
 
 function crowd(bot,world,p) {
   let cost = 0;
+  for(const death of world.deaths ?? []){
+    const age=world.match.time-death.time;
+    if(age>10 || death.team!==bot.team)continue;
+    cost+=Math.max(0,7-gap(p,death))*(1-age/10)*(bot.style==='active'?1:2.5);
+  }
   for (const a of world.match.actors) {
     if (!a.alive || a===bot || a.team!==bot.team) continue;
     const d = Math.min(gap(p,a),a.goal?gap(p,a.goal):Infinity);

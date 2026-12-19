@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 
-import { isPuddle } from './dock-reflection.js';
+
 import { createWaterSplashes } from './water-splash.js';
 import { createBloodSplashes } from './blood-splash.js';
 
-export function createImpacts(scene, advanceDebris) {
+export function createImpacts(scene, advanceDebris, weather) {
   const forward = new THREE.Vector3(0,0,1);
   const normal = new THREE.Vector3();
   const decal = new THREE.PlaneGeometry(.10,.095);
@@ -42,6 +42,8 @@ export function createImpacts(scene, advanceDebris) {
   const sparkMat = new THREE.MeshBasicMaterial({color:0xffbf70,toneMapped:false});
   const fabricChip = new THREE.DodecahedronGeometry(1, 0);
   const gearFinish = new THREE.MeshStandardMaterial({color:0x978e70,roughness:.78,metalness:.18});
+  const shards = new THREE.MeshStandardMaterial({color:0xa5e1ec,roughness:.15,metalness:.55});
+  const chips = new THREE.MeshStandardMaterial({color:0xa4704a,roughness:.83});
   const slots = Array.from({length:20}, () => {
     const material = new THREE.MeshBasicMaterial({ transparent:true, depthWrite:false, polygonOffset:true,
       polygonOffsetFactor:-1, polygonOffsetUnits:-2, map:chip });
@@ -137,8 +139,11 @@ export function createImpacts(scene, advanceDebris) {
   function drawFlakes(slot, dt) {
     for (let i=0; i<slot.fragments.length; i++) {
       const piece = slot.fragments[i];
-      piece.velocity.y -= 7.5*dt;
-      piece.position.addScaledVector(piece.velocity,dt);
+      if(slot.broken && dt>0)advanceDebris(piece.position,piece.velocity,.012,dt,.3);
+      else {
+        piece.velocity.y -= 7.5*dt;
+        piece.position.addScaledVector(piece.velocity,dt);
+      }
       chipPose.position.copy(piece.position);
       chipPose.rotation.set(slot.age*piece.spin, i+slot.age*6, i*.9);
       const size = piece.size*(1-THREE.MathUtils.smoothstep(slot.age,.30,.55));
@@ -153,17 +158,19 @@ export function createImpacts(scene, advanceDebris) {
     const { object, point } = hit;
     normal.copy(hit.normal);
     const surface=object.userData.surface;
-    const wet=surface==='ground' && isPuddle(point.x,point.z);
+    const wet=surface==='ground' && weather?.depth(point.x,point.z)>.04;
     slot.wet=wet;
     slot.blood = target && surface === 'soft';
     slot.soldierDown = slot.blood && hit.killed;
-    slot.flakes.visible = Boolean(slot.soldierDown);
-    if (slot.soldierDown) {
+    slot.broken=hit.broken;
+    slot.flakes.visible = Boolean(slot.soldierDown || slot.broken);
+    slot.flakes.material=slot.broken==='glass'?shards:slot.broken==='wood'?chips:gearFinish;
+    if (slot.flakes.visible) {
       for (const piece of slot.fragments) {
         piece.position.copy(point);
         piece.velocity.randomDirection().addScaledVector(normal,.75).multiplyScalar(.75+Math.random()*1.5);
         piece.velocity.y += .6;
-        piece.size = .008 + Math.random()*.013;
+        piece.size = (slot.broken?2.5:1)*(.008 + Math.random()*.013);
         piece.spin = Math.random()*28-14;
       }
       slot.age=0;
@@ -172,7 +179,7 @@ export function createImpacts(scene, advanceDebris) {
     slot.hot=surface==='metal';
     slot.life=slot.soldierDown ? .55 : slot.blood ? .34 : target ? 0.19 : wet ? 0.82 : 1.65;
     slot.age=0; slot.group.visible=true;
-    slot.mark.visible=!wet && !target;
+    slot.mark.visible=!wet && !target && !slot.broken;
     slot.splash.splash.visible = wet;
     if (wet) water.ignite(slot.splash, point, shotDirection);
     if (slot.mark.visible) {
@@ -222,7 +229,8 @@ export function createImpacts(scene, advanceDebris) {
       slot.age+=dt;
       if (slot.age>=slot.life) {slot.group.visible=false; continue;}
       const t=slot.age/slot.life;
-      if (slot.soldierDown) drawFlakes(slot,dt);
+      if (slot.flakes.visible && slot.age<.55) drawFlakes(slot,dt);
+      else slot.flakes.visible=false;
       if (slot.blood) continue;
       if (slot.wet) {
         water.update(slot.splash, slot.age);
