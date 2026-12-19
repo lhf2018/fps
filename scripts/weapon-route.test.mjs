@@ -77,7 +77,13 @@ test('baked shading leaves shared geometry, lens and model bounds intact',()=>{
       assert.equal(mesh.material,before.material);
       return;
     }
-    const {color,position}=mesh.geometry.attributes;
+    const {color,position,finishCoord}=mesh.geometry.attributes;
+    assert.equal(finishCoord.count,position.count);
+    assert.equal(finishCoord.itemSize,4);
+    assert.ok(finishCoord.array.every(Number.isFinite));
+    assert.equal(before.geometry.attributes.finishCoord,undefined);
+    assert.ok(mesh.material.weaponFinish.isDataTexture);
+    assert.ok(mesh.material.weaponFinish.generateMipmaps);
     assert.equal(position,before.geometry.attributes.position);
     assert.notEqual(mesh.geometry,before.geometry);
     assert.equal(mesh.material.vertexColors,true);

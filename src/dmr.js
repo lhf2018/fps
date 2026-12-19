@@ -16,7 +16,7 @@ export function createDmrModel() {
   box(m.tan, 0, .022, .025, .064, .086, .30, .010);
   box(m.gunmetal, 0, .070, -.035, .052, .030, .34, .008);
   box(m.darksteel, 0, .087, -.035, .048, .010, .31, .003);
-  for (let i = 0; i < 9; i++) box(m.black, 0, .094, -.17 + i * .034, .046, .006, .018, .002);
+  kit.rail(.093,-.035,.295);
   box(m.tan, 0, .006, -.20, .070, .070, .30, .012);
   // Vent slots in the handguard.
   for (const side of [-1, 1]) {
@@ -86,6 +86,13 @@ export function createDmrModel() {
   box(m.gunmetal, 0, .150, -.105, .032, .007, .012, .002);
   for (const side of [-1, 1]) {
     box(m.gunmetal, side * .0145, .134, -.105, .005, .036, .012, .002);
+    cylinder(m.darksteel,side*.016,.115,-.102,.004,.004,'x');
+    cylinder(m.black,side*.018,.115,-.102,.002,.001,'x',6);
+    for(const z of [.055,.108,.157]) {
+      cylinder(m.darksteel,side*.032,.012,z,.0029,.0024,'x');
+    }
+    box(m.gunmetal,side*.029,.032,.218,.004,.035,.066,.002);
+    for(let i=0;i<8;i++) box(m.tan,side*.031,.032,.195+i*.0065,.002,.029,.003,.0008,-.18);
   }
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(.026, .030), m.glass);
   glass.position.set(0, .134, -.108);

@@ -194,11 +194,27 @@ const contactShader = {
 
       vec3 P = viewPosition(vUv, centerDepth);
       float depth = -P.z;
-      // The viewmodel sits a few centimetres from the lens; it keeps its own shading.
-      if (depth < nearClip) { gl_FragColor = base; return; }
-
       vec3 N = normalize(cross(dFdx(P), dFdy(P)));
       if (N.z < 0.0) N = -N;
+
+      // A millimetre-scale contact pass for the hands, rails and optics.
+      // Limit the footprint in pixels and reject the background across silhouettes.
+      if (depth < nearClip) {
+        float reach = min(.014, 28.0*depth/(projScale*resolution.y));
+        float contact = 0.;
+        for (int i = 0; i < 12; i++) {
+          float t = float(i)+.5;
+          float a = t*2.39996323;
+          vec2 offset = vec2(cos(a),sin(a)) * (1. + t*.95);
+          vec2 sampleUV = vUv + offset/resolution;
+          vec3 delta = viewPosition(sampleUV,textureLod(tDepth,sampleUV,0.).x) - P;
+          float dist = length(delta);
+          float facing = dot(delta,N)/max(dist,.00001);
+          contact += max(facing-.09,0.) * (1.-smoothstep(reach*.3,reach*1.8,dist));
+        }
+        gl_FragColor=vec4(base.rgb*(1.-min(.56,contact*.17*strength)),base.a);
+        return;
+      }
 
       float rot = 6.28318531 * fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
       float spread = radius / depth * projScale * .5;

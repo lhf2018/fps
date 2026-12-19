@@ -159,6 +159,23 @@ export function createWeaponKit() {
     metric.add(g);
     return g;
   }
+  // Layered, chamfered rail and recessed fasteners. All pieces are static
+  // and merge with the receiver batches in finish().
+  function rail(y, z, length) {
+    box(materials.black,0,y,z,.028,.005,length,.0014);
+    const count = Math.floor(length/.012);
+    for (let i=0;i<count;i++) {
+      const at=z+.012*(i-(count-1)/2);
+      box(materials.gunmetal,0,y+.004,at,.025,.0048,.007,.0011);
+    }
+    for(const side of [-1,1]) {
+      for (const fraction of [-.43,0,.43]) {
+        const x=side*.018, at=z+fraction*length;
+        cylinder(materials.darksteel,x,y-.0015,at,.0036,.0018,'y',16);
+        cylinder(materials.black,x,y-.00038,at,.00185,.00065,'y',6);
+      }
+    }
+  }
   function refit(housingScale) {
     metric.scale.set(1 / housingScale.x, 1 / housingScale.y, 1 / housingScale.z);
   }
@@ -197,5 +214,5 @@ export function createWeaponKit() {
     });
     return rootGroup;
   }
-  return { root, metric, materials, add, box, cylinder, cone, torus, group, refit, anchorsToModel, finish, woodMap };
+  return { root, metric, materials, add, box, cylinder, cone, torus, rail, group, refit, anchorsToModel, finish, woodMap };
 }

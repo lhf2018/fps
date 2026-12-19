@@ -91,13 +91,14 @@ export function createKillerView(renderer, scene, makeSoldier, viewmodel, makeDr
     camera.rotation.set(value(eye,4)+motion.pitch*.16,value(eye,3),0);
     camera.updateMatrixWorld(true);
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    const projectionScale = firstPerson.size * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+    const grip = firstPerson(gun);
+    const projectionScale = THREE.MathUtils.lerp(grip.size,grip.aimedSize,aim) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
       / Math.tan(THREE.MathUtils.degToRad(world.fov / 2));
     weaponView.scale.set(projectionScale, projectionScale, 1);
-    viewmodel.model.position.set(firstPerson.x,firstPerson.y+motion.y,firstPerson.z+motion.z);
-    viewmodel.model.rotation.set(.02+motion.pitch,.06+motion.yaw,.015+motion.roll);
+    viewmodel.model.position.set(grip.x,grip.y+motion.y,grip.z+motion.z);
+    viewmodel.model.rotation.set(grip.pitch*(1-aim)+motion.pitch,grip.yaw*(1-aim)+motion.yaw,grip.roll*(1-aim)+motion.roll);
     sight.copy(viewmodel.sightCenter).applyQuaternion(viewmodel.model.quaternion).negate();
-    sight.z -= .235 - motion.z;
+    sight.z -= grip.relief - motion.z;
     viewmodel.model.position.lerp(sight, aim);
     viewmodel.dot.visible = aim > .75 && !viewmodel.suppressSightDot;
     viewmodel.poseReload(pose(eye,8,0),aim,motion.z*12,time,cycle);

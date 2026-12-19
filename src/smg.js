@@ -649,6 +649,22 @@ export function createSmgModel(housingScale = DEFAULT_HOUSING) {
   ], 40).translate(-.0225, .0810, -.300), 'receiver');
   b.add(new THREE.TorusGeometry(.0122, .0014, 7, 32).translate(-.0225, .0810, -.298), 'wornEdge');
   b.add(new THREE.TorusGeometry(.0116, .0011, 6, 32).translate(-.0225, .0810, .104), 'steel');
+  // Recessed cap with a worn annular lip and a dark hexagonal centre.
+  b.add(new THREE.CylinderGeometry(.0096,.0096,.0016,32).rotateX(Math.PI/2)
+    .translate(-.0225,.081,.1045),'matte');
+  b.add(new THREE.TorusGeometry(.0074,.00054,6,32).translate(-.0225,.081,.1053),'steel');
+  b.add(new THREE.CylinderGeometry(.0044,.0044,.0007,6).rotateX(Math.PI/2)
+    .translate(-.0225,.081,.1055),'interior');
+  for (const z of [-.132,.063,.077,.093]) {
+    b.add(new THREE.TorusGeometry(z>.08?.0106:.0122,.00086,7,36)
+      .translate(-.0225,.081,z),'matte');
+  }
+  for (const z of [-.099,-.062,-.025,.012,.049,.084]) {
+    b.add(new THREE.CylinderGeometry(.0036,.0039,.0018,16).rotateZ(Math.PI/2)
+      .translate(-.029,.054,z),'steel');
+    b.add(new THREE.CylinderGeometry(.00185,.00185,.0006,6).rotateZ(Math.PI/2)
+      .translate(-.030,.054,z),'interior');
+  }
   b.add(new RoundedBoxGeometry(.0032, .0018, .3660, 1, .0007)
     .translate(-.0225, .0928, -.097), 'interior');
   for (let i = 0; i < 7; i++) {
@@ -880,7 +896,7 @@ export function createSmgModel(housingScale = DEFAULT_HOUSING) {
     plane.name = 'smg-marking';
     body.add(plane);
   }
-  addDecal(receiverMark, .0950, .0204, -.02955, .0410, -.0720, -1);
+  addDecal(receiverMark, .0900, .0193, -.02955, .0400, .0160, -1);
   addDecal(receiverMark, .0800, .0172, .02955, .0450, -.0900, 1);
   const selectorMark = markingTexture(320, 320, ctx => {
     ctx.font = '600 44px monospace';

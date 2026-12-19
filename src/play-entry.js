@@ -32,7 +32,9 @@ import {callSign} from './call-signs.js';
 const task=mode==='battle'?describeRule(resolveBattle(battleType,battleType==='demolition'?settings.get('format'):settings.get('battleGoal'),settings.get('battleTime'))):mode==='training'?'完成教学后开始计时，60 秒内连续击碎靶标。':'读取终端，完成现场任务后撤离。';
 const team=mode==='battle'&&battleType!=='chapter'?Number(settings.get('battleSize')):1;
 const detail=document.createElement('p');detail.className='briefing-copy';
-detail.textContent=(mode==='training'?'靶场':battleType==='demolition'?'港区双点':mode==='mission'?'北码头':settings.get('sector')==='depot'?'分流货道':'中央堆场')+'　/　'+task+'　'+Array.from({length:team},(_,i)=>callSign(i)).join(' · ');
+detail.textContent=mode==='battle' && battleType==='demolition'
+  ? '港区双点　 /　'+team+' vs '+team+'　 /　'+(settings.get('format')==='classic'?'十三局七胜':'七局四胜')
+  : (mode==='training'?'靶场':mode==='mission'?'北码头':settings.get('sector')==='depot'?'分流货道':'中央堆场')+'　/　'+task;
 document.querySelector('#loading-progress').before(detail);
 const operationId=mode==='training'?'livefire':mode==='mission'?'extraction':battleType;
 loading.style.setProperty('--op-cover','url(/operations/'+operationId+'.webp)');

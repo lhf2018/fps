@@ -128,6 +128,10 @@ try {
       testPanels.shop.open(true);
     });
     await check('shop', '.shop-shell');
+    await p.dblclick('.shop-shell .gear[value=l96]');
+    assert.ok(await p.locator('[data-buy]').isDisabled());
+    assert.equal(await p.evaluate(() => testPanels.battle.player.cash),800);
+    await p.click('.shop-shell .gear[value=smg]');
     await p.selectOption('.shop-shell select', '1');
     await p.click('[data-buy]');
     assert.deepEqual(
@@ -139,6 +143,34 @@ try {
       testPanels.battle.match.countdown = 0;
       testPanels.shop.paint();
     });
+    assert.ok(await p.locator('.field-menu').isVisible());
+    assert.ok(await p.locator('[data-buy]').isDisabled());
+    await p.click('[data-close]');
+    await p.evaluate(() => {
+      testPanels.start();
+      testPanels.battle.player.cash = 3500;
+      testPanels.shop.open(true);
+    });
+    await p.click('.shop-shell .gear[value=smg]');
+    assert.equal(await p.evaluate(() => testPanels.battle.player.cash),3500);
+    await p.dblclick('.shop-shell .gear[value=carbine]');
+    assert.deepEqual(await p.evaluate(() => [testPanels.battle.player.owned,testPanels.battle.player.cash]),['carbine',1200]);
+    assert.ok(await p.locator('.field-menu').isHidden());
+    await p.evaluate(() => {
+      testPanels.shop.open(true);
+    });
+    await p.click('.shop-shell [data-filter="3"]');
+    assert.equal(await p.locator('.shop-shell .gear:visible').count(),2);
+    await p.evaluate(() => {
+      testPanels.battle.match.countdown = 0;
+      testPanels.shop.paint();
+    });
+    assert.ok(await p.locator('.shop-shell [data-filter="3"]').isDisabled());
+    await p.dblclick('.shop-shell .gear[value=smg]');
+    await p.evaluate(() => testPanels.shop.key({code:'Enter'}));
+    assert.equal(await p.evaluate(() => testPanels.battle.player.cash),1200);
+    await check('expired','.shop-shell');
+    await p.evaluate(() => testPanels.shop.key({code:'KeyB'}));
     assert.ok(await p.locator('.field-menu').isHidden());
     await p.evaluate(() => {
       testPanels.hud.board(true);
@@ -184,6 +216,35 @@ try {
     await check('archive', '.battle-viewer.full');
     await p.click('.battle-viewer.full footer button:last-of-type');
     console.log(width, 'PASS');
+  }
+  await p.setViewportSize({width:1280,height:720});
+  for (const type of ['control','chapter','survival','tdm']) {
+    await p.evaluate(async type => {
+      const {createMatch} = await import('/src/battle-combat.js');
+      const {startOperation} = await import('/src/operations.js');
+      testPanels.start();
+      const {battle,hud}=testPanels;
+      const m=createMatch('easy',type);
+      m.actors=battle.match.actors;
+      battle.match=m;
+      m.time=1;
+      startOperation(m);
+      if (m.zones) {
+        m.zones[0].owner='blue';
+        m.zones[1].owner='red';
+        m.zones[2].contested=true;
+      }
+      if (m.chapter) Object.assign(m.chapter,{index:1,seconds:1.5});
+      hud.reset(true);
+      hud.update(battle);
+    },type);
+    const strip=p.locator('.operation-strip');
+    assert.ok(await strip.isVisible());
+    assert.ok(await strip.getAttribute('aria-label'));
+    if (type==='control') assert.equal(await strip.locator('.zone').count(),3);
+    if (type==='chapter') assert.equal(await strip.locator('progress').evaluate(el=>el.position),.5);
+    if (type==='tdm') assert.equal(await strip.locator('progress').count(),1);
+    await strip.screenshot({path:'artifacts/review/'+type+'-strip.png'});
   }
   assert.deepEqual(errors, []);
 } finally {

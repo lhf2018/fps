@@ -16,11 +16,23 @@ export function createLmgModel() {
   box(m.olive, 0, .025, .050, .082, .105, .355, .012);
   box(m.darksteel, 0, .083, .020, .076, .050, .300, .010);
   box(m.black, 0, .112, .020, .068, .012, .270, .004);
-  for (let i = 0; i < 7; i++) box(m.gunmetal, 0, .120, -.105 + i * .040, .060, .006, .018, .002);
+  kit.rail(.119,.020,.262);
+  for(const side of [-1,1]) {
+    box(m.gunmetal,side*.029,.118,.02,.0045,.003,.247,.001);
+    box(m.black,side*.041,.061,.018,.0015,.002,.254,.0006);
+    for(const z of [-.095,-.067,.028,.053,.088,.137]) {
+      cylinder(m.darksteel,side*.041,.049,z,.0047,.003,'x');
+      cylinder(m.black,side*.043,.049,z,.0023,.0013,'x',6);
+    }
+  }
   // Feed cover on the left side, hinged at the top.
   const feedCover = group('lmg-feed-cover', -.038, .090, -.010);
   feedCover.add(box(m.darksteel, 0, 0, 0, .010, .050, .160, .006));
   feedCover.add(box(m.black, -.006, -.010, 0, .006, .030, .120, .004));
+  for(const z of [-.046,.046]) {
+    feedCover.add(cylinder(m.gunmetal,-.009,-.010,z,.004,.003,'x'));
+    feedCover.add(cylinder(m.black,-.0108,-.010,z,.002,.001,'x',6));
+  }
   for (const side of [-1,1]) {
     box(m.gunmetal,side*.041,.042,.136,.004,.034,.147,.002);
     for (let i=0;i<8;i++) box(m.olive,side*.043,.042,.083+i*.015,.004,.023,.008,.001,-.27);
@@ -52,8 +64,15 @@ export function createLmgModel() {
   box(m.black, 0, .135, -.035, .028, .040, .095, .006);
   cylinder(m.gunmetal, 0, .132, -.045, .0045, .090, 'z', 10);
   box(m.darksteel, 0, .150, -.030, .028, .012, .070, .004);
-  box(m.black, 0, .160, -.055, .014, .020, .014, .003);
-  box(m.black, 0, .160, .015, .020, .020, .012, .003);
+  torus(m.gunmetal,0,.160,.012,.007,.002,'z');
+  for(const side of [-1,1]) {
+    box(m.black,side*.011,.155,.012,.004,.022,.012,.0014);
+    cylinder(m.darksteel,side*.015,.150,.012,.006,.007,'x');
+    cylinder(m.black,side*.019,.150,.012,.0027,.002,'x',6);
+  }
+  for(const side of [-1,1]) box(m.black,side*.009,.108,-.204,.007,.092,.018,.002,0,0,side*.10);
+  box(m.gunmetal,0,.151,-.204,.017,.005,.014,.001);
+  box(m.gunmetal,0,.156,-.204,.0028,.008,.004,.0008);
 
   // Collapsible stock with a straight buffer tube and shoulder pad.
   cylinder(m.gunmetal, 0, .030, .305, .020, .220, 'z', 14);

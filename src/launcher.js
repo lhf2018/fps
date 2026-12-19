@@ -86,7 +86,7 @@ const MISSIONS = [
     fields: ['difficulty', 'rules', 'cheat', 'weather', 'light', 'team', 'format'],
     defaults: { format:'casual', difficulty:'normal', rules:'arcade', cheat:'0', weather:'clear', light:'day', team:'5' },
     tag: '双点攻防',
-    brief: '港区双点 · 每局一条命，休闲七局四胜，经典十三局七胜。按住互动键安装或拆除，Z 指挥队友。',
+    brief: '进攻方安装炸弹，防守方拆除。每局一次生命。',
     deployLabel: '准备部署',
   },
   {

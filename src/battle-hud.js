@@ -1,6 +1,6 @@
 import {keyLabel,keybindDefaults} from './keybinds.js';
 import {eventDirector} from './match-events.js';
-import {operationText,chapterTarget} from './operations.js';
+import {operationText,chapterTarget,stages} from './operations.js';
 import {operations} from './battle-rules.js';
 import {card,gearName,portrait,prefs,icon,cue,rememberGear,lockerData} from './field-ui.js';
 import {sites, spectator, objective as nearby, orders} from './demolition.js';
@@ -29,9 +29,21 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
   const briefing=document.createElement('div');
   briefing.className='demolition-info';
   briefing.hidden=true;
-  briefing.innerHTML='<b></b><span></span><progress max="1"></progress>';
+  briefing.innerHTML='<div class="round-line"></div><span></span><progress max="1" hidden></progress>';
   hud.append(briefing);
   const [status,hint,taskProgress]=briefing.children;
+  // Key labels can come from saved bindings.
+  const keyText=document.createElement('span');
+  function keycap(code) {
+    keyText.textContent=keyLabel(code);
+    return '<kbd>'+keyText.innerHTML+'</kbd>';
+  }
+  let lineMarkup;
+  function roundLine(markup) {
+    if (lineMarkup === markup) return;
+    lineMarkup = markup;
+    status.innerHTML = markup;
+  }
   const roster=document.createElement('div');
   roster.className='round-roster';
   const ring=document.createElement('div');
@@ -76,35 +88,95 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
     const carrier=m.actors[d.carrier];
     const blue=living('blue'),red=living('red');
     const matchPoint=Math.max(m.scores.blue,m.scores.red)===m.goal-1;
-    const score=blue+' VS '+red;
-    status.textContent=(matchPoint?'赛点  /  ':'')+score+'　·　'+side+'方　'+(d.planted?d.planted.code+' 点已安装':'先胜 '+m.goal+' 局');
-    if (action) ring.style.setProperty('--done',360*action.elapsed/action.total+'deg');
+    const prep=m.countdown>0;
+    const active=me.alive && !d.winner;
+    const point=nearby(m,me);
+    const distance=site=>Math.round(Math.hypot(me.x-site.x,me.z-site.z))+'m';
+    const siteLabel=site=>`<i class="site${site.code==='B'?' site-b':''}">${site.code}</i>`;
+    const siteBadge=site=>siteLabel(site)+distance(site);
+    const orderState={'执行中':'…','已到位':'✓','无法执行':'×'};
+    const numbers=`<b class="allies">${blue}</b> / <b class="foes">${red}</b>`;
+    const team=`${icon(side==='进攻'?3:9)}${side}`;
+    let line='', subtitle='';
     briefing.dataset.state=d.winner?(d.winner==='blue'?'win':'loss'):d.planted?'alert':'';
-    taskProgress.hidden=!action;
-    if (action) taskProgress.value=action.elapsed/action.total;
+    taskProgress.hidden=!active || !(action || prep || d.planted);
+    if(action) {
+      taskProgress.value=action.elapsed/action.total;
+      ring.style.setProperty('--done',360*taskProgress.value+'deg');
+    } else if(prep) taskProgress.value=m.countdown/(d.classic?18:12);
+    else if(d.planted) taskProgress.value=d.remaining/40;
     if (d.winner) {
-      status.textContent=(d.winner==='blue'?'回合胜利':'回合失败')+'　'+d.reason;
-      hint.textContent=(d.award?d.award+'\n':'')+'MVP　'+d.mvp+'　·　'+d.contribution+'\n'+m.history.map(r=>(r.team==='blue'?'胜':'负')+'·'+({'防守方全灭':'歼灭','进攻方全灭':'歼灭','进攻超时':'超时','拆除成功':'拆除','爆破成功':'爆破'})[r.reason]).join('  ')+'　'+Math.ceil(d.pause)+' s';
+      const timeline=m.history.map(r=>`<i class="outcome ${r.team}" title="${r.reason}">${r.team==='blue'?'✓':'×'}</i>`).join('');
+      line=`<b>${d.winner==='blue'?'回合胜利':'回合失败'}</b>${d.reason}<small>${Math.ceil(d.pause)}s</small>`;
+      subtitle=(d.award?d.award+'\n':'')+'MVP　'+d.mvp+'　·　'+d.contribution;
+      line+='<div class="outcomes">'+timeline+'</div>';
     } else if (!me.alive) {
-      hint.textContent=watch?'观战 '+watch.name+' · '+Math.ceil(watch.hp)+' HP · 左右键切换 · 按住空格加速':'等待回合结束 · 按住空格加速';
-    } else if (d.menu) {
-      hint.textContent='1 前往 A　2 前往 B　3 跟随我\n4 原地防守　5 请求支援　6 自由行动';
-    } else if (m.countdown>0) {
-      hint.textContent=(d.round===m.goal?'攻守互换 · ':'')+'$'+me.cash+' · B 采购 · '+(weapons[me.weapon]?.label??'空手')+'　Z 指挥';
-    } else if (nearby(m,me)) {
-      hint.textContent=action?'正在'+task+' · '+(action.total-action.elapsed).toFixed(1)+'s':'按住 '+keyLabel(binds.interact)+' '+task;
+      line='<kbd>左键</kbd> ◀　▶ <kbd>右键</kbd> <kbd>空格</kbd>加速';
+      subtitle=watch?'观战 '+watch.name+' · '+Math.ceil(watch.hp)+' HP':'等待回合结束';
     } else {
-      const mission=d.planted?(side==='进攻'?'守住目标':'前往拆除'):side==='防守'?'守卫 A / B':d.dropped?'拾取掉落的任务包':carrier===me?'携包前往 A / B':carrier.name+' 携包';
-      hint.textContent=(living('blue')===1?'最后一人 · ':'')+mission+'　|　Z '+(d.order?orders[d.order]:'指挥');
+      line=(matchPoint?'<b>赛点</b>':'')+team;
+      if (prep) {
+        if (d.round===m.goal) line+=' · 换边';
+        line+=`<b class="funds">$${me.cash}</b><kbd>B</kbd>采购`;
+      } else {
+        line+=numbers;
+        if (point) {
+          line+=siteLabel(point)+keycap(binds.interact)+
+            (action?task+' '+(action.total-action.elapsed).toFixed(1)+'s':'按住'+task);
+        } else if (d.planted) {
+          line+=(side==='进攻'?'守住':'拆除')+siteBadge(d.planted);
+        } else if (side==='进攻' && d.dropped) {
+          line+=icon(13)+'拾取 '+distance(d.dropped);
+        } else {
+          if (side==='进攻') line+=icon(13)+(carrier===me?'携包':carrier?.name??'');
+          line+=sites.map(siteBadge).join('');
+        }
+      }
+      if (!action) line+='<kbd>Z</kbd>'+(d.order?orders[d.order]+(orderState[d.command]??''):'指挥');
     }
-    if(d.order&&me.alive&&!d.winner)hint.textContent+=' · '+d.command;
     if (!d.winner && d.message?.until>m.time && !d.menu && !action) {
-      if(prefs.subtitles&&!status.textContent.includes(d.message.text)) hint.textContent+='\n◈  '+d.message.text;
+      if(prefs.subtitles && !d.message.text.startsWith('已装备 ') && d.message.text!==d.planted?.code+' 点已安装')
+        subtitle+=(subtitle?'\n':'')+'◈  '+d.message.text;
       if (lastMessage!==d.message) { lastMessage=d.message; speak(d.message.text); }
     }
+    roundLine(line);
+    if (hint.textContent!==subtitle) hint.textContent=subtitle;
     const beat=Math.ceil(d.remaining*(left<=5?4:left<=10?2:1));
     if (d.planted && !d.winner && lastBeep!==beat) playSound('ui-tab',left<=10?.72:.34,0,left<=5?1.6:1);
     lastBeep=beat;
+  }
+  let objectiveMarkup;
+  function updateOperation(m, player) {
+    let markup='', description=operationText(m,keyLabel(binds.interact));
+    if (m.zones) {
+      markup=m.zones.map(z=>{
+        const side=z.contested?'contested':z.owner||'neutral';
+        const mark=z.contested?'⚔':z.owner==='blue'?'✓':z.owner==='red'?'×':'·';
+        return `<b class="zone ${side}">${z.code} ${mark}</b>`;
+      }).join('');
+    } else if (m.chapter) {
+      const c=m.chapter, stage=stages[c.index], site=chapterTarget(m);
+      if (!stage) markup='✓ 货单已送达';
+      else {
+        const distance=Math.round(Math.hypot(site.x-player.x,site.z-player.z));
+        const task=c.contested?'争夺中':(c.index===1?keycap(binds.interact)+'按住 ':'')+stage.name;
+        markup=`${c.index+1}/${stages.length}　${site.name} ${distance}m　${c.lost?'货单丢失 · ':''}${task}
+          <progress max="${stage.seconds}" value="${c.seconds.toFixed(1)}"></progress>`;
+      }
+    } else if (m.wave) {
+      const {number,rest}=m.wave;
+      const left=m.actors.filter(a=>a.team==='red'&&a.alive).length;
+      markup=`${icon(5)} ${number}/${m.goal}　${rest?'整备 '+Math.ceil(rest)+'s':icon(4)+' × '+left}`;
+    } else if (m.type==='tdm' && m.time>0 && player.stats.kills<5) {
+      const kills=player.stats.kills;
+      markup=`${icon(4)} ${kills}/5 <progress max="5" value="${kills}"></progress>`;
+      description='个人挑战 '+kills+' / 5';
+    }
+    if (markup===objectiveMarkup) return;
+    objectiveMarkup=markup;
+    strip.hidden=!markup;
+    strip.setAttribute('aria-label',description);
+    strip.innerHTML=markup;
   }
   let boardSignature;
   const tables = {};
@@ -776,7 +848,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       return !!clip;
     },
     reset(active) {
-      director.reset();rosterKey=null;strip.hidden=true;
+      director.reset();rosterKey=null;objectiveMarkup=null;strip.hidden=true;
       clearLoadout();
       close();
       board(false);
@@ -802,7 +874,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       const { time, scores, limit, goal } = b.match;
       const countdown = b.match.countdown ?? 0;
       const countdownEl = hud.querySelector('.battle-countdown');
-      if (countdown > 0.02 && !b.match.demolition?.shop) {
+      if (countdown > 0.02 && !b.match.demolition) {
         countdownEl.hidden = false;
         countdownEl.textContent = String(Math.ceil(countdown));
       } else if (!countdownEl.hidden) {
@@ -812,14 +884,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
       updateRound(b.match);
       director.update(b.match);
       const m=b.match;
-      let objectiveText=operationText(m,keyLabel(binds.interact));
-      if(m.type==='tdm'&&m.time>0){
-        const fraction=m.goal?Math.max(scores.blue,scores.red)/m.goal:time/m.limit;
-        objectiveText=(fraction>.8?'决胜阶段':fraction>.4?'中盘争夺':'开局交锋')+(b.player.stats.kills<5?'　个人挑战 '+b.player.stats.kills+' / 5':'');
-      }
-      if(m.chapter&&chapterTarget(m)){const t=chapterTarget(m);objectiveText+='　'+Math.round(Math.hypot(t.x-b.player.x,t.z-b.player.z))+' 米'}
-      strip.hidden=!objectiveText;
-      if(strip.textContent!==objectiveText)strip.textContent=objectiveText;
+      updateOperation(m,b.player);
       if(!m.demolition)updateRoster(m,{round:0});
       nextUpdate = time + 0.1;
       const p = (b.match.demolition&&spectator(b.match))||b.player,
@@ -843,7 +908,7 @@ export function createBattleHud(obstacles, playSound, clearInput, feedback = nul
         pickupEl.hidden = true;
       }
       label('.match-clock small',operations[m.type]?.label??(b.match.demolition?'第 '+b.match.demolition.round+' / '+(2*b.match.goal-1)+' 回合':(b.match.hardpoint?(m.overtime?'争夺加时':goal?'热点 · '+goal+' 分':'限时热点'):goal===null?'限时赛':goal+' 杀获胜')+(b.match.hardcore?' · 真实':'')));
-      label('time',clock(b.match.demolition?Math.ceil(b.match.demolition.remaining):limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
+      label('time',clock(b.match.demolition?Math.ceil(countdown || b.match.demolition.remaining):limit===null?Math.floor(time):Math.max(0,Math.ceil(limit-time))));
       const hp=Math.ceil(p.hp);
       if(healthMeter.value!==hp&&hp>0&&p.id===0){
         health.animate([{borderLeftColor:hp>healthMeter.value?'#90ffcb':'#ff6c4f'},{borderLeftColor:'#ffffff26'}],{duration:460});

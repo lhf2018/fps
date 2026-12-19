@@ -509,7 +509,7 @@ export function createBattleMode({
     }
     if (match.countdown > 1e-6) {
       match.countdown = Math.max(0, match.countdown - dt);
-      if (match.countdown < 1e-6) { match.countdown = 0; if(d) d.shop=false; }
+      if (match.countdown < 1e-6) match.countdown = 0;
       return null;
     }
     match.time += dt;

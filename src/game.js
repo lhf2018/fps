@@ -241,7 +241,7 @@ export async function startGame(settings, progress) {
   weaponFill.position.set(.29, .015, -.34);
   weaponFill.layers.set(weaponLightLayer);
   camera.add(weaponFill);
-  const weaponRim = new THREE.PointLight(0xffd3a2, quality.lighting ? .18 : 0, 1.05, 2);
+  const weaponRim = new THREE.PointLight(0xffe2bc, quality.lighting ? .10 : 0, 1.05, 2);
   weaponRim.position.set(.02, .17, -.62);
   weaponRim.layers.set(weaponLightLayer);
   camera.add(weaponRim);
@@ -250,14 +250,14 @@ export async function startGame(settings, progress) {
   // as a light source reflected on the steel.
   // A soft front fill reads the flats of the receiver without bleaching the
   // blued steel to chrome.
-  const weaponFace = new THREE.PointLight(0xffe7cc, quality.lighting ? .022 : 0, 1.55, 2);
-  weaponFace.position.set(.055, .020, -.235);
+  const weaponFace = new THREE.PointLight(0xd9e6f3, quality.lighting ? .028 : 0, 1.55, 2);
+  weaponFace.position.set(-.075, .085, .045);
   weaponFace.layers.set(weaponLightLayer);
   camera.add(weaponFace);
   RectAreaLightUniformsLib.init();
-  const weaponSoftbox = new THREE.RectAreaLight(0xfff1dc, quality.lighting ? 2.15 : .55, .62, .19);
-  weaponSoftbox.position.set(-.28, .30, -.28);
-  weaponSoftbox.lookAt(0, 0, -.52);
+  const weaponSoftbox = new THREE.RectAreaLight(0xfff0d9, quality.lighting ? 3.55 : 1.15, .48, .26);
+  weaponSoftbox.position.set(-.32, .12, -.16);
+  weaponSoftbox.lookAt(.08, -.08, -.36);
   weaponSoftbox.layers.set(weaponLightLayer);
   camera.add(weaponSoftbox);
   const weaponSoftboxCool = new THREE.RectAreaLight(0xc9e0ff, quality.lighting ? 1.35 : .25, .22, .42);
@@ -2206,7 +2206,7 @@ let shellsInserted = 0;
   window.addEventListener('keydown', event => {
     if (keybindListening) return;
     if(field.active){
-      if(event.target.tagName==='SELECT'&&event.code!=='Escape'&&!/^Digit/.test(event.code))return;
+      if(event.target.tagName==='SELECT'&&!['Escape','KeyB','KeyZ'].includes(event.code)&&!/^Digit/.test(event.code))return;
       event.preventDefault();field.key(event);return;
     }
     if(event.code==='Escape'&&battleHud?.playing){event.preventDefault();battleHud.close();resumePointerLockFromGesture();return}
@@ -2745,118 +2745,50 @@ let shellsInserted = 0;
 
   let adsReliefValue = .235;
   function pose(renderReload = reloadProgress, time = elapsed) {
-    // Keep the reference's 78-degree weapon projection as the world zooms in.
     const projectionScale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(baseFov/2));
-    const framingSize = firstPerson.size * (weaponId === 'gatling' ? 1.22 : weaponId === 'lmg' ? 1.14 : weaponId === 'rpg' ? 1.10 : 1);
+    const grip = firstPerson(weaponId);
+    const sightWeight = Math.min(1, aim / .8);
+    const framingSize = THREE.MathUtils.lerp(grip.size, grip.aimedSize, sightWeight);
     weaponView.scale.set(projectionScale * framingSize, projectionScale * framingSize, 1);
     const switchAge = time - switchStarted;
     const lowered = THREE.MathUtils.smoothstep(switchAge, 0, stowDuration)
       - THREE.MathUtils.smoothstep(switchAge, stowDuration + 16, switchDuration);
     const cycle = boltProgress(weapon,time-boltStarted) || pumpProgress(weapon,time-pumpStarted);
     const boltTilt = THREE.MathUtils.smoothstep(cycle,.06,.28) * (1-THREE.MathUtils.smoothstep(cycle,.73,1));
-    const sightWeight = Math.min(1, aim / .8);
     const tilt = THREE.MathUtils.smoothstep(renderReload, 0, 0.22)
       - THREE.MathUtils.smoothstep(renderReload, 0.73, 1);
-    const bodyOffset = Math.min(firstPerson.x, camera.aspect * .25);
+    const bodyOffset = Math.min(grip.x, camera.aspect * .25);
     const horizontalBob = Math.sin(stride) * strideWeight;
     const verticalBob = Math.sin(stride * 2) * strideWeight;
     blaster.position.set(bodyOffset + horizontalBob * 0.011 - turnLag.x * 0.19 - tilt * 0.045,
-      firstPerson.y + verticalBob * 0.009 + Math.sin(breath) * (0.003 + (lowHealth ? 0.0018 : 0)) + tilt * 0.092 - landing * 0.032 - sprint * .18,
-      firstPerson.z + kick * 0.058 - tilt * 0.055);
-    blaster.rotation.set(.020 + kick * 0.115 + turnLag.y + tilt * 0.14 - landing * 0.065 - sprint * .12,
-      .060 + turnLag.x + tilt * 0.14 + sprint * .27, .015 + horizontalBob * 0.017 - tilt * 0.36 + kick * 0.014);
+      grip.y + verticalBob * 0.009 + Math.sin(breath) * (0.003 + (lowHealth ? 0.0018 : 0)) + tilt * 0.092 - landing * 0.032 - sprint * .18,
+      grip.z + kick * 0.058 - tilt * 0.055);
+    blaster.rotation.set(grip.pitch + kick * 0.115 + turnLag.y + tilt * 0.14 - landing * 0.065 - sprint * .12,
+      grip.yaw + turnLag.x + tilt * 0.14 + sprint * .27, grip.roll + horizontalBob * 0.017 - tilt * 0.36 + kick * 0.014);
     const hipWeight = 1 - sightWeight;
     blaster.rotation.set(blaster.rotation.x * hipWeight + aim * kick * 0.036,
       blaster.rotation.y * hipWeight, blaster.rotation.z * hipWeight);
-    // The shotgun is a metre of steel and walnut: at the hip it sits further
-    // out from the eye, and its bead sight needs more eye relief than the
-    // carbine's optic so the comb does not swallow the sight picture.
     const shotgunFraming = weaponId === 'shotgun' || weaponId === 'doublebarrel';
-    const smgFraming = weaponId === 'smg';
     const gatlingFraming = weaponId === 'gatling';
-    const dmrFraming = weaponId === 'dmr';
-    const lmgFraming = weaponId === 'lmg';
-    const rpgFraming = weaponId === 'rpg';
-    const hipBias = 1 - sightWeight;
-    if (weaponId === 'pistol') {
-      blaster.position.z += .024 * hipBias;
-      blaster.rotation.y += .045 * hipBias;
-    } else if (shotgunFraming) {
-      blaster.position.x += .046 * hipBias;
-      blaster.position.y -= .020 * hipBias;
-      blaster.position.z -= .104 * hipBias;
-      blaster.rotation.x -= .038 * hipBias;
-      blaster.rotation.y += .052 * hipBias;
-      blaster.rotation.z += .022 * hipBias;
-      if (weaponId === 'doublebarrel') {
-        // The straight-hand stock sits further behind the grip than the pump
-        // gun's, so push the whole gun forward before it can fill the screen.
-        blaster.position.x += .028 * hipBias;
-        blaster.position.y -= .028 * hipBias;
-        blaster.position.z -= .165 * hipBias;
-        blaster.rotation.y += .045 * hipBias;
-      }
-    } else if (smgFraming) {
-      // The VX-9C is a compact 9 mm: hold it further from the eye than the
-      // AX carbine so its optic and stock do not crowd the camera.
-      blaster.position.x -= .004 * hipBias;
-      blaster.position.y -= .004 * hipBias;
-      blaster.position.z -= .112 * hipBias;
-      blaster.rotation.y += .012 * hipBias;
-    } else if (gatlingFraming) {
-      // A loaded M134 weighs more than a rifle and its mass sits forward of the
-      // hands. The carry pose therefore drops the receiver onto the hip, rolls
-      // the top of the gun slightly outward, tucks both elbows and keeps the
-      // optic clear of the eye line. The support hand stays under the fixed
-      // handguard, never near the spinning barrels. At aim the weapon squares
-      // up around the optic and the support hand braces down.
-      blaster.position.x += .155 * hipBias;
-      blaster.position.y -= .145 * hipBias;
-      blaster.position.z += .015 * hipBias;
-      blaster.rotation.x -= .028 * hipBias;
-      blaster.rotation.y += .320 * hipBias;
-      blaster.rotation.z -= .074 * hipBias;
+    if (gatlingFraming) {
       // A hint of muzzle-heavy sag keeps the optic below the horizon at hip.
       blaster.rotation.x -= (1 - aim) * .022;
       // Slow, heavy breathing and a visible inertial lag on turns sell the
       // weight; the values are small enough to keep the dot steady at aim.
-      blaster.position.x += Math.sin(breath * .72) * .0024 * hipBias;
-      blaster.position.y += Math.cos(breath * .91) * .0038 * hipBias - turnLag.y * .004;
-      blaster.rotation.z += Math.sin(breath * .72) * .009 * hipBias;
-      blaster.rotation.y += turnLag.x * .055 * hipBias;
-    } else if (lmgFraming) {
-      // The M249 is muzzle-heavy but shoulder-fired: tuck it lower and further
-      // out than the carbine, with a slower sway than the rotary gun.
-      blaster.position.x += .085 * hipBias;
-      blaster.position.y -= .078 * hipBias;
-      blaster.position.z -= .035 * hipBias;
-      blaster.rotation.x -= .024 * hipBias;
-      blaster.rotation.y += .190 * hipBias;
-      blaster.rotation.z -= .048 * hipBias;
-      blaster.position.y += Math.cos(breath * .84) * .0026 * hipBias;
-      blaster.rotation.z += Math.sin(breath * .66) * .007 * hipBias;
-    } else if (rpgFraming) {
-      // The loaded RPG carries its mass well forward of the grip, so the tube
-      // sits low across the body at the hip and squares up on the sights at aim.
-      blaster.position.x += .125 * hipBias;
-      blaster.position.y -= .120 * hipBias;
-      blaster.position.z += .010 * hipBias;
-      blaster.rotation.x -= .030 * hipBias;
-      blaster.rotation.y += .260 * hipBias;
-      blaster.rotation.z -= .060 * hipBias;
-      blaster.position.x += Math.sin(breath * .70) * .0022 * hipBias;
-      blaster.position.y += Math.cos(breath * .88) * .0030 * hipBias;
-    } else if (dmrFraming) {
-      // The long Mk14 balances just ahead of the magazine well.
-      blaster.position.x += .018 * hipBias;
-      blaster.position.y -= .024 * hipBias;
-      blaster.position.z -= .055 * hipBias;
-      blaster.rotation.y += .030 * hipBias;
+      blaster.position.x += Math.sin(breath * .72) * .0024 * hipWeight;
+      blaster.position.y += Math.cos(breath * .91) * .0038 * hipWeight - turnLag.y * .004;
+      blaster.rotation.z += Math.sin(breath * .72) * .009 * hipWeight;
+      blaster.rotation.y += turnLag.x * .055 * hipWeight;
+    } else if (weaponId === 'lmg') {
+      blaster.position.y += Math.cos(breath * .84) * .0026 * hipWeight;
+      blaster.rotation.z += Math.sin(breath * .66) * .007 * hipWeight;
+    } else if (weaponId === 'rpg') {
+      blaster.position.x += Math.sin(breath * .70) * .0022 * hipWeight;
+      blaster.position.y += Math.cos(breath * .88) * .0030 * hipWeight;
     }
     // Rotate around the optic center so the dot stays on the camera's hit ray.
     aimedPosition.copy(sightCenter).applyQuaternion(blaster.quaternion).negate();
-    const eyeRelief = smgFraming ? .300 : gatlingFraming ? .405 : lmgFraming ? .330 : rpgFraming ? .360 : dmrFraming ? .255 : .235;
-    aimedPosition.z -= (shotgunFraming ? adsReliefValue : eyeRelief) - kick * 0.058;
+    aimedPosition.z -= (shotgunFraming ? adsReliefValue : grip.relief) - kick * 0.058;
     blaster.position.lerp(aimedPosition, sightWeight);
     // Brace the heavy rotary gun below the sight line, including while firing.
     if (gatlingFraming) {
@@ -2953,9 +2885,14 @@ let shellsInserted = 0;
     const pointerPrompt = !field.active && !simulatedInput && state === 'playing'
       && !document.pointerLockElement && !deathTransition && !battleHud?.watchingKillcam
       && (activeMode !== 'battle' || battle?.player?.alive) ? '点击画面继续' : '';
-    const ammoPrompt = pointerPrompt || (elapsed < meleeLockedUntil ? '匕首已锁定 · 无法丢弃' : spinningUp ? '电机预转…'
-      : refilledAt ? '正在换弹' : boltProgress(weapon,elapsed-boltStarted) ? '拉栓上膛' : state !== 'playing' || !weaponId || weapon.melee || ammo > Math.ceil(weapon.capacity * .2) ? ''
-      : canReload ? 'R  换弹' : '备弹耗尽');
+    const cycling = boltProgress(weapon,elapsed-boltStarted);
+    const ammoPrompt = pointerPrompt || (elapsed < meleeLockedUntil ? '无法丢弃' : spinningUp ? '预转'
+      : refilledAt ? '换弹' : cycling ? '上膛' : state !== 'playing' || !weaponId || weapon.melee || ammo > Math.ceil(weapon.capacity * .2) ? ''
+      : canReload ? keyLabel(binds.reload)+'  换弹' : '备弹耗尽');
+    const progress = spinningUp ? gatlingSpin : refilledAt ? reloadProgress : cycling;
+    if (!pointerPrompt && (spinningUp || refilledAt || cycling)) {
+      reloadHint.style.setProperty('--ready', Math.round(progress * 100) + '%');
+    } else if (reloadHint.style.length) reloadHint.style.removeProperty('--ready');
     writeText(reloadHint, ammoPrompt);
     const hideReloadHint = !ammoPrompt;
     if (reloadHint.hidden !== hideReloadHint) reloadHint.hidden = hideReloadHint;
@@ -3375,9 +3312,23 @@ let shellsInserted = 0;
   if (!canvas.requestPointerLock || matchMedia('(pointer: coarse)').matches) {
     showMenu(missionTitle, '进入游戏', '请使用带键盘和鼠标的桌面浏览器。');
   } else {
-    showMenu(missionTitle, '进入游戏', selectedMode === 'battle' ? '蓝队出战 · '+describeRule(battle.match)+'。按住 Tab 查看记分板，F 跳过阵亡回放。' : selectedMode === 'mission'
+    showMenu(missionTitle, '进入游戏', selectedMode === 'battle' ? describeRule(battle.match) : selectedMode === 'mission'
       ? '从西侧终端取得路线。完成两项任务可提前撤离，完成全部目标可获取额外奖励。M 查看支线。'
       : '场景已就绪。点击进入以锁定鼠标。');
+    if (selectedMode === 'battle') {
+      const keys = document.createElement('span');
+      keys.className = 'deploy-keys';
+      const shortcuts = demolition
+        ? [['B','采购'],['Z','指挥'],[keyLabel(binds.interact),'按住安装 / 拆除']]
+        : [['Tab','计分板'],['F','跳过回放']];
+      for (const [key, label] of shortcuts) {
+        const cap = document.createElement('kbd');
+        cap.textContent = key;
+        keys.append(cap,label);
+      }
+      if (demolition) result.textContent = (classic?'十三局七胜':'七局四胜')+' · 每局 2 分钟';
+      result.append(keys);
+    }
     action.disabled = false;
     if(new URLSearchParams(location.search).has('archive')&&battleHud)battleHud.showArchive(readLastReplay());
   }

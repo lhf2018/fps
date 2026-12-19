@@ -45,7 +45,73 @@
   color: #e4e8e8;
 }
 #range .shop-shell .inventory {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(62px, calc(20% - .64vh));
+}
+#range .shop-shell .gear {
+  grid-template: 1fr 1fr / minmax(0, 1fr) 35%;
+  padding: .45vh .6vw .45vh 1.35vw;
+  column-gap: 1vw;
+}
+.shop-shell .gear img {
+  grid-area: 1 / 1 / 3 / 2;
+}
+.shop-shell .gear > * { pointer-events: none; }
+.shop-shell .gear span { align-self: end; }
+.shop-shell .gear b { align-self: start; margin-top: .55vh; font-size: 1.12em; }
+.shop-shell .gear.owned b { color: #98efbf; }
+#range .shop-shell .gear:hover:not([aria-pressed=true]) {
+  border-color: #eee8d4;
+  box-shadow: none;
+  background: radial-gradient(ellipse at 40% 32%, #566471, #26343e);
+}
+.shop-shell header { white-space: nowrap; }
+.shop-shell time { font-family: var(--num); }
+.shop-shell.expired time { color: #ffb596; font-family: inherit; }
+.shop-shell.expired [data-close] { background: var(--gold); color: #121c24; }
+.shop-shell .gear-specs { display: grid; gap: .65vh; }
+.gear-specs div {
+  display: grid;
+  grid-template-columns: 3em 4em 1fr;
+  align-items: center;
+  font-size: clamp(12px, .98vw, 20px);
+  color: #cad5de;
+}
+.gear-specs b { font-family: var(--num); color: white; }
+.gear-specs meter { width: 100%; height: 12px; }
+.gear-specs meter::-webkit-meter-bar { background: #414d58; border: none; border-radius: 0; }
+.gear-specs meter::-webkit-meter-optimum-value { background: #8ad9e7; }
+.purchase-info .balance {
+  margin: 1.5vh 0;
+  color: var(--gold);
+  white-space: pre;
+  font-weight: bold;
+}
+.purchase-info p[role=status] { margin: 1vh 0 0; color: #a7ebd4; }
+.shop-shell .buyers { display: flex; gap: .48vw; }
+#range .shop-shell [data-to] {
+  position: relative;
+  padding: 0;
+  width: clamp(26px, 2.7vw, 52px);
+  aspect-ratio: 1;
+}
+#range .shop-shell [data-to]:is(:hover,[aria-pressed=true]) { outline: 2px solid var(--gold); }
+.buyers img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.buyers i {
+  position: absolute;
+  right: -4px;
+  top: -5px;
+  width: 1.3em;
+  border-radius: 50%;
+  font-style: normal;
+  background: var(--gold);
+  color: #141d27;
+}
+.shop-shell footer span { margin-left: auto; color: var(--gold); }
+@media(max-width: 1000px) {
+  #range .shop-shell { width: 97vw; gap: 1vw; }
+  .shop-shell header { font-size: 15px; gap: .8vw; flex-wrap: wrap; }
+  #range .shop-shell .gear { grid-template-columns: minmax(0,1fr) 42%; }
 }
 #range .gear.costly img {
   opacity: 0.46;
@@ -66,7 +132,8 @@
   margin-top: 1.4vh;
 }
 #range .purchase-info .hero-gear {
-  height: 19vh;
+  height: 14vh;
+  margin: 1vh 0;
 }
 #range .orders {
   position: relative;
@@ -444,6 +511,68 @@ body[data-hud='minimal'] #range :is(.battle-status, .throwables) {
 #range .battle-countdown {
   pointer-events: none;
 }
+#range #battle-hud.rounds .demolition-info:not([data-state=win],[data-state=loss]) {
+  top: 102px;
+  padding: 6px 13px;
+  border: var(--wire);
+  border-radius: 2px;
+  font-size: clamp(13px, 1vw, 22px);
+}
+.round-line, .deploy-keys, .outcomes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55em;
+  white-space: nowrap;
+}
+.round-line .insignia { color: #9adce7; }
+.round-line .funds { color: var(--gold); }
+.round-line .allies { color: #95d9ff; }
+.round-line .foes { color: #ff9785; }
+#range #battle-hud .round-line kbd, #range :is(.deploy-keys,.shop-shell) kbd, .round-line i {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 .35em;
+  min-width: 1.55em;
+  height: 1.6em;
+  background: #ffffff17;
+  color: #fff;
+  font: bold 1em var(--num);
+  border: 1px solid #ffffff65;
+  border-radius: 3px;
+  margin-left: .35em;
+}
+.round-line .site {
+  background: #f6bf54;
+  color: #151a20;
+}
+.round-line .site-b { background: #69e3dd; }
+#range .demolition-info progress {
+  position: absolute;
+  left: 0;
+  bottom: -3px;
+  height: 4px;
+  appearance: none;
+}
+.demolition-info progress::-webkit-progress-bar { background: #273340; }
+.demolition-info progress::-webkit-progress-value { background: var(--gold); }
+.demolition-info[data-state=alert] progress::-webkit-progress-value { background: #ff795d; }
+.round-line:has(.outcomes) { flex-wrap: wrap; }
+.outcomes { width: 100%; font-size: 14px; gap: 3px; }
+.outcome.blue { background: #245475; }
+.outcome.red { background: #8c372e; }
+.deploy-keys { margin: .7em auto; flex-wrap: wrap; }
+#range #reload-hint {
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+#range #reload-hint[style*="--ready"] {
+  width: 100%;
+  text-align: center;
+  animation: none;
+  padding-bottom: 5px;
+  background: linear-gradient(to right,var(--gold) var(--ready),#ffffff20 0) bottom / 100% 3px no-repeat;
+}
 #range .battle-board:not([hidden]) {
   z-index: 15;
 }
@@ -521,7 +650,28 @@ body[data-hud='minimal'] #range :is(.battle-status, .throwables) {
 }
 #range .operation-strip {
   top: 110px;
+  white-space: nowrap;
 }
+#range .operation-strip progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--gold);
+}
+#range #battle-hud .operation-strip kbd {
+  color: var(--gold);
+  font-size: 1em;
+  margin-right: 6px;
+}
+.operation-strip .zone {
+  display: inline-block;
+  padding: .2em .7em;
+  background: #414956;
+  margin: 0 3px;
+}
+.operation-strip .zone.blue { background: #205580; }
+.operation-strip .zone.red { background: #89372e; }
+.operation-strip .zone.contested { background: #89571f; }
 #range .battle-objective {
   top: 108px;
 }

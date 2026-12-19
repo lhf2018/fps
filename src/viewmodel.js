@@ -168,6 +168,59 @@ function separateSniperBolt(source) {
   source.add(bolt);
 }
 
+// Static fittings are batched by finish in the source model's local frame.
+function receiverDetails(body, long) {
+  const steel=[], recess=[];
+  function pin(x,y,z,r) {
+    steel.push(new THREE.CylinderGeometry(r,r*.93,.0018,24).rotateZ(Math.PI/2).translate(x,y,z));
+    recess.push(new THREE.CylinderGeometry(r*.55,r*.55,.00045,6).rotateZ(Math.PI/2).translate(x-.001,y,z));
+  }
+  if (long) {
+    // Ocular ring, rubber focus grip and narrow witness lines.
+    for(const z of [-.019,.010,.026,.031]) {
+      steel.push(new THREE.TorusGeometry(.021,.00086,8,48).translate(0,.0946,z));
+    }
+    for(let j=0;j<44;j++) {
+      const a=j*Math.PI/22;
+      recess.push(new RoundedBoxGeometry(.0017,.0018,.014,1,.00062)
+        .translate(0,.0214,.018).rotateZ(a).translate(0,.0946,0));
+    }
+    for(let j=0;j<12;j++) {
+      steel.push(new THREE.BoxGeometry(.00065,.0006,j%3?.003:.006)
+        .translate(0,.0212,.002).rotateZ(j*.17).translate(0,.0946,0));
+    }
+    for(const z of [.031,.126]) pin(-.0272,.013,z,.0041);
+    for(const z of [-.136,-.061,-.014]) pin(-.0253,.016,z,.0033);
+    // A shallow convex lens reflects the actual environment as the camera turns.
+    const lens = new THREE.Mesh(new THREE.SphereGeometry(.0189,48,24),
+      new THREE.MeshPhysicalMaterial({color:0x0c2330,metalness:.66,roughness:.105,
+        clearcoat:1,clearcoatRoughness:.065,envMapIntensity:.58,iridescence:.65,iridescenceIOR:1.37}));
+    lens.scale.z=.193;
+    lens.position.set(0,.0946,.032);
+    body.add(lens);
+  } else {
+    for(const z of [-.117,-.044,.021,.075]) pin(-.0162,.031,z,.00335);
+    for(const z of [-.070,.005,.076]) pin(-.0153,.008,z,.003);
+    steel.push(new RoundedBoxGeometry(.003,.016,.021,2,.002).translate(-.017,.043,-.046));
+    for(let i=0;i<5;i++) recess.push(new THREE.BoxGeometry(.0008,.00093,.016)
+      .translate(-.0186,.038+i*.0024,-.046));
+    recess.push(new RoundedBoxGeometry(.001,.0014,.196,1,.00044).translate(-.016,.056,-.014));
+    for(let i=0;i<6;i++) steel.push(new RoundedBoxGeometry(.0015,.009,.0016,1,.0005)
+      .translate(-.016,.048,.049+i*.005));
+    for(let i=0;i<4;i++) {
+      steel.push(new THREE.TorusGeometry(.0166,.001,6,32).translate(0,.037,.096+i*.004));
+    }
+  }
+  for(const parts of [steel,recess]) {
+    const material = new THREE.MeshStandardMaterial(parts===steel
+      ? {color:0x454a4d,metalness:.78,roughness:.44}
+      : {color:0x0e1012,metalness:.08,roughness:.87});
+    const triangles=parts.map(g=>g.index?g.toNonIndexed():g);
+    body.add(new THREE.Mesh(mergeGeometries(triangles),material));
+    for(const g of new Set([...parts,...triangles])) g.dispose();
+  }
+}
+
 function applyImportedFinishes(asset, id) {
   const source = asset.scene.getObjectByName('weapon');
   const finished = new Set();
@@ -189,6 +242,12 @@ function applyImportedFinishes(asset, id) {
   // Raised rubber panels on the imported shells. Keep the source GLBs intact.
   const pads = [];
   const long = id === 'l96';
+  const body=source.getObjectByName('body');
+  // Replace the painted white reflection on the old eyepiece.
+  if (long) for(const mesh of body.children) {
+    if(mesh.material?.isMeshBasicMaterial && mesh.material.color.getHex()===0xffffff) mesh.visible=false;
+  }
+  receiverDetails(body,long);
   const height = long ? .035 : .059;
   const z = long ? .149 : .187;
   const width = long ? .042 : .034;
@@ -225,8 +284,30 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     const source = await getPrimaryModel(id);
     if (source) imported.set(id, {source, parts: [], offset: new THREE.Vector3()});
   }));
-  const sidearm = createP9();
-  shadeModel(sidearm);
+  function finishedSidearm(tactical=false) {
+    const source=createP9(tactical);
+    const stamp=document.createElement('canvas');
+    stamp.width=768;stamp.height=128;
+    const pen=stamp.getContext('2d');
+    pen.fillStyle='#d2cec0';
+    pen.font='bold 80px monospace';
+    pen.fillText('P9',12,88);
+    pen.fillRect(129,18,5,84);
+    pen.font='bold 38px monospace';
+    pen.fillText('RANGE 60     9×19',164,52);
+    pen.font='31px monospace';
+    pen.fillText('SER. 060-1742',164,97);
+    const map=new THREE.CanvasTexture(stamp);
+    map.anisotropy=8;map.colorSpace=THREE.SRGBColorSpace;
+    const stampMesh=new THREE.Mesh(new THREE.PlaneGeometry(.056,.0093),
+      new THREE.MeshStandardMaterial({map,transparent:true,opacity:.73,depthWrite:false,roughness:.64}));
+    stampMesh.rotation.y=-Math.PI/2;
+    stampMesh.position.set(-.01562,.032,-.033);
+    source.getObjectByName('slide').add(stampMesh);
+    shadeModel(source);
+    return source;
+  }
+  const sidearm = finishedSidearm();
   imported.set('pistol',{source:sidearm,parts:[],offset:new THREE.Vector3()});
   const left = createGlove('left');
   const right = createGlove('right');
@@ -268,7 +349,7 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     pistol: {
       trigger: { point: axis(0, -.055, -.005), up: axis(0, .94, -.34), back: axis(0, 0, 1) },
       // The support palm closes over the firing hand rather than a handguard.
-      support: { point: axis(-.026, -.072, -.012), palm: axis(1, 0, 0), along: axis(0, -.94, .34) },
+      support: { point: axis(-.009, -.065, -.008), palm: axis(.4, 0, -.92), along: axis(0, -.94, .34) },
     },
     shotgun: {
       // Straight walnut wrist: the palm sits on the right flank, so the hand
@@ -291,7 +372,11 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
   function applyGrip(id) {
     const special = imported.get(id);
     let trigger, support;
-    if (special) {
+    if (id === 'pistol') {
+      // The P9 has its own two-handed pose. A long gun's support frame
+      // leaves the support thumb pointing up alongside the trigger guard.
+      ({trigger,support}=proceduralGrips.pistol);
+    } else if (special) {
       const data = special.source.userData;
       const frame = importedGrips[id] ?? importedGrips.m4a1;
       trigger = { ...frame.trigger, point: new THREE.Vector3(...data.gripR).add(special.offset) };
@@ -1045,12 +1130,6 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
       anchors.supportGrip.fromArray(data.gripL).add(offset).add(new THREE.Vector3(-.019,-.035,.012));
       anchors.magazine.fromArray(data.mag).add(offset);
       anchors.magazine.x -= .03;
-      if(id==='pistol'){
-        anchors.triggerGrip.set(.047,-.103,.052).add(offset);
-        triggerRotation.setFromEuler(new THREE.Euler(-.22,0,-.08));
-        anchors.supportGrip.set(-.0418,-.147,-.014).add(offset);
-        supportRotation.setFromEuler(new THREE.Euler(Math.PI/2,0,0));
-      }
       if (boltAction) anchors.chargingHandle.copy(source.getObjectByName('moving-bolt').position).add(offset);
     } else {
       sightCenter.copy(originalSight);
@@ -1625,10 +1704,14 @@ export async function createViewmodel(primary = 'carbine', allPrimaries = false)
     pistolFrame.color.set(pistolTactical ? '#8a7a58' : '#2a2d2b');
     const p9=imported.get('pistol');
     if (p9.source.getObjectByName('p9-tactical').visible !== pistolTactical) {
-      p9.source=createP9(pistolTactical);
-      shadeModel(p9.source);
+      p9.source=finishedSidearm(pistolTactical);
+      // Keep the rig's attachment transforms while swapping the whole slide.
+      // The iron sights and reflex sight have different geometry and eye lines.
+      const body=p9.parts[0];
+      body.clear();
+      body.add(...p9.source.getObjectByName('body').clone().children);
+      body.traverse(part=>{part.layers.mask=body.layers.mask;});
     }
-    for(const part of p9.parts){part.traverse(mesh=>{if(mesh.name==='p9-tactical')mesh.visible=pistolTactical; if(mesh.isMesh && mesh.material.roughness===.8)mesh.material.color.set(pistolTactical?0x8a7a58:0x2a2d2b);});}
     if(currentWeapon==='pistol')setWeapon('pistol');
   }
   setWeapon(primary);
