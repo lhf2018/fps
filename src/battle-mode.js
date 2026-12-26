@@ -23,6 +23,7 @@ import { chooseSpawnPoint } from './battle-spawn.js';
 import { createBattleMap } from './battle-map.js';
 import { createReplay } from './battle-replay.js';
 import { createFallDust } from './battle-death-fx.js';
+import { bakePickup, clonePickup } from './pickup-bake.js';
 import { resetBot, tickBot } from './battle-ai.js';
 import { isDockWalkable } from './hostile-soldiers.js';
 import { weapons } from './weapons.js';
@@ -65,12 +66,16 @@ export function createBattleMode({
   const pickups = [];
   let pickupSerial = 0;
   const pickupPools=new Map();
+  const PICKUP_SHOW2 = 30 ** 2, PICKUP_HIDE2 = 32 ** 2;
   function prewarmPickups() {
     for(const [id,spec] of Object.entries(weapons)) {
       if(spec.melee || pickupPools.has(id))continue;
       const pool=[];
+      const source=worldWeapon(id);if(!source){pickupPools.set(id,pool);continue;}
+      // Bake once per type, then share the merged geometry across the pool.
+      const baked=bakePickup(source);
       for(let i=0;i<40;i++) {
-        const model=worldWeapon(id);if(!model)break;
+        const model=i===0?baked:clonePickup(baked);
         model.visible=false;
         // One attached representative per type is sufficient to draw shared shader
         // variants. Idle clones stay detached, avoiding a per-frame matrix walk.
@@ -79,7 +84,7 @@ export function createBattleMode({
       pickupPools.set(id,pool);
     }
   }
-  function releasePickup(pickup) {pickup.model.visible=false;root.remove(pickup.model);}
+  function releasePickup(pickup) {pickup.model.userData.inUse=false;pickup.model.visible=false;root.remove(pickup.model);}
 
 
   function dropSoldier(actor,attacker) {
@@ -153,13 +158,14 @@ export function createBattleMode({
     if (!weaponId || weapons[weaponId]?.melee) return null;
     const pool=pickupPools.get(weaponId);
     if(!pool)throw Error('Pickup type not prewarmed: '+weaponId);
-    let model=pool.find(model=>!model.visible);
+    let model=pool.find(model=>!model.userData.inUse);
     if(!model) {
       const oldest=pickups.find(p=>p.weapon===weaponId);
       if(!oldest)return null;
       pickups.splice(pickups.indexOf(oldest),1);releasePickup(oldest);model=oldest.model;
     }
     if (!model) return null;
+    model.userData.inUse = true;
     model.visible = true;
     model.position.set(x, 0.06, z);
     model.rotation.set(0, random() * Math.PI * 2, 0);
@@ -196,6 +202,12 @@ export function createBattleMode({
     const player = match.actors[0];
     for (const pickup of pickups) {
       pickup.model.position.y = bob+(groundHeight?.(pickup.x,pickup.z)??0);
+      // A gun on the ground is a few pixels past ~30 m but still costs ~8 draws, and a
+      // late fight leaves dozens of them around the map. Hide the far ones.
+      if (player) {
+        const d2 = (pickup.x - player.x) ** 2 + (pickup.z - player.z) ** 2;
+        pickup.model.visible = d2 < (pickup.model.visible ? PICKUP_HIDE2 : PICKUP_SHOW2);
+      }
       // A weapon the player drops stays inert until they step away, so the
       // same key or auto pickup cannot grab it again immediately.
       if (pickup.auto === false && player
@@ -622,7 +634,11 @@ export function createBattleMode({
       clearPickups();
       // worldWeapon(non-melee) clones Object3Ds only. Geometry/material/textures
       // belong to the source weapon and are shared with soldiers and viewmodels.
-      for(const pool of pickupPools.values())for(const model of pool)root.remove(model);
+      for(const pool of pickupPools.values()){
+        for(const model of pool)root.remove(model);
+        // The baked merges are owned by the pool (one set per weapon type).
+        for(const g of pool[0]?.userData.ownedGeometries??[])g.dispose();
+      }
       pickupPools.clear();
     },
     tickBattle,

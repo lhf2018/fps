@@ -243,13 +243,23 @@ const palettes = {
   },
 };
 
-// Approximate diffuse bounce and broad sky reflections before material AO
-// and fog, using the existing view-space normal and view direction.
+// Night readability without the "self-lit cut-out" look. The yard gets baked bounce the
+// skinned soldiers can't sample, so they need a little extra indirect light, but it must
+// behave like light: albedo-weighted (a flat sqrt(albedo) lift made the tan suit glow),
+// cool from the sky above and dim and warm from the asphalt below, so the form still
+// turns. A thin cool rim from above separates the silhouette from dark containers
+// without brightening the body's interior. Runs before material AO and fog.
 function nightBounce(shader) {
   shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
-    float grazing = 1.0 - saturate(dot(normal, geometryViewDir));
-    reflectedLight.indirectDiffuse += sqrt(max(material.diffuseColor, vec3(0.0))) * vec3(.34, .33, .32);
-    reflectedLight.indirectSpecular += vec3(.055, .079, .108) * grazing * grazing;
+    {
+      vec3 skyUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+      float up = dot(normal, skyUp);
+      vec3 bounce = mix(vec3(.085, .076, .068), vec3(.19, .215, .26), smoothstep(-.6, .9, up));
+      reflectedLight.indirectDiffuse += material.diffuseColor * bounce;
+      float facing = saturate(dot(normal, geometryViewDir));
+      float rim = pow(1.0 - facing, 3.0) * smoothstep(-.35, .45, up);
+      reflectedLight.indirectSpecular += vec3(.11, .155, .22) * rim;
+    }
     #include <aomap_fragment>
   `);
 }

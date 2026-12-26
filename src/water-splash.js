@@ -15,6 +15,7 @@ export function createWaterSplashes() {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       uniforms: { opacity: { value: 0 } },
       vertexShader: /* glsl */`
         varying vec2 ringCoord;

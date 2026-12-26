@@ -73,9 +73,13 @@ export function selectQuality(renderer, options) {
   // split. ?look=vivid keeps the stylised grade around for A/B only.
   const vivid = graded && options.get('look') === 'vivid';
   const realistic = graded && !vivid;
-  const tonemap = options.get('tm') === 'neutral' ? 'neutral'
-    : options.get('tm') === 'aces' ? 'aces'
+  // ?tm=agx is an A/B option: AgX holds highlight hue and saturation without the ACES
+  // patches in the grade shader, but it is not the default until it has been compared.
+  const tonemap = ['neutral', 'aces', 'agx'].includes(options.get('tm')) ? options.get('tm')
     : vivid ? 'neutral' : 'aces';
+  // Three's ACES divides by 0.6 internally; AgX does not, so it needs the lift back to
+  // land mid grey at roughly the same brightness.
+  const exposureScale = tonemap === 'agx' ? 1.3 : 1;
   return {
     name, ...profile, samples: msaa, msaa, gpu, radius:.24,
     samplesForPixels(pixels) {
@@ -93,7 +97,7 @@ export function selectQuality(renderer, options) {
     // Neutral keeps far more highlight chroma than ACES, so the vivid look opens the
     // exposure further and eases the grade off: contrast and saturation are trimmed
     // because the curve already delivers most of the punch.
-    exposure: graded ? (vivid ? 1.32 : 1.06) : 1,
+    exposure: (graded ? (vivid ? 1.32 : 1.06) : 1) * exposureScale,
     // Realistic keeps the tone curve and the exposure honest and only adds the things a
     // lens actually does: a mild highlight shoulder and a bit of acutance. Grain, vignette,
     // chromatic aberration, split toning and the film toe are all off.
@@ -113,6 +117,9 @@ export function selectQuality(renderer, options) {
     antialias: options.get('aa') !== '0',
     reflection: options.get('reflection') !== '0',
     shafts:options.get('shafts') !== '0',
+    // Global chunk rewrites from shader-upgrades.js; both are cheap enough for every tier.
+    heightFog: options.get('hfog') !== '0',
+    specularAA: options.get('saa') !== '0',
     atmosphere: options.get('volume') === '1',
     weather: options.get('weather'),
     storm: options.get('weather') === 'storm',
@@ -247,6 +254,7 @@ class EmitterBloomPass extends UnrealBloomPass {
     this.scene = scene;
     this.camera = camera;
     this.emitters = [];
+    this.tagLight = node => { if (node.isLight) node.layers.enable(bloomLayer); };
     this.frustum = new THREE.Frustum();
     this.viewProjection = new THREE.Matrix4();
     this.mask = new THREE.WebGLRenderTarget(1, 1, { type, depthBuffer: false });
@@ -255,6 +263,11 @@ class EmitterBloomPass extends UnrealBloomPass {
     this.clearColorBeforeMask = new THREE.Color();
     const materials = new Map();
     scene.traverse(mesh => {
+      // three.js only gathers lights that pass the camera's layer test. If the mask pass
+      // (camera on the bloom layer) saw no lights, the light hash would flip twice a frame
+      // and every lit material in the scene would re-select its program on the next beauty
+      // render. Keeping the lights on the bloom layer keeps the light set identical.
+      if (mesh.isLight) { mesh.layers.enable(bloomLayer); return; }
       const source = mesh.material;
       if (!source?.userData?.bloom) return;
       let material = materials.get(source);
@@ -312,6 +325,7 @@ class EmitterBloomPass extends UnrealBloomPass {
     const previousBackground = this.scene.background;
     const previousLayers = this.camera.layers.mask;
     const previousAlpha = renderer.getClearAlpha();
+    let priorShadowUpdate;
     renderer.getClearColor(this.clearColorBeforeMask);
     this.mainDepth.value = this.beautyDepth?.() ?? readBuffer.depthTexture;
     try {
@@ -321,12 +335,19 @@ class EmitterBloomPass extends UnrealBloomPass {
         mesh.material = material;
       }
       this.scene.background=null;
+      // Lights can be added after construction (muzzle pulses, throwables, site beacons),
+      // so re-tag them every mask pass; the traversal is far cheaper than a program re-pick.
+      this.scene.traverse(this.tagLight);
       this.camera.layers.set(bloomLayer);
       renderer.setRenderTarget(this.mask);
       renderer.setClearColor(0, 0);
       renderer.clear();
+      // The lights now pass the layer test here, so make sure the mask never redraws shadows.
+      priorShadowUpdate = renderer.shadowMap.needsUpdate;
+      renderer.shadowMap.needsUpdate = false;
       renderer.render(this.scene, this.camera);
     } finally {
+      if (priorShadowUpdate !== undefined) renderer.shadowMap.needsUpdate = priorShadowUpdate;
       for (const { mesh, source } of this.emitters) mesh.material = source;
       this.scene.background=previousBackground;
       this.camera.layers.mask = previousLayers;

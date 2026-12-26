@@ -60,3 +60,20 @@ test('tier clarity is stable by default; dynamic resolution requires explicit op
   assert.equal(selectQuality(renderer,new URLSearchParams('quality=high')).dynamicResolution,false);
   assert.equal(selectQuality(renderer,new URLSearchParams('quality=high&dynamicResolution=1')).dynamicResolution,true);
 });
+
+test('tm=agx selects AgX and lifts exposure to make up for the ACES 1/0.6 gain', () => {
+  const aces = pick({ width: 1920, height: 1080, quality: 'high' });
+  const agx = pick({ width: 1920, height: 1080, quality: 'high', tm: 'agx' });
+  assert.equal(aces.tonemap, 'aces');
+  assert.equal(agx.tonemap, 'agx');
+  assert.ok(Math.abs(agx.exposure / aces.exposure - 1.3) < 1e-9);
+});
+
+test('height fog and specular AA are on by default and switch off from the URL', () => {
+  const on = pick({ width: 1920, height: 1080, quality: 'performance' });
+  assert.equal(on.heightFog, true);
+  assert.equal(on.specularAA, true);
+  const off = pick({ width: 1920, height: 1080, hfog: '0', saa: '0' });
+  assert.equal(off.heightFog, false);
+  assert.equal(off.specularAA, false);
+});

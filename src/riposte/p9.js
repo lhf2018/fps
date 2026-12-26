@@ -268,7 +268,7 @@ export function createP9(tactical=false){
  const optic=new THREE.Group();optic.name='p9-tactical';
  rb(optic,M.blued,0,.063,.001,.03,.008,.033,.002);
  zSection(optic,M.blued,[[-.015,.064],[.015,.064],[.015,.088],[-.015,.088]],-.012,.007,.001,{holes:[[[-.011,.068],[.011,.068],[.011,.084],[-.011,.084]]]});
- const glass=new THREE.Mesh(new THREE.PlaneGeometry(.022,.016),new THREE.MeshBasicMaterial({color:0x79bab0,transparent:true,opacity:.22,side:THREE.DoubleSide}));glass.position.set(0,.076,.002);optic.add(glass);
+ const glass=new THREE.Mesh(new THREE.PlaneGeometry(.022,.016),new THREE.MeshBasicMaterial({color:0x79bab0,transparent:true,opacity:.22,side:THREE.DoubleSide,forceSinglePass:true}));glass.position.set(0,.076,.002);optic.add(glass);
  optic.visible=tactical;info.slide.add(optic);
  source.userData={gripR:info.gripR.toArray(),gripL:info.gripL.toArray(),sight:[0,tactical?.078:info.sightY,.005],muzzle:info.muzzle.position.toArray(),mag:info.magGrip.toArray(),gripDef:info.gripDef,parts:['slide','magazine'],p9:true};
  // Batch rigid finishes separately; keep slide, magazine and optic articulated.

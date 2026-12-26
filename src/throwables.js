@@ -117,7 +117,7 @@ export function createThrowables(scene, obstacles, { onExplode, onFlash, onBounc
   const lightNodes=root.children.filter(n=>n.isPointLight);
   for(const light of lightNodes)light.visible=true;
   const getRing=pool(rings,6,()=>({mesh:new THREE.Mesh(ringGeometry,new THREE.MeshBasicMaterial({
-    color:0xe9c9a0,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+    color:0xe9c9a0,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true,
   }))}),p=>p.mesh);
   const getScorch=pool(scorches,8,()=>({mesh:new THREE.Mesh(scorchGeometry,new THREE.MeshBasicMaterial({
     map:scorchMap,transparent:true,opacity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,

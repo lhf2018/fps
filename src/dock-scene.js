@@ -793,7 +793,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
     scene.add(glow);
     const cone = new THREE.Mesh(coneGeometry, new THREE.MeshBasicMaterial({
       color: vivid ? 0xff8f38 : 0xffb45d, transparent: true, opacity: 0,
-      depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+      depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, forceSinglePass: true,
     }));
     const axis = light.position.clone().sub(light.target.position);
     cone.position.lerpVectors(light.position,light.target.position,.5);
@@ -835,7 +835,7 @@ export async function createDock(renderer, scene, quality, lightMode, onMaterial
   const poolMaterial = new THREE.MeshBasicMaterial({
     map: glowTexture, color: vivid ? 0xff9a45 : 0xffb45d, transparent: true,
     opacity: quality.name === 'PERFORMANCE' ? .11 : .16,
-    depthWrite: false, blending: THREE.AdditiveBlending, fog: true, side: THREE.DoubleSide,
+    depthWrite: false, blending: THREE.AdditiveBlending, fog: true, side: THREE.DoubleSide, forceSinglePass: true,
   });
   const lightPools = new THREE.InstancedMesh(poolGeometry, poolMaterial, lampPositions.length);
   const poolMatrix = new THREE.Matrix4(), poolScale = new THREE.Vector3();

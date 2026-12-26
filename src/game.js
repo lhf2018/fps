@@ -9,6 +9,7 @@ import {inTrench,trenchHeight} from './arena.js';
 import {createWarmRegistry} from './warm-registry.js';
 import {handling,reloadTime,movementPenalty,newBurst,footstepRadius} from './handling.js';
 import {createRenderDiagnostics} from './render-diagnostics.js';
+import {installShaderUpgrades} from './shader-upgrades.js';
 import {firstPersonFall} from './character-motion.js';
 import {createFrameProfiler} from './performance-profiler.js';
 import {world, firstPerson, weaponLightLayer} from './world-scale.js';
@@ -166,9 +167,12 @@ export async function startGame(settings, progress) {
   await progress(12, '正在初始化 3D 渲染');
   const renderer = new THREE.WebGLRenderer({ antialias: false });
   // ACES keeps the filmic shoulder; the vivid look switches to the Neutral curve, which
-  // keeps far more saturation in the highlights. ?tm=aces / ?tm=neutral force either one.
+  // keeps far more saturation in the highlights. ?tm=aces / ?tm=neutral / ?tm=agx force one.
   const quality = selectQuality(renderer, settings);
-  renderer.toneMapping = quality.tonemap === 'neutral' ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+  // Must run before any material compiles: Three caches programs by final source.
+  installShaderUpgrades(quality);
+  renderer.toneMapping = {neutral: THREE.NeutralToneMapping, agx: THREE.AgXToneMapping}[quality.tonemap]
+    ?? THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = quality.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.info.autoReset = false;

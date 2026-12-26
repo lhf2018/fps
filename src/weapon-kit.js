@@ -99,7 +99,7 @@ export function createWeaponKit() {
     glass: new THREE.MeshPhysicalMaterial({
       color: 0xcfe8e4, roughness: .03, metalness: 0, transparent: true,
       opacity: .08, clearcoat: .4, clearcoatRoughness: .05, envMapIntensity: .6,
-      depthWrite: false, side: THREE.DoubleSide,
+      depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
     }),
     red: new THREE.MeshBasicMaterial({ color: 0xff3b23, toneMapped: false }),
   };

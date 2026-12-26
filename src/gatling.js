@@ -344,7 +344,7 @@ function materials() {
   const lens = new THREE.MeshPhysicalMaterial({
     color: 0x3b6c74, metalness: 0, roughness: .02, clearcoat: .4,
     clearcoatRoughness: .03, transparent: true, opacity: .12,
-    envMapIntensity: 1.1, side: THREE.DoubleSide, depthWrite: false,
+    envMapIntensity: 1.1, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
   });
   const inkMaterial = new THREE.MeshBasicMaterial({
     transparent: true, depthWrite: false, toneMapped: true,
@@ -850,7 +850,7 @@ export function createGatlingModel(housingScale = DEFAULT_HOUSING) {
   blurTex.repeat.set(1, 1);
   const blurMat = new THREE.MeshBasicMaterial({
     map: blurTex, transparent: true, opacity: 0, depthWrite: false,
-    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, forceSinglePass: true,
   });
   const blurA = new THREE.Mesh(new THREE.CylinderGeometry(.056, .056, .140, 40, 1, true), blurMat);
   blurA.rotation.x = Math.PI / 2;

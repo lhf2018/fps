@@ -68,7 +68,7 @@ export function createMissionProps(dockConcrete) {
     const group = new THREE.Group();
     if (kind === 'exit') {
       const asphaltPaint = new THREE.MeshBasicMaterial({ color: 0x84c6a2, transparent: true, opacity: .68,
-        side: THREE.DoubleSide, depthWrite: false });
+        side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true });
       const line = new THREE.RingGeometry(1.42, 1.48, 48, 1, .07, 1.43);
       for (let i = 0; i < 4; i++) {
         const stripe = new THREE.Mesh(line, asphaltPaint);

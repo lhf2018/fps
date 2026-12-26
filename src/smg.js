@@ -248,7 +248,7 @@ function materials() {
   const lens = new THREE.MeshPhysicalMaterial({
     color: 0x3a6670, metalness: 0, roughness: .02, clearcoat: .38,
     clearcoatRoughness: .04, transparent: true, opacity: .10,
-    envMapIntensity: 1.05, side: THREE.DoubleSide, depthWrite: false,
+    envMapIntensity: 1.05, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
   });
   const inkMaterial = new THREE.MeshBasicMaterial({
     transparent: true, depthWrite: false, toneMapped: true,
